@@ -1,0 +1,45 @@
+// HiPrint 启动时会覆盖 window.$、QRCode 等全局变量。只在打印文档的隔离上下文运行它。
+// 生成模块供开发和交付构建共用，避免依赖特定打包器对 ?raw 的处理。
+const fs = require('node:fs');
+const path = require('node:path');
+
+async function beforeBuild() {
+  const dir = path.join(__dirname, 'src/client/engine');
+  if (!fs.existsSync(dir)) return;
+  const result = await require('esbuild').build({
+    absWorkingDir: __dirname,
+    stdin: {
+      contents: `
+        const module = require('vue-plugin-hiprint');
+        const lib = module.default?.hiprint ? module.default : module;
+        lib.disAutoConnect();
+        lib.hiprint.init({providers: [new lib.defaultElementTypeProvider()]});
+        window.createLabel = (template, data) => new lib.hiprint.PrintTemplate({template}).getHtml(data).get();
+      `,
+      resolveDir: __dirname,
+    },
+    platform: 'browser',
+    format: 'iife',
+    write: false,
+    bundle: true,
+    minify: true,
+    legalComments: 'inline',
+  });
+  const css = fs.readFileSync(require.resolve('vue-plugin-hiprint/dist/print-lock.css'), 'utf8');
+  const js =
+    '// prettier-ignore\nexport const printCss = ' +
+    JSON.stringify(css) +
+    ';\n// prettier-ignore\nexport const runtime = ' +
+    JSON.stringify(result.outputFiles[0].text) +
+    ';\n';
+  const file = path.join(dir, 'runtime.generated.js');
+  if (!fs.existsSync(file) || fs.readFileSync(file, 'utf8') !== js) fs.writeFileSync(file, js);
+}
+
+module.exports = { beforeBuild };
+// 交付包已带构建产物，安装时无需再加载 esbuild。
+if (require.main === module && !fs.existsSync(path.join(__dirname, 'src/client/engine/runtime.generated.js')))
+  beforeBuild().catch((err) => {
+    console.error(err);
+    process.exitCode = 1;
+  });

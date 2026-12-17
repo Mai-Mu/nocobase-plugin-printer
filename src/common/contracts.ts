@@ -1,0 +1,91 @@
+/** 打印管理、业务按钮及服务端共用的数据结构。 */
+export type Id = string | number;
+export type Category = 'LABEL' | 'DOCUMENT';
+export interface FieldNode {
+  value: string;
+  label: string;
+  type: string;
+  target?: string;
+  multiple?: boolean;
+  children?: FieldNode[];
+}
+export interface PrinterCollection {
+  name: string;
+  title: string;
+  fields: FieldNode[];
+}
+export interface Entity {
+  id?: Id;
+  name: string;
+  code: string;
+}
+export interface PrintType extends Entity {
+  mode: 'DATABASE' | 'MODEL';
+  sourceName: string;
+}
+export interface ModelField {
+  path: string;
+  title: string;
+  type: string;
+}
+export interface PrintModel extends Entity {
+  fields: ModelField[];
+}
+export interface MappingDetail {
+  modelField: string;
+  collectionField: string;
+}
+export interface Mapping extends Entity {
+  typeCode: string;
+  collectionName: string;
+  details: MappingDetail[];
+}
+export interface Settings {
+  types: PrintType[];
+  models: PrintModel[];
+  mappings: Mapping[];
+  templates: (Entity & { typeCode?: string; enabled: boolean })[];
+}
+export interface PrintGroup {
+  code: string;
+  name: string;
+  template: any;
+  layout?: any;
+  category: Category;
+  data: Record<string, any>[];
+  ids?: Id[];
+  display?: Record<string, any>[];
+}
+export interface RecordDetail {
+  id: Id;
+  recordId: Id;
+  sourceId: Id;
+  code: string;
+  name: string;
+  template: any;
+  layout?: any;
+  category: Category;
+  data: Record<string, any>;
+}
+export interface ReprintLog {
+  id: Id;
+  recordId: Id;
+  printedBy: string;
+  createdAt: string;
+  count: number;
+  detailIds: Id[];
+}
+export interface Batch {
+  id: Id;
+  code: string;
+  source: string;
+  collectionName: string;
+  count: number;
+  printedBy: string;
+  createdAt: string;
+  details?: RecordDetail[];
+  logs?: ReprintLog[];
+}
+export interface PrinterAPI {
+  post<T = any>(action: string, values?: any): Promise<T>;
+}

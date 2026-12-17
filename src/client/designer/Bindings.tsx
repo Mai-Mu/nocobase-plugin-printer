@@ -1,0 +1,388 @@
+import React, { useMemo, useState } from 'react';
+import {
+  ApartmentOutlined,
+  ArrowDownOutlined,
+  ArrowUpOutlined,
+  DeleteOutlined,
+  EditOutlined,
+  PlusOutlined,
+} from '@ant-design/icons';
+import { Button, Checkbox, Input, InputNumber, Modal, Select, Space, TreeSelect } from 'antd';
+import type { SelectProps } from 'antd';
+import { useKitTheme } from '@orchisky/client-kit/client';
+import type { FieldNode } from '../../common/contracts';
+import { useT } from '../locale';
+import { bindingTree, reorder } from './bindings-derive';
+
+// 默认值只在下拉菜单标注，保持选中项紧凑，也避免将隐式默认值写进模板。
+export function PropertySelect({ fallback, ...props }: SelectProps<string> & { fallback: string }) {
+  const t = useT();
+  const theme = useKitTheme();
+  return (
+    <Select<string>
+      {...props}
+      popupMatchSelectWidth={false}
+      optionRender={({ value, label }) => (
+        <>
+          {label}
+          {value === fallback && <span style={{ fontSize: 12, color: theme.danger }}> · {t('默认')}</span>}
+        </>
+      )}
+    />
+  );
+}
+
+interface BindingProps {
+  fields: FieldNode[];
+  value: string;
+  onChange: (value: string) => void;
+  table?: boolean;
+  managed?: boolean;
+}
+
+export function Binding({ fields, value, onChange, table = false, managed = false }: BindingProps) {
+  const t = useT();
+  const [manual, setManual] = useState(false);
+  const tree = useMemo(() => bindingTree(fields, table), [fields, table]);
+  const label = t(table ? '关联明细' : '字段名');
+  const action = t(manual ? '选择字段' : '手动输入');
+  return (
+    <Space.Compact block>
+      {managed || !tree.length || manual ? (
+        <Input
+          style={{ flex: 1, minWidth: 0 }}
+          disabled={managed}
+          allowClear
+          aria-label={label}
+          placeholder={t('输入字段路径')}
+          value={managed ? t('由拼接接管') : value}
+          onChange={(e) => onChange(e.target.value)}
+        />
+      ) : (
+        <TreeSelect
+          style={{ flex: 1, minWidth: 0 }}
+          aria-label={label}
+          allowClear
+          placeholder={label}
+          showSearch
+          popupMatchSelectWidth={320}
+          treeNodeFilterProp="title"
+          treeNodeLabelProp="value"
+          treeData={tree}
+          value={value || null}
+          onChange={(path) => onChange(path || '')}
+        />
+      )}
+      {!!tree.length && (
+        <Button
+          disabled={managed}
+          style={{ paddingInline: 8 }}
+          aria-label={action}
+          icon={manual ? <ApartmentOutlined /> : <EditOutlined />}
+          onClick={() => setManual(!manual)}
+        >
+          {action}
+        </Button>
+      )}
+    </Space.Compact>
+  );
+}
+
+type Entry = Record<string, any>;
+
+function RowActions({ index, count, move }: { index: number; count: number; move: (by: number) => void }) {
+  const t = useT();
+  return (
+    <Space size={0}>
+      <Button
+        type="text"
+        size="small"
+        aria-label={t('上移')}
+        disabled={!index}
+        icon={<ArrowUpOutlined />}
+        onClick={() => move(-1)}
+      />
+      <Button
+        type="text"
+        size="small"
+        aria-label={t('下移')}
+        disabled={index + 1 === count}
+        icon={<ArrowDownOutlined />}
+        onClick={() => move(1)}
+      />
+      <Button
+        type="text"
+        size="small"
+        danger
+        aria-label={t('删除')}
+        icon={<DeleteOutlined />}
+        onClick={() => move(0)}
+      />
+    </Space>
+  );
+}
+
+interface EditorProps {
+  fields: FieldNode[];
+  value: unknown;
+  onChange: (value: any) => void;
+}
+
+export function ColumnEditor({ fields, value, onChange }: EditorProps) {
+  const t = useT();
+  const theme = useKitTheme();
+  const [rows, setRows] = useState<Entry[][]>();
+  const close = () => setRows(undefined);
+  const valid =
+    Array.isArray(value) &&
+    value.length &&
+    value.every((row) => Array.isArray(row) && row.every((column) => column && typeof column === 'object'));
+  function replace(i: number, next: Entry[]) {
+    setRows(rows.map((row, index) => (index === i ? next : row)));
+  }
+  return (
+    <>
+      <Button block icon={<EditOutlined />} onClick={() => setRows(valid ? value : [[]])}>
+        {t('编辑表格列')}
+      </Button>
+      {!!rows && (
+        <Modal
+          open
+          width={760}
+          title={t('编辑表格列')}
+          onCancel={close}
+          okButtonProps={{ disabled: rows.some((row) => !row.length) }}
+          onOk={() => {
+            onChange(rows);
+            close();
+          }}
+        >
+          <div style={{ maxHeight: '60vh', overflow: 'auto', padding: 2 }}>
+            <p style={{ color: theme.textMuted }}>{t('列字段相对于表格绑定的每一条明细。')}</p>
+            {rows.map((row, i) => (
+              <div key={i} style={{ marginBottom: 12 }}>
+                {rows.length > 1 && (
+                  <strong>
+                    {t('表头行')} {i + 1}
+                  </strong>
+                )}
+                {row.map((column, j) => {
+                  const change = (patch: Entry) =>
+                    replace(
+                      i,
+                      row.map((c, k) => (j === k ? { ...c, ...patch } : c)),
+                    );
+                  return (
+                    <div
+                      key={j}
+                      style={{
+                        display: 'grid',
+                        gap: 8,
+                        gridTemplateColumns: '1fr minmax(140px,1.6fr) 102px auto auto',
+                        alignItems: 'center',
+                        marginBottom: 8,
+                      }}
+                    >
+                      <Input
+                        placeholder={t('标题')}
+                        aria-label={t('标题')}
+                        value={column.title}
+                        onChange={(e) => change({ title: e.target.value })}
+                      />
+                      <Binding fields={fields} value={column.field} onChange={(field) => change({ field })} />
+                      <InputNumber
+                        aria-label={t('列宽')}
+                        placeholder={t('列宽')}
+                        suffix="pt"
+                        min={0.1}
+                        controls={false}
+                        value={column.width}
+                        onChange={(width) => change({ width: width ?? undefined })}
+                        style={{ width: '100%' }}
+                      />
+                      <Checkbox checked={!!column.required} onChange={(e) => change({ required: e.target.checked })}>
+                        {t('打印必填')}
+                      </Checkbox>
+                      <RowActions index={j} count={row.length} move={(by) => replace(i, reorder(row, j, by))} />
+                    </div>
+                  );
+                })}
+                <Button
+                  block
+                  type="dashed"
+                  icon={<PlusOutlined />}
+                  onClick={() => replace(i, [...row, { title: '', field: '' }])}
+                >
+                  {t('添加列')}
+                </Button>
+              </div>
+            ))}
+          </div>
+        </Modal>
+      )}
+    </>
+  );
+}
+
+export function FormatEditor({
+  fields,
+  value,
+  onChange,
+  required,
+  parsed,
+}: EditorProps & { required?: boolean; parsed?: Entry[] }) {
+  const t = useT();
+  const theme = useKitTheme();
+  const [parts, setParts] = useState<Entry[]>();
+  const close = () => setParts(undefined);
+  const title = t('编辑拼接');
+  const formatOptions = [
+    { value: '', label: t('文本') },
+    { value: 'datetime', label: t('日期时间') },
+    { value: 'boolean', label: t('布尔值') },
+  ];
+  return (
+    <>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+        <Button
+          style={{ flex: 1 }}
+          icon={<EditOutlined />}
+          onClick={() => setParts(parsed ?? [{ type: 'field', field: '', value: '' }])}
+        >
+          {title}
+          {parsed?.length ? ' (' + parsed.length + ')' : ''}
+        </Button>
+        {parsed?.length && <Button onClick={() => onChange(undefined)}>{t('清除拼接')}</Button>}
+      </div>
+      {!!parts && (
+        <Modal
+          open
+          width={700}
+          title={title}
+          onCancel={close}
+          okText={!parts.length && parsed?.length ? t('清除拼接') : undefined}
+          okButtonProps={{
+            disabled:
+              (!parts.length && !parsed?.length) ||
+              parts.some((p) => p.type === 'field' && (typeof p.field !== 'string' || !p.field.trim())),
+          }}
+          onOk={() => {
+            onChange(!parts.length ? undefined : Array.isArray(value) ? parts : JSON.stringify(parts));
+            close();
+          }}
+        >
+          <p style={{ color: theme.textMuted }}>
+            {t('按顺序拼接。起点从 0 开始，指定长度后不足左侧补零。布尔映射直接输出。')}
+          </p>
+          <div style={{ maxHeight: '54vh', overflowY: 'auto', padding: 2 }}>
+            {parts.map((part, index) => {
+              const change = (patch: Entry) => setParts(parts.map((p, k) => (index === k ? { ...p, ...patch } : p)));
+              const literal = part.type === 'string';
+              const boolean = part.dataType === 'boolean';
+              return (
+                <div
+                  key={index}
+                  style={{
+                    border: '1px solid ' + theme.border,
+                    borderRadius: theme.radiusSm,
+                    padding: 10,
+                    marginBottom: 8,
+                  }}
+                >
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                    <strong style={{ color: theme.textMuted }}>{index + 1}</strong>
+                    <span>{t(literal ? '固定文本' : '字段名')}</span>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      {literal ? (
+                        <Input
+                          value={part.value}
+                          aria-label={t('固定文本')}
+                          onChange={(e) => change({ value: e.target.value })}
+                        />
+                      ) : (
+                        <Binding fields={fields} value={part.field} onChange={(field) => change({ field })} />
+                      )}
+                    </div>
+                    {!literal && (
+                      <Checkbox
+                        checked={part.required ?? !!required}
+                        onChange={(e) => change({ required: e.target.checked })}
+                      >
+                        {t('打印必填')}
+                      </Checkbox>
+                    )}
+                    <RowActions index={index} count={parts.length} move={(by) => setParts(reorder(parts, index, by))} />
+                  </div>
+                  {!literal && (
+                    <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
+                      <PropertySelect
+                        fallback=""
+                        aria-label={t('数据类型')}
+                        style={{ width: 112 }}
+                        value={part.dataType || ''}
+                        options={formatOptions}
+                        onChange={(type) =>
+                          change({
+                            dataType: type || undefined,
+                            format: type === 'datetime' ? 'yyyy-MM-dd' : type === 'boolean' ? '1:0' : undefined,
+                          })
+                        }
+                      />
+                      {(boolean || part.dataType === 'datetime') && (
+                        <Input
+                          aria-label={t('格式')}
+                          style={{ flex: 1, minWidth: 120 }}
+                          placeholder={boolean ? t('真值:假值') : 'yyyy-MM-dd'}
+                          value={part.format}
+                          onChange={(e) => change({ format: e.target.value })}
+                        />
+                      )}
+                      {!boolean && (
+                        <>
+                          <InputNumber
+                            aria-label={t('起点')}
+                            addonBefore={t('起点')}
+                            precision={0}
+                            style={{ width: 126 }}
+                            value={part.start}
+                            placeholder="0"
+                            onChange={(start) => change({ start: start ?? undefined })}
+                          />
+                          <InputNumber
+                            aria-label={t('长度')}
+                            addonBefore={t('长度')}
+                            precision={0}
+                            min={0}
+                            max={65536}
+                            style={{ width: 138 }}
+                            value={part.length}
+                            placeholder={t('不限')}
+                            onChange={(length) => change({ length: length ?? undefined })}
+                          />
+                        </>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          <Space style={{ marginTop: 8 }}>
+            <Button
+              icon={<PlusOutlined />}
+              onClick={() => setParts([...parts, { type: 'field', field: '', value: '' }])}
+            >
+              {t('添加字段')}
+            </Button>
+            <Button
+              icon={<PlusOutlined />}
+              onClick={() => setParts([...parts, { type: 'string', field: '', value: '' }])}
+            >
+              {t('添加固定文本')}
+            </Button>
+          </Space>
+        </Modal>
+      )}
+    </>
+  );
+}

@@ -1,0 +1,241 @@
+import printCss from '../engine/print-css';
+import { preparePreview } from '../engine/template';
+import { renderPanel } from '../engine/page-derive';
+import { renderLabel } from '../engine/render-label';
+import { Box, Job, Paper, Plan, Row, Translate, overflow, overlaps, pageRange } from './layout-derive';
+
+const pxPerMm = 96 / 25.4;
+// 浏览器以 CSS 像素的小数部分取整，忽略 0.01 mm 内的测量误差。
+const rounding = 0.01;
+export interface Notice {
+  error?: string;
+  warning?: string;
+}
+interface RenderOptions {
+  signal: AbortSignal;
+  page?: number;
+  groupIndex?: number;
+  t: Translate;
+  colors: { accent: string; danger: string; border: string; shadow: string };
+}
+
+function initialize(doc: Document, plan: Plan, colors: RenderOptions['colors']) {
+  const style = doc.createElement('style');
+  // 打印纸固定为白底，避免深色主题反转实际码图。虚线仅在拼版设置中创建。
+  style.textContent =
+    printCss +
+    `
+    @page { size: ${plan.width}mm ${plan.height}mm; margin: 0; }
+    html, body { margin: 0; padding: 0; color-scheme: light; }
+    body { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+    .sheet { position: relative; overflow: hidden; background: Canvas; color: CanvasText;
+      width: ${plan.width}mm; height: ${plan.height}mm; break-inside: avoid; }
+    .sheet + .sheet { break-before: page; }
+    .sheet .hiprint-printPaper { position: absolute; overflow: visible;
+      page-break-after: auto; margin: 0; padding: 0; border: none; }
+    .hiqrcode_imgcode > svg { display: block; }
+    @media screen {
+      body.preview { height: 100vh; display: grid; place-content: center; overflow: hidden; }
+      .preview .sheet { box-shadow: 0 0 0 var(--line) ${colors.border}, ${colors.shadow}; }
+      .guide { position: absolute; pointer-events: none; box-sizing: border-box;
+        outline: 1px dashed ${colors.accent}; outline-offset: -1px; opacity: .65; }
+      .guide.risk { outline: 2px solid ${colors.danger}; outline-offset: -2px; opacity: 1; }
+    }`;
+  doc.head.replaceChildren(style);
+  doc.body.className = '';
+  doc.body.replaceChildren();
+}
+
+// 复用模板预处理和隔离执行环境。只复制实际标签，不能把引擎的 @page 一并带入拼版文档。
+export function labelRenderer(panel: any, t: Translate, { documentMode = false, business = false } = {}) {
+  const cache = new WeakMap<Row, HTMLElement[]>();
+  async function pages(data: Row) {
+    if (!cache.has(data)) {
+      const prepared = await preparePreview({ panels: [renderPanel(panel, documentMode)] }, data, t, business);
+      const codes = prepared.template.panels[0].printElements.filter((element: any) =>
+        ['qrcode', 'barcode'].includes(element.options.textType),
+      );
+      for (const { options } of codes) {
+        if (!String(prepared.data[options.field] ?? '').trim()) throw new Error(t('Print.MissingCode'));
+      }
+      const nodes: HTMLElement[] = await renderLabel(prepared.template, prepared.data);
+      const papers = nodes.flatMap((node) => Array.from(node.querySelectorAll<HTMLElement>('.hiprint-printPaper')));
+      if (!papers.length || (!documentMode && papers.length !== 1)) throw new Error(t('Print.MultiplePages'));
+      if (codes.length > papers.reduce((n, paper) => n + paper.querySelectorAll('svg,canvas').length, 0)) {
+        throw new Error(t('Print.BadCode'));
+      }
+      for (const paper of papers) {
+        // cloneNode 不复制 canvas 像素，先固化码图。
+        for (const canvas of Array.from(paper.querySelectorAll('canvas'))) {
+          const image = document.createElement('img');
+          image.style.cssText = canvas.style.cssText;
+          image.src = canvas.toDataURL();
+          image.alt = '';
+          image.dataset.code = '';
+          canvas.replaceWith(image);
+        }
+      }
+      cache.set(data, papers);
+    }
+    return cache.get(data);
+  }
+  async function render(data: Row, index: number, groupIndex = 0, subpage = 0) {
+    const copy = (await pages(data))[subpage].cloneNode(true) as HTMLElement;
+    // 同页多个二维码需独立的 SVG 图元引用，防止互相覆盖。
+    copy.querySelectorAll('svg').forEach((svg, n) => {
+      const rect = svg.querySelector('[id="template"]');
+      if (!rect) return;
+      rect.id = `qr-${groupIndex}-${index}-${n}`;
+      svg.querySelectorAll('use').forEach((use) => use.setAttribute('href', '#' + rect.id));
+    });
+    return copy;
+  }
+  return Object.assign(render, { pages });
+}
+
+// 单据按实际排版得到的纸页数展开。copies 只重复纸页序列，不重复执行用户函数。
+export async function paginate(job: Job, render: ReturnType<typeof labelRenderer>, signal: AbortSignal) {
+  const pages: { row: Row; subpage: number }[] = [];
+  for (const row of job.rows) {
+    signal.throwIfAborted();
+    const papers = await render.pages(row);
+    papers.forEach((_, subpage) => pages.push({ row, subpage }));
+  }
+  const count = pages.length * (job.count / job.rows.length);
+  return { ...job, pages: count, documents: pages };
+}
+
+function inspectSheet(sheet: HTMLElement, plan: Plan, label: Paper, t: Translate): Notice {
+  const codes: Box[] = [];
+  const notice: Notice = {};
+  for (const paper of Array.from(sheet.querySelectorAll<HTMLElement>('.hiprint-printPaper'))) {
+    const pos = plan.position(Number(paper.dataset.index));
+    const at = `${t('Print.Page')} ${pos.page + 1} · ${t('Print.Row')} ${pos.row + 1} · ${t('Print.Col')} ${
+      pos.col + 1
+    }  `;
+    const paperRect = paper.getBoundingClientRect();
+    const issue = (key: keyof Notice, message: string) => {
+      notice[key] ||= at + message;
+      paper.dataset.risk = '';
+    };
+    const check = (node: Element, code: boolean) => {
+      const rect = node.getBoundingClientRect();
+      const box = {
+        left: pos.left + (rect.left - paperRect.left) / pxPerMm,
+        top: pos.top + (rect.top - paperRect.top) / pxPerMm,
+        width: rect.width / pxPerMm,
+        height: rect.height / pxPerMm,
+      };
+      if (code) {
+        if (!box.width || !box.height) issue('error', t('Print.BadCode'));
+        if (codes.some((other) => overlaps(box, other, rounding))) issue('error', t('Print.Overlap'));
+        codes.push(box);
+        const relative = { ...box, left: box.left - pos.left + plan.offsetX, top: box.top - pos.top + plan.offsetY };
+        if (overflow(relative, label, rounding).length) issue('warning', t('Print.OffLabel'));
+      }
+      for (const [edge, distance] of overflow(box, plan, rounding)) {
+        const detail = t(code ? 'Print.CodeOverflow' : 'Print.ContentOverflow');
+        issue(code ? 'error' : 'warning', `${detail} · ${t(edge)} ${distance.toFixed(2)} mm`);
+      }
+    };
+    paper.querySelectorAll('.hiprint-printElement').forEach((el) => check(el, false));
+    paper.querySelectorAll('svg, img[data-code]').forEach((el) => check(el, true));
+    if (overflow({ ...label, ...pos }, plan, rounding).length) notice.warning ||= t('Print.Edge');
+    if (paper.querySelector('img:not([data-code]), [style*="rotate"]')) notice.warning ||= t('Print.Complex');
+  }
+  return notice;
+}
+
+function fitPreview(frame: HTMLIFrameElement, sheet: HTMLElement, job: Job, label: Paper, signal: AbortSignal) {
+  const doc = sheet.ownerDocument;
+  const { plan } = job;
+  const guides = (job.guides ? Array.from(sheet.children) : []).map((paper, i) => {
+    const guide = doc.createElement('div');
+    guide.className = 'guide' + (paper.hasAttribute('data-risk') ? ' risk' : '');
+    const pos = plan.position(i);
+    doc.body.append(guide);
+    return { guide, left: pos.left - plan.offsetX, top: pos.top - plan.offsetY };
+  });
+  doc.body.className = 'preview';
+  const resize = () => {
+    const zoom = Math.min((frame.clientWidth - 38) / plan.width, (frame.clientHeight - 38) / plan.height) / pxPerMm;
+    if (zoom <= 0) return;
+    sheet.style.transform = `scale(${zoom})`;
+    sheet.style.setProperty('--line', `${1 / zoom}px`);
+    const rect = sheet.getBoundingClientRect();
+    for (const { guide, left, top } of guides) {
+      Object.assign(guide.style, {
+        left: `${rect.left + left * zoom * pxPerMm}px`,
+        top: `${rect.top + top * zoom * pxPerMm}px`,
+        width: `${label.width * zoom}mm`,
+        height: `${label.height * zoom}mm`,
+      });
+    }
+  };
+  resize();
+  const observer = new ResizeObserver(resize);
+  observer.observe(frame);
+  signal.addEventListener('abort', () => observer.disconnect(), { once: true });
+}
+
+export async function drawSheets(
+  frame: HTMLIFrameElement,
+  job: Job,
+  label: Paper,
+  render: ReturnType<typeof labelRenderer>,
+  { page, signal, t, colors, groupIndex = 0 }: RenderOptions,
+): Promise<Notice> {
+  const { plan, rows } = job;
+  const doc = frame.contentDocument;
+  if (!doc) throw new Error(t('Print.Unavailable'));
+  if (!groupIndex) initialize(doc, plan, colors);
+  const pageName = 'printerGroup' + groupIndex;
+  const rule = doc.createElement('style');
+  rule.textContent = `@page ${pageName} { size: ${plan.width}mm ${plan.height}mm; margin: 0; }`;
+  doc.head.append(rule);
+  const preview = page !== undefined;
+  const result: Notice = {};
+  for (let n = 0; n < (preview ? 1 : job.pages); n++) {
+    const sheet = doc.createElement('div');
+    sheet.className = 'sheet';
+    sheet.style.setProperty('page', pageName);
+    sheet.style.width = plan.width + 'mm';
+    sheet.style.height = plan.height + 'mm';
+    const physical = page ?? n;
+    const { start, end } = job.documents ? { start: physical, end: physical + 1 } : pageRange(job, physical);
+    for (let i = start; i < end; i++) {
+      signal.throwIfAborted();
+      const { left, top } = plan.position(i);
+      let paper: HTMLElement;
+      try {
+        const entry = job.documents?.[i % job.documents.length];
+        paper = await render(entry?.row ?? rows[i % rows.length], i, groupIndex, entry?.subpage);
+      } catch (error) {
+        throw new Error(`${t('Print.RenderError')} #${i + 1} · ${error.message}`);
+      }
+      signal.throwIfAborted();
+      paper.dataset.index = String(i);
+      Object.assign(paper.style, {
+        width: `${label.width}mm`,
+        height: `${label.height}mm`,
+        left: `${left}mm`,
+        top: `${top}mm`,
+        overflow: 'visible',
+        pageBreakAfter: 'auto',
+      });
+      sheet.append(paper);
+      if ((i + 1) % 25 === 0) await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    signal.throwIfAborted();
+    doc.body.append(sheet);
+    await Promise.all(Array.from(sheet.querySelectorAll('img'), (image) => image.decode()));
+    await doc.fonts.ready;
+    signal.throwIfAborted();
+    const { error, warning } = inspectSheet(sheet, plan, label, t);
+    result.error ||= error;
+    result.warning ||= warning;
+    if (result.error && !preview) break;
+    if (preview) fitPreview(frame, sheet, job, label, signal);
+  }
+  return result;
+}

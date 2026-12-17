@@ -1,0 +1,32 @@
+# 由宿主工作区安装的依赖及生成的打印运行时
+node_modules/
+/src/client/engine/runtime.generated.js
+
+# 构建、交付和测试产物
+/dist/
+/lib/
+/esm/
+/es/
+/coverage/
+/.cache/
+*.tsbuildinfo
+*.tgz
+*.zip
+*.log
+
+# 环境配置、本地库和备份
+.env
+.env.*
+!.env.example
+.npmrc
+/storage/
+*.sqlite*
+*.db
+*.sql
+*.bak
+
+# 本机编辑器和系统文件
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

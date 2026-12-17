@@ -1,0 +1,167 @@
+export type Item = { options: Record<string, any>; printElementType?: Record<string, any>; tid?: string };
+export type Panel = {
+  width: number | string;
+  height: number | string;
+  printElements: Item[];
+  [key: string]: any;
+};
+
+export const ptPerMm = 72 / 25.4;
+export const pxPerPt = 96 / 72;
+export const zoomLimit = (n: number) => Math.min(50, Math.max(0.25, Math.round(n * 100) / 100));
+export const round = (n: number) => Number(n.toFixed(2));
+export const names = {
+  text: '文本',
+  image: '图片',
+  longText: '长文',
+  table: '表格',
+  emptyTable: '空白表格',
+  html: 'HTML',
+  customText: '自定义',
+  hline: '横线',
+  vline: '竖线',
+  rect: '矩形',
+  oval: '椭圆',
+  barcode: '条形码',
+  qrcode: '二维码',
+};
+export type Kind = keyof typeof names;
+export const kinds = Object.keys(names) as Kind[];
+
+export function kindOf(item: Item): Kind {
+  const type = item.printElementType?.type || item.tid?.split('.').pop();
+  if (['barcode', 'qrcode'].includes(item.options.textType)) return item.options.textType;
+  return kinds.includes(type) ? type : 'text';
+}
+
+export function geometry({ options: o }: Item) {
+  return {
+    left: Number(o.left) || 0,
+    top: Number(o.top) || 0,
+    width: Math.max(0.01, Number(o.width) || 1),
+    height: Math.max(0.01, Number(o.height) || 1),
+  };
+}
+
+export function newItem(panel: Panel, kind: Kind, title: string, position?: { left: number; top: number }): Item {
+  const w = Number(panel.width) * ptPerMm;
+  const h = Number(panel.height) * ptPerMm;
+  const code = kind === 'barcode' || kind === 'qrcode';
+  const table = kind === 'table' || kind === 'emptyTable';
+  const line = kind === 'hline' || kind === 'vline';
+  const side = Math.min(48, w * 0.92, h * 0.92);
+  const width = round(
+    kind === 'vline' ? 0.75 : kind === 'qrcode' || kind === 'image' ? side : Math.min(w * 0.92, table ? 180 : 86),
+  );
+  const height = round(
+    kind === 'hline'
+      ? 0.75
+      : kind === 'qrcode' || kind === 'image'
+        ? side
+        : Math.min(h * 0.92, kind === 'text' || kind === 'customText' ? 14 : line ? 60 : 36),
+  );
+  const options: Item['options'] = {
+    title,
+    width,
+    height,
+    left: round(Math.max(0, Math.min(w - width, position?.left ?? (w - width) / 2))),
+    top: round(Math.max(0, Math.min(h - height, position?.top ?? (h - height) / 2))),
+  };
+  if (line || kind === 'rect' || kind === 'oval') options.borderWidth = 0.75;
+  else if (code)
+    Object.assign(options, { textType: kind, hideTitle: true, testData: kind === 'qrcode' ? 'DEMO-QR' : '123456789' });
+  else Object.assign(options, { fontSize: Math.min(9, Math.floor(height * 0.65)) || 1 });
+  if (kind === 'html') options.content = title;
+  if (table) {
+    options.columns = [
+      [
+        { field: 'id', title: 'ID' },
+        { field: 'name', title },
+      ],
+    ];
+    options.testData = '[{"id":1,"name":"Demo"}]';
+  }
+  if (kind === 'customText' || kind === 'emptyTable') return { tid: 'defaultModule.' + kind, options };
+  return { printElementType: { type: code ? 'text' : kind, title }, options };
+}
+
+// 只修改本次输入的键，导入时的高精度坐标和业务扩展保留原值。
+export function patchItem(item: Item, patch: Item['options']): Item {
+  const options = { ...item.options, ...patch };
+  for (const key of Object.keys(patch)) if (patch[key] === undefined) delete options[key];
+  const descriptor = item.printElementType;
+  if (descriptor && (('field' in patch && 'field' in descriptor) || 'textType' in patch)) {
+    const next = { ...descriptor };
+    if ('field' in patch) delete next.field;
+    if ('textType' in patch && ['barcode', 'qrcode'].includes(next.type)) next.type = 'text';
+    return { ...item, options, printElementType: next };
+  }
+  return { ...item, options };
+}
+
+export function dragDelta(dx: number, dy: number, zoom: number) {
+  if (Math.hypot(dx, dy) < 3) return null;
+  const step = (distance: number) => Math.round((distance * 10) / (pxPerPt * zoom)) / 10;
+  const x = step(dx);
+  const y = step(dy);
+  return x || y ? { x, y } : null;
+}
+
+export function shift(item: Item, dx: number, dy: number, resize = false): Item {
+  const b = geometry(item);
+  const o = item.options;
+  const patch: Item['options'] = {};
+  if (resize) {
+    if (dx) patch.width = Math.max(0.1, round(b.width + dx));
+    if (dy) patch.height = Math.max(0.1, round(b.height + dy));
+    if (o.widthHeightSync) {
+      if (dx) patch.height = Math.max(0.01, round((b.height * patch.width) / b.width));
+      else if (dy) patch.width = Math.max(0.01, round((b.width * patch.height) / b.height));
+    }
+  } else {
+    if (dx && o.axis !== 'y') patch.left = Number((b.left + dx).toFixed(10));
+    if (dy && o.axis !== 'x') patch.top = Number((b.top + dy).toFixed(10));
+  }
+  return Object.keys(patch).length ? patchItem(item, patch) : item;
+}
+
+export const alignment = {
+  left: '左对齐',
+  center: '水平居中',
+  right: '右对齐',
+  top: '顶端对齐',
+  middle: '垂直居中',
+  bottom: '底端对齐',
+  distributeX: '横向分布',
+  distributeY: '纵向分布',
+  spaceX: '水平间距',
+  spaceY: '垂直间距',
+};
+export type Align = keyof typeof alignment;
+
+export function arrange(items: Item[], ids: number[], mode: Align, spacing: number) {
+  if (ids.length < 2) return items;
+  const axis = ['top', 'middle', 'bottom', 'spaceY', 'distributeY'].includes(mode) ? 'top' : 'left';
+  const size = axis === 'left' ? 'width' : 'height';
+  const parts = ids.map((index) => ({ index, ...geometry(items[index]) })).sort((a, b) => a[axis] - b[axis]);
+  const min = parts[0][axis];
+  const max = Math.max(...parts.map((p) => p[axis] + p[size]));
+  const gap = mode.startsWith('space')
+    ? spacing
+    : (max - min - parts.reduce((n, p) => n + p[size], 0)) / (ids.length - 1);
+  const output = items.slice();
+  let cursor = min;
+  for (const p of parts) {
+    const target =
+      mode === axis
+        ? min
+        : mode === 'right' || mode === 'bottom'
+          ? max - p[size]
+          : mode === 'center' || mode === 'middle'
+            ? (min + max - p[size]) / 2
+            : cursor;
+    if (target !== p[axis]) output[p.index] = patchItem(items[p.index], { [axis]: round(target) });
+    cursor += p[size] + gap;
+  }
+  return output;
+}

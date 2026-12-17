@@ -1,0 +1,75 @@
+import type { Context, Next } from '@nocobase/actions';
+
+export function denyAccess(ctx: Context): never {
+  return ctx.throw(403, ctx.t('Printer access denied', { ns: '@orchisky/plugin-printer' }));
+}
+
+const isUid = (uid: unknown): uid is string => typeof uid === 'string' && /^[\w-]{1,255}$/.test(uid);
+
+export async function assertPageAccess(ctx: Context, next: Next) {
+  const { pageUid, blockUid } = ctx.action.params;
+  const roles = ctx.state.currentRoles;
+  if (!ctx.state.currentUser || !Array.isArray(roles) || !roles.length || !isUid(pageUid) || !isUid(blockUid)) {
+    denyAccess(ctx);
+  }
+
+  const query = { context: ctx, transaction: ctx.transaction };
+  const block = await ctx.db.getRepository('uiSchemas').findOne({ filterByTk: blockUid, ...query });
+  const component = block?.get('x-component');
+  if (component === 'PrinterAction') {
+    const action = ctx.action.actionName;
+    if (!['settings', 'match', 'prepare', 'issue'].includes(action)) denyAccess(ctx);
+    if (action !== 'settings') {
+      const config = block.get('x-component-props')?.printConfig;
+      const values = ctx.action.params.values;
+      // 只采信按钮所在页面持久化的来源、模式与模板。手动选择由匹配结果二次限定。
+      if (
+        !config ||
+        !values ||
+        values.printMode !== config.printMode ||
+        values.collectionName !== config.collectionName ||
+        (config.printMode === 'fixed'
+          ? !config.templateCode || values.templateCode !== config.templateCode
+          : !config.typeCode || values.typeCode !== config.typeCode) ||
+        (config.selectionMode === 'single' && values.ids?.length !== 1)
+      )
+        denyAccess(ctx);
+      values.source = config.source ?? '';
+      values.previewFields = config.previewBeforePrint ? (config.previewFields ?? []) : [];
+    }
+  } else if (component !== 'PrinterBlock') denyAccess(ctx);
+
+  // 只采信服务端保存的祖先路径。当前路由可能是菜单页，也可能是其默认隐藏页签。
+  const path = await ctx.db.getRepository('uiSchemaTreePath').find({
+    filter: { descendant: blockUid, depth: { $gt: 0 } },
+    fields: ['ancestor'],
+    ...query,
+  });
+  const ancestors = path.map((item) => item.get('ancestor'));
+  if (!ancestors.includes(pageUid)) denyAccess(ctx);
+  const routes = await ctx.db.getRepository('desktopRoutes').find({
+    filter: { schemaUid: { $in: ancestors } },
+    fields: ['id', 'type', 'parentId', 'schemaUid'],
+    ...query,
+  });
+  const pages = routes.filter((route) => route.get('type') === 'page');
+  const tabs = routes.filter((route) => ['tabs', 'tab'].includes(route.get('type')));
+  if (pages.length !== 1 || tabs.length > 1) denyAccess(ctx);
+  const page = pages[0];
+  const tab = tabs[0];
+  if (tab && String(tab.get('parentId')) !== String(page.get('id'))) denyAccess(ctx);
+  if (page.get('schemaUid') !== pageUid && tab?.get('schemaUid') !== pageUid) denyAccess(ctx);
+
+  // 与 desktopRoutes:listAccessible 一致，合并当前有效角色，页面与页签都需要授权。
+  if (!roles.includes('root')) {
+    const ids = [page, ...tabs].map((route) => route.get('id'));
+    const grants = await ctx.db.getRepository('rolesDesktopRoutes').find({
+      filter: { roleName: { $in: roles }, desktopRouteId: { $in: ids } },
+      fields: ['desktopRouteId'],
+      ...query,
+    });
+    const accessible = new Set(grants.map((grant) => String(grant.get('desktopRouteId'))));
+    if (!ids.every((id) => accessible.has(String(id)))) denyAccess(ctx);
+  }
+  await next();
+}

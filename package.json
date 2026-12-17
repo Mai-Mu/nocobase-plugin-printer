@@ -1,0 +1,50 @@
+{
+  "name": "@orchisky/plugin-printer",
+  "version": "1.7.20",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Mai-Mu/nocobase-plugin-printer.git"
+  },
+  "files": [
+    "dist",
+    "build.config.js",
+    "client.js",
+    "client.d.ts",
+    "server.js",
+    "server.d.ts"
+  ],
+  "main": "dist/server/index.js",
+  "displayName": "Print management",
+  "displayName.zh-CN": "打印管理",
+  "description": "Design labels and documents, map collection fields, print from performance tables and reprint saved snapshots.",
+  "description.zh-CN": "管理标签和单据模板，映射业务字段，从高性能表格发起打印并按快照补打。",
+  "scripts": {
+    "postinstall": "node build.config.js"
+  },
+  "dependencies": {
+    "@orchisky/client-kit": "1.7.20"
+  },
+  "devDependencies": {
+    "@ant-design/icons": "5.x",
+    "@formily/core": "2.x",
+    "@formily/react": "2.x",
+    "@jitl/quickjs-singlefile-browser-release-sync": "0.32.0",
+    "antd": "5.x",
+    "copy-to-clipboard": "^3.3.3",
+    "esbuild": "0.18.20",
+    "jquery": "^3.7.1",
+    "jsbarcode": "3.12.3",
+    "quickjs-emscripten-core": "0.32.0",
+    "react": "18.x",
+    "react-dom": "18.x",
+    "vue-plugin-hiprint": "0.0.62"
+  },
+  "peerDependencies": {
+    "@nocobase/actions": "1.x",
+    "@nocobase/database": "1.x",
+    "@nocobase/client": "1.x",
+    "@nocobase/server": "1.x",
+    "@nocobase/test": "1.x",
+    "@orchisky/core": "1.x"
+  }
+}

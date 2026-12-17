@@ -1,0 +1,14 @@
+{
+  "assocSku": {
+    "skuCustomer": "DEMO-PN-0248",
+    "code": "DEMO-SKU-0086"
+  },
+  "assocScdd": {
+    "code": "DEMO-WO-00042"
+  },
+  "packDate": "2026-12-11",
+  "minCount": "000025",
+  "serialCode": "00042",
+  "packedQtyFormat": "25",
+  "printUserName": "演示用户"
+}

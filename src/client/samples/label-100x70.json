@@ -1,0 +1,781 @@
+{
+  "panels": [
+    {
+      "name": 1,
+      "index": 0,
+      "width": "100",
+      "height": "70",
+      "paperList": {
+        "width": "100",
+        "height": "70",
+        "paperType": ""
+      },
+      "paperType": "",
+      "paperFooter": 198.42519685039372,
+      "paperHeader": 0,
+      "printElements": [
+        {
+          "options": {
+            "top": 6,
+            "left": 0,
+            "right": 151.8749942779541,
+            "title": "Delivery Label 交货标签",
+            "width": 282,
+            "bottom": 18.625,
+            "height": 13,
+            "hCenter": 12.125,
+            "vCenter": 75.3749942779541,
+            "fontSize": 10.5,
+            "textAlign": "center",
+            "fontWeight": "500",
+            "qrCodeLevel": 0,
+            "coordinateSync": false,
+            "widthHeightSync": false,
+            "textContentVerticalAlign": "middle"
+          },
+          "printElementType": {
+            "type": "text",
+            "title": "文本"
+          }
+        },
+        {
+          "options": {
+            "top": 25.5,
+            "left": 108,
+            "right": 113.9999942779541,
+            "title": "示例电子有限公司",
+            "width": 91.5,
+            "bottom": 31.125,
+            "height": 12,
+            "hCenter": 25.125,
+            "vCenter": 60.7499942779541,
+            "fontSize": 7.5,
+            "textAlign": "left",
+            "fontWeight": "500",
+            "lineHeight": 7.5,
+            "qrCodeLevel": 0,
+            "coordinateSync": false,
+            "widthHeightSync": false,
+            "textContentVerticalAlign": "middle"
+          },
+          "printElementType": {
+            "type": "text",
+            "title": "文本"
+          }
+        },
+        {
+          "options": {
+            "top": 25.5,
+            "left": 13.5,
+            "right": 113.9999942779541,
+            "title": "Company (厂商名称): ",
+            "width": 91.5,
+            "bottom": 31.125,
+            "height": 12,
+            "hCenter": 25.125,
+            "vCenter": 60.7499942779541,
+            "fontSize": 7.5,
+            "textAlign": "left",
+            "fontWeight": "500",
+            "lineHeight": 7.5,
+            "qrCodeLevel": 0,
+            "coordinateSync": false,
+            "widthHeightSync": false,
+            "textContentVerticalAlign": "middle"
+          },
+          "printElementType": {
+            "type": "text",
+            "title": "文本"
+          }
+        },
+        {
+          "options": {
+            "qid": "qrcode",
+            "top": 36,
+            "left": 201,
+            "field": "systemQrCode",
+            "right": 268.5,
+            "title": "二维码",
+            "width": 54,
+            "bottom": 102.75,
+            "format": "[{\"type\":\"field\",\"field\":\"assocSku.skuCustomer\",\"value\":\"\"},{\"type\":\"string\",\"field\":\"\",\"value\":\";\"},{\"type\":\"field\",\"field\":\"packDate\",\"value\":\"\",\"dataType\":\"datetime\",\"format\":\"yyyy-Www\"},{\"type\":\"string\",\"field\":\"\",\"value\":\";\"},{\"type\":\"string\",\"field\":\"\",\"value\":\"DEMO001\"},{\"type\":\"string\",\"field\":\"\",\"value\":\";\"},{\"type\":\"field\",\"field\":\"packDate\",\"value\":\"\",\"dataType\":\"datetime\",\"format\":\"yyyy-Www\"},{\"type\":\"string\",\"field\":\"\",\"value\":\";\"},{\"type\":\"field\",\"field\":\"minCount\",\"value\":\"\"},{\"type\":\"string\",\"field\":\"\",\"value\":\";\"},{\"type\":\"string\",\"field\":\"\",\"value\":\"DEMO SERIES A\"},{\"type\":\"string\",\"field\":\"\",\"value\":\";\"},{\"type\":\"string\",\"field\":\"\",\"value\":\"BDEMO001\"},{\"type\":\"field\",\"field\":\"packDate\",\"value\":\"\",\"dataType\":\"datetime\",\"format\":\"yyyyMMdd\"},{\"type\":\"field\",\"field\":\"serialCode\",\"value\":\"\",\"start\":1,\"length\":5,\"dataType\":\"\"},{\"type\":\"string\",\"field\":\"\",\"value\":\"CN\"},{\"type\":\"string\",\"field\":\"\",\"value\":\";\"},{\"type\":\"string\",\"field\":\"\",\"value\":\"Demo Plant A\"},{\"type\":\"string\",\"field\":\"\",\"value\":\";\"},{\"type\":\"field\",\"field\":\"assocSku.code\",\"value\":\"\"}]",
+            "height": 54,
+            "hCenter": 69,
+            "vCenter": 234.75,
+            "dataType": "format",
+            "testData": "123456789",
+            "textType": "qrcode",
+            "formatter": "return value.replace(/(\\d{4})-W/g, '$1')",
+            "hideTitle": true,
+            "textAlign": "center",
+            "qrCodeLevel": 0,
+            "coordinateSync": false,
+            "widthHeightSync": false
+          },
+          "printElementType": {
+            "type": "text",
+            "title": "二维码"
+          }
+        },
+        {
+          "options": {
+            "top": 37.5,
+            "left": 108,
+            "field": "assocSku",
+            "right": 195.0000057220459,
+            "title": "Customer P/N (料号): ",
+            "width": 91.5,
+            "bottom": 48.00000286102295,
+            "format": "[{\"type\":\"field\",\"field\":\"assocSku.skuCustomer\",\"value\":\"\"}]",
+            "height": 12,
+            "hCenter": 42.00000286102295,
+            "vCenter": 149.2500057220459,
+            "dataType": "format",
+            "fontSize": 7.5,
+            "hideTitle": true,
+            "textAlign": "left",
+            "fontWeight": "500",
+            "lineHeight": 7.5,
+            "qrCodeLevel": 0,
+            "coordinateSync": false,
+            "widthHeightSync": false,
+            "textContentVerticalAlign": "middle"
+          },
+          "printElementType": {
+            "type": "text",
+            "title": "文本"
+          }
+        },
+        {
+          "options": {
+            "top": 37.5,
+            "left": 13.5,
+            "right": 115.4999942779541,
+            "title": "Customer P/N (料号): ",
+            "width": 91.5,
+            "bottom": 48.00000286102295,
+            "height": 12,
+            "hCenter": 42.00000286102295,
+            "vCenter": 62.2499942779541,
+            "fontSize": 7.5,
+            "textAlign": "left",
+            "fontWeight": "500",
+            "lineHeight": 7.5,
+            "qrCodeLevel": 0,
+            "coordinateSync": false,
+            "widthHeightSync": false,
+            "textContentVerticalAlign": "middle"
+          },
+          "printElementType": {
+            "type": "text",
+            "title": "文本"
+          }
+        },
+        {
+          "options": {
+            "top": 49.5,
+            "left": 108,
+            "field": "packDate",
+            "right": 199.5000057220459,
+            "title": "Date Code (周期码):",
+            "width": 91.5,
+            "bottom": 61.50000286102295,
+            "format": "[{\"type\":\"field\",\"field\":\"packDate\",\"value\":\"\",\"dataType\":\"datetime\",\"format\":\"yyyy-Www\"}]",
+            "height": 12,
+            "hCenter": 55.50000286102295,
+            "vCenter": 153.7500057220459,
+            "dataType": "format",
+            "fontSize": 7.5,
+            "formatter": "return value.replace(/^(\\d{4})-W(\\d{2})$/, '$1$2')",
+            "hideTitle": true,
+            "textAlign": "left",
+            "fontWeight": "500",
+            "lineHeight": 7.5,
+            "qrCodeLevel": 0,
+            "coordinateSync": false,
+            "widthHeightSync": false,
+            "textContentVerticalAlign": "middle"
+          },
+          "printElementType": {
+            "type": "text",
+            "title": "文本"
+          }
+        },
+        {
+          "options": {
+            "top": 49.5,
+            "left": 13.5,
+            "right": 115.4999942779541,
+            "title": "Date Code (周期码):",
+            "width": 91.5,
+            "bottom": 60.00000286102295,
+            "height": 12,
+            "hCenter": 54.00000286102295,
+            "vCenter": 62.2499942779541,
+            "fontSize": 7.5,
+            "textAlign": "left",
+            "fontWeight": "500",
+            "lineHeight": 7.5,
+            "qrCodeLevel": 0,
+            "coordinateSync": false,
+            "widthHeightSync": false,
+            "textContentVerticalAlign": "middle"
+          },
+          "printElementType": {
+            "type": "text",
+            "title": "文本"
+          }
+        },
+        {
+          "options": {
+            "top": 61.5,
+            "left": 108,
+            "right": 195.0000057220459,
+            "title": "DEMO001",
+            "width": 91.5,
+            "bottom": 72.00000286102295,
+            "height": 12,
+            "hCenter": 66.00000286102295,
+            "vCenter": 149.2500057220459,
+            "fontSize": 7.5,
+            "textAlign": "left",
+            "fontWeight": "500",
+            "lineHeight": 7.5,
+            "qrCodeLevel": 0,
+            "coordinateSync": false,
+            "widthHeightSync": false,
+            "textContentVerticalAlign": "middle"
+          },
+          "printElementType": {
+            "type": "text",
+            "title": "文本"
+          }
+        },
+        {
+          "options": {
+            "top": 61.5,
+            "left": 13.5,
+            "right": 115.4999942779541,
+            "title": "Vendor Code (厂商代码):",
+            "width": 91.5,
+            "bottom": 72.00000286102295,
+            "height": 12,
+            "hCenter": 66.00000286102295,
+            "vCenter": 62.2499942779541,
+            "fontSize": 7.5,
+            "textAlign": "left",
+            "fontWeight": "500",
+            "lineHeight": 7.5,
+            "qrCodeLevel": 0,
+            "coordinateSync": false,
+            "widthHeightSync": false,
+            "textContentVerticalAlign": "middle"
+          },
+          "printElementType": {
+            "type": "text",
+            "title": "文本"
+          }
+        },
+        {
+          "options": {
+            "top": 73.5,
+            "left": 108,
+            "field": "packedQtyFormat",
+            "right": 115.4999942779541,
+            "title": "Quantity (数量):",
+            "width": 91.5,
+            "bottom": 72.00000286102295,
+            "format": "[{\"type\":\"field\",\"field\":\"packedQtyFormat\",\"value\":\"\"}]",
+            "height": 12,
+            "hCenter": 66.00000286102295,
+            "vCenter": 62.2499942779541,
+            "dataType": "format",
+            "fontSize": 7.5,
+            "hideTitle": true,
+            "textAlign": "left",
+            "fontWeight": "500",
+            "lineHeight": 7.5,
+            "qrCodeLevel": 0,
+            "coordinateSync": false,
+            "widthHeightSync": false,
+            "textContentVerticalAlign": "middle"
+          },
+          "printElementType": {
+            "type": "text",
+            "title": "文本"
+          }
+        },
+        {
+          "options": {
+            "top": 73.5,
+            "left": 13.5,
+            "right": 115.4999942779541,
+            "title": "Quantity (数量):",
+            "width": 91.5,
+            "bottom": 72.00000286102295,
+            "height": 12,
+            "hCenter": 66.00000286102295,
+            "vCenter": 62.2499942779541,
+            "fontSize": 7.5,
+            "textAlign": "left",
+            "fontWeight": "500",
+            "lineHeight": 7.5,
+            "qrCodeLevel": 0,
+            "coordinateSync": false,
+            "widthHeightSync": false,
+            "textContentVerticalAlign": "middle"
+          },
+          "printElementType": {
+            "type": "text",
+            "title": "文本"
+          }
+        },
+        {
+          "options": {
+            "top": 85.5,
+            "left": 108,
+            "field": "produceDate",
+            "right": 113.9999942779541,
+            "title": "Delivery Date (交货日期):",
+            "width": 91.5,
+            "bottom": 31.125,
+            "format": "[{\"type\":\"field\",\"field\":\"packDate\",\"value\":\"\",\"dataType\":\"datetime\",\"format\":\"yyyyMMdd\"}]",
+            "height": 12,
+            "hCenter": 25.125,
+            "vCenter": 60.7499942779541,
+            "dataType": "format",
+            "fontSize": 7.5,
+            "hideTitle": true,
+            "textAlign": "left",
+            "fontWeight": "500",
+            "lineHeight": 7.5,
+            "qrCodeLevel": 0,
+            "coordinateSync": false,
+            "widthHeightSync": false,
+            "textContentVerticalAlign": "middle"
+          },
+          "printElementType": {
+            "type": "text",
+            "title": "文本"
+          }
+        },
+        {
+          "options": {
+            "top": 85.5,
+            "left": 13.5,
+            "right": 113.9999942779541,
+            "title": "Delivery Date (交货日期):",
+            "width": 91.5,
+            "bottom": 31.125,
+            "height": 12,
+            "hCenter": 25.125,
+            "vCenter": 60.7499942779541,
+            "fontSize": 7.5,
+            "textAlign": "left",
+            "fontWeight": "500",
+            "lineHeight": 7.5,
+            "qrCodeLevel": 0,
+            "coordinateSync": false,
+            "widthHeightSync": false,
+            "textContentVerticalAlign": "middle"
+          },
+          "printElementType": {
+            "type": "text",
+            "title": "文本"
+          }
+        },
+        {
+          "options": {
+            "top": 97.5,
+            "left": 108,
+            "field": "boxNumber",
+            "right": 199.5,
+            "title": "Box ID (箱号):",
+            "width": 148.5,
+            "bottom": 109.5000057220459,
+            "format": "[{\"type\":\"string\",\"field\":\"boxNumber\",\"value\":\"BDEMO001\"},{\"type\":\"field\",\"field\":\"packDate\",\"value\":\"\",\"dataType\":\"datetime\",\"format\":\"yyyyMMdd\"},{\"type\":\"field\",\"field\":\"serialCode\",\"value\":\"\",\"length\":5,\"start\":1},{\"type\":\"string\",\"field\":\"\",\"value\":\"CN\"}]",
+            "height": 12,
+            "hCenter": 103.5000057220459,
+            "vCenter": 153.75,
+            "dataType": "format",
+            "fontSize": 7.5,
+            "hideTitle": true,
+            "textAlign": "left",
+            "fontWeight": "500",
+            "lineHeight": 7.5,
+            "qrCodeLevel": 0,
+            "coordinateSync": false,
+            "widthHeightSync": false,
+            "textContentVerticalAlign": "middle"
+          },
+          "printElementType": {
+            "type": "text",
+            "title": "文本"
+          }
+        },
+        {
+          "options": {
+            "top": 97.5,
+            "left": 13.5,
+            "right": 113.9999942779541,
+            "title": "Box ID (箱号):",
+            "width": 91.5,
+            "bottom": 31.125,
+            "height": 12,
+            "hCenter": 25.125,
+            "vCenter": 60.7499942779541,
+            "fontSize": 7.5,
+            "textAlign": "left",
+            "fontWeight": "500",
+            "lineHeight": 7.5,
+            "qrCodeLevel": 0,
+            "coordinateSync": false,
+            "widthHeightSync": false,
+            "textContentVerticalAlign": "middle"
+          },
+          "printElementType": {
+            "type": "text",
+            "title": "文本"
+          }
+        },
+        {
+          "options": {
+            "top": 109.5,
+            "left": 108,
+            "field": "packDate",
+            "right": 115.4999942779541,
+            "title": "Lot Code (批次号):",
+            "width": 91.5,
+            "bottom": 119.99999713897704,
+            "format": "[{\"type\":\"field\",\"field\":\"packDate\",\"value\":\"\",\"dataType\":\"datetime\",\"format\":\"yyyy-Www\"}]",
+            "height": 12,
+            "hCenter": 113.99999713897704,
+            "vCenter": 62.2499942779541,
+            "dataType": "format",
+            "fontSize": 7.5,
+            "formatter": "return value.replace(/^(\\d{4})-W(\\d{2})$/, '$1$2')",
+            "hideTitle": true,
+            "textAlign": "left",
+            "fontWeight": "500",
+            "lineHeight": 7.5,
+            "qrCodeLevel": 0,
+            "coordinateSync": false,
+            "widthHeightSync": false,
+            "textContentVerticalAlign": "middle"
+          },
+          "printElementType": {
+            "type": "text",
+            "title": "文本"
+          }
+        },
+        {
+          "options": {
+            "top": 109.5,
+            "left": 13.5,
+            "right": 115.4999942779541,
+            "title": "Lot Code (批次号):",
+            "width": 91.5,
+            "bottom": 119.99999713897704,
+            "height": 12,
+            "hCenter": 113.99999713897704,
+            "vCenter": 62.2499942779541,
+            "fontSize": 7.5,
+            "textAlign": "left",
+            "fontWeight": "500",
+            "lineHeight": 7.5,
+            "qrCodeLevel": 0,
+            "coordinateSync": false,
+            "widthHeightSync": false,
+            "textContentVerticalAlign": "middle"
+          },
+          "printElementType": {
+            "type": "text",
+            "title": "文本"
+          }
+        },
+        {
+          "options": {
+            "top": 121.5,
+            "left": 108,
+            "right": 115.4999942779541,
+            "title": "DEMO SERIES A 示例组件",
+            "width": 172.5,
+            "bottom": 131.99999713897705,
+            "height": 12,
+            "hCenter": 125.99999713897704,
+            "vCenter": 62.2499942779541,
+            "fontSize": 7.5,
+            "textAlign": "left",
+            "fontWeight": "600",
+            "lineHeight": 7.5,
+            "qrCodeLevel": 0,
+            "coordinateSync": false,
+            "widthHeightSync": false,
+            "textContentVerticalAlign": "middle"
+          },
+          "printElementType": {
+            "type": "text",
+            "title": "文本"
+          }
+        },
+        {
+          "options": {
+            "top": 121.5,
+            "left": 13.5,
+            "right": 115.4999942779541,
+            "title": "Spec: ",
+            "width": 91.5,
+            "bottom": 131.99999713897705,
+            "height": 12,
+            "hCenter": 125.99999713897704,
+            "vCenter": 62.2499942779541,
+            "fontSize": 7.5,
+            "textAlign": "left",
+            "fontWeight": "500",
+            "lineHeight": 7.5,
+            "qrCodeLevel": 0,
+            "coordinateSync": false,
+            "widthHeightSync": false,
+            "textContentVerticalAlign": "middle"
+          },
+          "printElementType": {
+            "type": "text",
+            "title": "文本"
+          }
+        },
+        {
+          "options": {
+            "top": 133.5,
+            "left": 108,
+            "right": 115.4999942779541,
+            "title": "Demo Plant A",
+            "width": 91.5,
+            "bottom": 143.99999713897705,
+            "height": 12,
+            "hCenter": 137.99999713897705,
+            "vCenter": 62.2499942779541,
+            "fontSize": 7.5,
+            "textAlign": "left",
+            "fontWeight": "500",
+            "lineHeight": 7.5,
+            "qrCodeLevel": 0,
+            "coordinateSync": false,
+            "widthHeightSync": false,
+            "textContentVerticalAlign": "middle"
+          },
+          "printElementType": {
+            "type": "text",
+            "title": "文本"
+          }
+        },
+        {
+          "options": {
+            "qid": "assocSku_3",
+            "top": 133.5,
+            "left": 201,
+            "field": "printUserName",
+            "right": 253.5,
+            "title": "打印人",
+            "width": 51,
+            "bottom": 144.7500057220459,
+            "format": "[{\"type\":\"field\",\"field\":\"printUserName\",\"value\":\"\"}]",
+            "height": 12,
+            "hCenter": 138.7500057220459,
+            "vCenter": 228,
+            "dataType": "format",
+            "fontSize": 7.5,
+            "hideTitle": true,
+            "textAlign": "left",
+            "fontWeight": "500",
+            "lineHeight": 7.5,
+            "qrCodeLevel": 0,
+            "coordinateSync": false,
+            "widthHeightSync": false,
+            "textContentVerticalAlign": "middle"
+          },
+          "printElementType": {
+            "type": "text",
+            "title": "文本"
+          }
+        },
+        {
+          "options": {
+            "qid": "assocSku_3",
+            "top": 133.5,
+            "left": 255,
+            "field": "assocScdd",
+            "right": 256.0000057220459,
+            "title": "工单勿删",
+            "width": 10,
+            "bottom": 122.12499713897704,
+            "format": "[{\"type\":\"field\",\"field\":\"assocScdd.code\",\"value\":\"\"}]",
+            "height": 10,
+            "hCenter": 117.12499713897704,
+            "vCenter": 251.0000057220459,
+            "dataType": "format",
+            "formatter": "return \"\";",
+            "hideTitle": true,
+            "qrCodeLevel": 0,
+            "coordinateSync": false,
+            "widthHeightSync": false
+          },
+          "printElementType": {
+            "type": "text",
+            "title": "文本"
+          }
+        },
+        {
+          "options": {
+            "top": 133.5,
+            "left": 13.5,
+            "right": 115.4999942779541,
+            "title": "Mfg. Site (制造地): ",
+            "width": 91.5,
+            "bottom": 143.99999713897705,
+            "height": 12,
+            "hCenter": 137.99999713897705,
+            "vCenter": 62.2499942779541,
+            "fontSize": 7.5,
+            "textAlign": "left",
+            "fontWeight": "500",
+            "lineHeight": 7.5,
+            "qrCodeLevel": 0,
+            "coordinateSync": false,
+            "widthHeightSync": false,
+            "textContentVerticalAlign": "middle"
+          },
+          "printElementType": {
+            "type": "text",
+            "title": "文本"
+          }
+        },
+        {
+          "options": {
+            "top": 142.5,
+            "left": 246,
+            "field": "assocSku",
+            "right": 258.6250057220459,
+            "title": "物料勿删",
+            "width": 10,
+            "bottom": 152.49999713897705,
+            "format": "[{\"type\":\"field\",\"field\":\"assocSku.code\",\"value\":\"\"}]",
+            "height": 10,
+            "hCenter": 147.49999713897705,
+            "vCenter": 253.6250057220459,
+            "dataType": "format",
+            "formatter": "return \"\";",
+            "hideTitle": true,
+            "qrCodeLevel": 0,
+            "coordinateSync": false,
+            "widthHeightSync": false
+          },
+          "printElementType": {
+            "type": "text",
+            "title": "文本"
+          }
+        },
+        {
+          "options": {
+            "top": 145.5,
+            "left": 108,
+            "field": "assocSku",
+            "right": 195.0000057220459,
+            "title": "Remarks: ",
+            "width": 91.5,
+            "bottom": 155.99999713897705,
+            "format": "[{\"type\":\"field\",\"field\":\"assocSku.code\",\"value\":\"\"}]",
+            "height": 12,
+            "hCenter": 149.99999713897705,
+            "vCenter": 149.2500057220459,
+            "dataType": "format",
+            "fontSize": 7.5,
+            "hideTitle": true,
+            "textAlign": "left",
+            "fontWeight": "500",
+            "lineHeight": 7.5,
+            "qrCodeLevel": 0,
+            "coordinateSync": false,
+            "widthHeightSync": false,
+            "textContentVerticalAlign": "middle"
+          },
+          "printElementType": {
+            "type": "text",
+            "title": "文本"
+          }
+        },
+        {
+          "options": {
+            "top": 145.5,
+            "left": 13.5,
+            "right": 113.9999942779541,
+            "title": "Remarks: ",
+            "width": 91.5,
+            "bottom": 31.125,
+            "height": 12,
+            "hCenter": 25.125,
+            "vCenter": 60.7499942779541,
+            "fontSize": 7.5,
+            "textAlign": "left",
+            "fontWeight": "500",
+            "lineHeight": 7.5,
+            "qrCodeLevel": 0,
+            "coordinateSync": false,
+            "widthHeightSync": false,
+            "textContentVerticalAlign": "middle"
+          },
+          "printElementType": {
+            "type": "text",
+            "title": "文本"
+          }
+        },
+        {
+          "options": {
+            "qid": "barcode",
+            "top": 162,
+            "left": 13.5,
+            "field": "barcode",
+            "right": 266.9999942779541,
+            "title": "条形码",
+            "width": 241.5,
+            "bottom": 183.74999713897705,
+            "format": "[{\"type\":\"field\",\"field\":\"assocSku.skuCustomer\",\"value\":\"\"},{\"type\":\"field\",\"field\":\"minCount\",\"value\":\"\",\"length\":6},{\"type\":\"string\",\"field\":\"boxNumber\",\"value\":\"BDEMO001\"},{\"type\":\"field\",\"field\":\"packDate\",\"value\":\"\",\"dataType\":\"datetime\",\"format\":\"yyyyMMdd\"},{\"type\":\"field\",\"field\":\"serialCode\",\"value\":\"\",\"length\":5,\"start\":1},{\"type\":\"string\",\"field\":\"\",\"value\":\"CN\"}]",
+            "height": 24,
+            "hCenter": 173.24999713897705,
+            "vCenter": 137.9999942779541,
+            "dataType": "format",
+            "testData": "123456789",
+            "textType": "barcode",
+            "hideTitle": true,
+            "textAlign": "center",
+            "qrCodeLevel": 0,
+            "coordinateSync": false,
+            "widthHeightSync": false
+          },
+          "printElementType": {
+            "type": "text",
+            "title": "条形码"
+          }
+        }
+      ],
+      "paperNumberTop": 176,
+      "paperNumberLeft": 253,
+      "watermarkOptions": {
+        "width": 200,
+        "format": "YYYY-MM-DD HH:mm",
+        "height": 200,
+        "rotate": 25,
+        "content": "",
+        "fontSize": "14px",
+        "fillStyle": "rgba(184, 184, 184, 0.3)",
+        "timestamp": false
+      },
+      "panelLayoutOptions": {
+        "layoutType": "column",
+        "layoutRowGap": 0,
+        "layoutColumnGap": 0
+      },
+      "paperNumberContinue": true,
+      "paperNumberDisabled": true
+    }
+  ]
+}
