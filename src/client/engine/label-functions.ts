@@ -1,5 +1,12 @@
-import variant from '@jitl/quickjs-singlefile-browser-release-sync';
-import { newQuickJSWASMModuleFromVariant } from 'quickjs-emscripten-core';
+import { newQuickJSWASMModuleFromVariant, type QuickJSSyncVariant } from 'quickjs-emscripten-core';
+
+// 默认入口预打包过内嵌 WASM，宿主再次压缩时会生成非法转义。通过公开子路径加载原始单文件模块。
+const variant: QuickJSSyncVariant = {
+  type: 'sync',
+  importFFI: () => import('@jitl/quickjs-singlefile-browser-release-sync/ffi').then((mod) => mod.QuickJSFFI),
+  importModuleLoader: () =>
+    import('@jitl/quickjs-singlefile-browser-release-sync/emscripten-module').then((mod) => mod.default),
+};
 
 let quickJS: ReturnType<typeof newQuickJSWASMModuleFromVariant>;
 

@@ -2,6 +2,7 @@
 // 生成模块供开发和交付构建共用，避免依赖特定打包器对 ?raw 的处理。
 const fs = require('node:fs');
 const path = require('node:path');
+const { Script } = require('node:vm');
 
 async function beforeBuild() {
   const dir = path.join(__dirname, 'src/client/engine');
@@ -36,7 +37,20 @@ async function beforeBuild() {
   if (!fs.existsSync(file) || fs.readFileSync(file, 'utf8') !== js) fs.writeFileSync(file, js);
 }
 
-module.exports = { beforeBuild };
+// 压缩器可能成功输出无法解析的脚本。打包前检查所有前端分块，不执行其中的代码。
+function afterBuild() {
+  const dir = path.join(__dirname, 'dist/client');
+  for (const file of fs.readdirSync(dir)) {
+    if (!file.endsWith('.js')) continue;
+    try {
+      new Script(fs.readFileSync(path.join(dir, file), 'utf8'), { filename: file });
+    } catch (error) {
+      throw new Error(`打印插件前端脚本校验失败（${file}）${error.message}`);
+    }
+  }
+}
+
+module.exports = { beforeBuild, afterBuild };
 // 交付包已带构建产物，安装时无需再加载 esbuild。
 if (require.main === module && !fs.existsSync(path.join(__dirname, 'src/client/engine/runtime.generated.js')))
   beforeBuild().catch((err) => {

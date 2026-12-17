@@ -11,6 +11,17 @@ const field = (field: string, opts = {}) => ({ type: 'field', field, ...opts });
 const text = (value: string) => ({ type: 'string', value });
 
 describe('文本设计和试印', () => {
+  it('试印通过内嵌 QuickJS 执行格式化和样式函数', async () => {
+    const template = templateOf({
+      field: 'code',
+      formatter: '(title, value) => "标签-" + value',
+      styler: '(value, options, target) => { target.css("color", "#ff0000"); }',
+    });
+    const preview = await preparePreview(template, { code: '42' });
+    expect(preview.data.preview_0_0).toBe('标签-42');
+    expect(preview.template.panels[0].printElements[0].options.color).toBe('#ff0000');
+  });
+
   it.each(['text', 'longText', 'customText'])('%s 绑定标题只显示一个冒号，原文保持不变', async (type) => {
     const options = { field: 'code', title: '物料编码：', testData: '123' };
     expect(designText({}, '物料编码', 'code')).toBe('物料编码：');

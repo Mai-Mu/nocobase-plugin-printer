@@ -263,6 +263,8 @@ yarn build @orchisky/plugin-printer --tar
 
 源码仓库忽略 `node_modules/`、`dist/`、生成的运行时、环境文件和本机数据库。修改打印引擎依赖后重新构建，让 `beforeBuild` 刷新运行时。不要手工编辑生成文件。
 
+QuickJS 通过 `/ffi` 和 `/emscripten-module` 两个公开子路径按需加载，避免宿主再次压缩默认入口时损坏内嵌的 WASM。标准构建会在生成安装包前检查前端脚本语法。升级 QuickJS 或构建工具后，请用新包试印包含格式化函数和样式函数的模板。
+
 ## 常见问题
 
 | 现象 | 排查方法 |
