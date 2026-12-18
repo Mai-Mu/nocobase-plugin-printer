@@ -3,7 +3,8 @@ import type { PrinterCollection, Settings } from '../../../common/contracts';
 import {
   displayFields,
   displayTitle,
-  previewItems,
+  historyPages,
+  previewPages,
   PrintConfig,
   printRequest,
   resolveIds,
@@ -153,6 +154,7 @@ describe('打印执行范围', () => {
   it('分页预览为每个模板保留对应记录和展示值', () => {
     const group = {
       category: 'DOCUMENT' as const,
+      layout: { enabled: true, x: 5, y: 1 },
       code: 'ORDER',
       name: '订单',
       template: {},
@@ -163,15 +165,88 @@ describe('打印执行范围', () => {
         { number: 'B' },
       ],
     };
-    const pages = previewItems(
-      [group, { ...group, code: 'LABEL', ids: [3], data: [{ id: 3 }], display: [{ number: 'C' }] }],
+    const pages = previewPages(
+      [
+        group,
+        {
+          ...group,
+          category: 'LABEL',
+          layout: null,
+          code: 'LABEL',
+          ids: [3],
+          data: [{ id: 3 }],
+          display: [{ number: 'C' }],
+        },
+      ],
       ['number', 'items.part.id'],
     );
-    expect(pages[0].display).toEqual({ number: 'A', 'items.part.id': [123, 456] });
-    expect(pages.map((item) => [item.code, item.sourceId, item.display.number])).toEqual([
+    expect(pages).toMatchObject({ joined: false, length: 3, total: 3 });
+    expect(pages.at(1).rows).toEqual([{ id: 2 }]);
+    expect(pages.at(0).records[0].display).toEqual({ number: 'A', 'items.part.id': [123, 456] });
+    expect(
+      [0, 1, 2].map((index) => {
+        const { group, records } = pages.at(index);
+        return [group.code, records[0].sourceId, records[0].display.number];
+      }),
+    ).toEqual([
       ['ORDER', 1, 'A'],
       ['ORDER', 2, 'B'],
       ['LABEL', 3, 'C'],
     ]);
+  });
+
+  const mini = {
+    code: 'MINI',
+    name: 'Mini',
+    category: 'LABEL' as const,
+    template: {},
+    layout: { enabled: true, x: 5, y: 1, width: 35, height: 5 },
+    ids: [1, 2, 3, 4, 5, 6, 7],
+    data: Array.from({ length: 7 }, (_, i) => ({ qr: i + 1 })),
+  };
+  it('拼版按整页预览，末页不补齐、不混入其他模板，打印总数仍按记录计算', () => {
+    const second = { ...mini, code: 'OTHER', ids: [8, 9, 10], data: [{ qr: 8 }, { qr: 9 }, { qr: 10 }] };
+    const pages = previewPages([mini, second, { ...mini, layout: { ...mini.layout, enabled: false } }]);
+    expect(pages).toMatchObject({ joined: true, length: 10, total: 17 });
+    expect(pages.at(0).records.map((r) => r.sourceId)).toEqual([1, 2, 3, 4, 5]);
+    expect(pages.at(1)).toMatchObject({ page: 1, records: [{ sourceId: 6 }, { sourceId: 7 }] });
+    expect(pages.at(2)).toMatchObject({
+      page: 0,
+      group: { code: 'OTHER' },
+      records: [{ sourceId: 8 }, { sourceId: 9 }, { sourceId: 10 }],
+    });
+    expect(pages.at(9)).toMatchObject({ page: 6, records: [{ sourceId: 7 }] });
+  });
+
+  it('万条记录按 5 × 2 拼版，跳页只读取要显示的十条，不遍历或复制整批标签', () => {
+    const read = vi.fn((i: number) => 'SKU-' + i);
+    const data = Array.from({ length: 10000 }, (_, i) => ({
+      get code() {
+        return read(i);
+      },
+    }));
+    const pages = previewPages(
+      [{ ...mini, ids: undefined, data, display: data, layout: { ...mini.layout, y: 2, height: 10 } }],
+      ['code'],
+    );
+    expect(pages.length).toBe(1000);
+    expect(read).not.toHaveBeenCalled();
+    const last = pages.at(999);
+    expect(last.rows).toBe(data);
+    expect(last.records[0].display).toEqual({ code: 'SKU-9990' });
+    expect(last.records[9].display).toEqual({ code: 'SKU-9999' });
+    expect(read).toHaveBeenCalledTimes(10);
+  });
+
+  it('历史预览沿用快照纸型，按原明细索引单条补打', () => {
+    const details = mini.data.map((data, i) => ({ ...mini, id: i + 20, recordId: 2, sourceId: i + 1, data }));
+    const history = historyPages(details);
+    expect(history.length).toBe(7);
+    expect(history.at(5)).toMatchObject({
+      group: { layout: mini.layout },
+      rows: [{ qr: 6 }],
+      records: [{ sourceId: 6 }],
+      page: 0,
+    });
   });
 });

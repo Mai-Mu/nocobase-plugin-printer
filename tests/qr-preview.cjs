@@ -5,7 +5,7 @@ const { test } = require('node:test');
 const { chromium } = require('@playwright/test');
 const { build } = require('esbuild');
 
-test('5 mm 试打印在 125% 显示缩放下完整显示二维码', async (t) => {
+async function openRenderer(t) {
   const { outputFiles } = await build({
     stdin: {
       resolveDir: path.resolve(__dirname, '../src/client'),
@@ -19,9 +19,18 @@ test('5 mm 试打印在 125% 显示缩放下完整显示二维码', async (t) =>
         const plan = planSheet(panel, defaults(panel), t);
         const job = printJob(plan, 'trial', [{ qr: '12345678901234567890' }], 1, t);
         const colors = { border: 'silver', shadow: 'none' };
-        window.ready = drawSheets(document.querySelector('iframe'), job, panel, labelRenderer(panel, t), {
-          t, colors, page: 0, signal: new AbortController().signal,
-        });
+        const frame = document.querySelector('iframe');
+        const render = labelRenderer(panel, t);
+        let controller;
+        window.draw = (rows, page) => {
+          controller?.abort();
+          controller = new AbortController();
+          const batch = rows && printJob(planSheet(panel, {...defaults(panel), enabled:true}, t), 'batch', rows, 1, t);
+          return drawSheets(frame, batch || job, panel, batch ? labelRenderer(panel, t, {business:true}) : render, {
+            t, colors, page, signal: controller.signal,
+          });
+        };
+        window.original = row => render(row, 0);
       `,
     },
     bundle: true,
@@ -39,7 +48,12 @@ test('5 mm 试打印在 125% 显示缩放下完整显示二维码', async (t) =>
   );
   await page.goto('http://printer.test/');
   await page.addScriptTag({ content: outputFiles[0].text });
-  const result = await page.evaluate(() => window.ready);
+  return page;
+}
+
+test('5 mm 试打印在 125% 显示缩放下完整显示二维码', async (t) => {
+  const page = await openRenderer(t);
+  const result = await page.evaluate(() => window.draw(null, 0));
   assert.ok(!result.error, result.error);
   const png = await page.screenshot();
   const mismatches = await page.evaluate(async (base64) => {
@@ -70,4 +84,57 @@ test('5 mm 试打印在 125% 显示缩放下完整显示二维码', async (t) =>
     return errors;
   }, png.toString('base64'));
   assert.deepEqual(mismatches, []);
+});
+
+test('五列业务拼版只绘制当前页，末页空位不补码，整批输出逐点匹配原始二维码', async (t) => {
+  const page = await openRenderer(t);
+  const result = await page.evaluate(async () => {
+    const doc = document.querySelector('iframe').contentDocument;
+    const data = Array.from({ length: 10003 }, (_, i) => ({ qr: 'SKU-' + (10000 + i) }));
+    const reads = [];
+    const rows = new Proxy(data, {
+      get(target, key) {
+        if (typeof key === 'string' && /^\d+$/.test(key)) reads.push(Number(key));
+        return target[key];
+      },
+    });
+    const render = async (records, index) => {
+      const notice = await window.draw(records, index);
+      if (notice.error) throw new Error(notice.error);
+      return Array.from(doc.querySelectorAll('.sheet'), (sheet) => [
+        sheet.style.width,
+        sheet.style.height,
+        sheet.querySelectorAll('svg').length,
+      ]);
+    };
+    const first = await render(rows, 0);
+    const last = await render(rows, 2000);
+    const sample = data.slice(0, 8);
+    const sheets = await render(sample);
+    const codes = Array.from(doc.querySelectorAll('.hiqrcode_imgcode > svg'));
+    let checked = 0;
+    for (const [i, svg] of codes.entries()) {
+      const source = (await window.original(sample[i])).querySelector('svg');
+      const dots = new Set(Array.from(source.querySelectorAll('use'), (el) => el.getAttribute('x') + ',' + el.getAttribute('y')));
+      const size = source.viewBox.baseVal.width;
+      const path = svg.querySelector('path');
+      if (!dots.size || !size || !path || svg.viewBox.baseVal.width !== size) throw new Error('二维码图元异常');
+      for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+          if (path.isPointInFill(new DOMPoint(x + 0.5, y + 0.5)) !== dots.has(x + ',' + y)) {
+            throw new Error('二维码 ' + i + ' 码点不一致 ' + x + ',' + y);
+          }
+          checked++;
+        }
+      }
+    }
+    return { first, last, sheets, reads, checked };
+  });
+  const full = ['35mm', '5mm', 5];
+  const partial = ['35mm', '5mm', 3];
+  assert.deepEqual(result.first, [full]);
+  assert.deepEqual(result.last, [partial]);
+  assert.deepEqual(result.sheets, [full, partial]);
+  assert.deepEqual(result.reads, [0, 1, 2, 3, 4, 10000, 10001, 10002]);
+  assert.ok(result.checked >= 8 * 21 * 21);
 });

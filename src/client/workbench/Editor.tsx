@@ -25,7 +25,7 @@ import { Designer } from '../designer';
 import { parsePrintRows, parseTemplate, serializeTemplate } from '../engine/template';
 import { configOf, Draft, errorText, LibraryAPI, pack, unpack } from '../library-derive';
 import { useT } from '../locale';
-import type { Layout, PrintMode } from '../print/layout-derive';
+import { Layout, loadLayout, PrintMode } from '../print/layout-derive';
 
 interface Props {
   api: LibraryAPI;
@@ -80,6 +80,14 @@ export default function Editor({ api, initial, onBack, settings, collections }: 
   const tone = busy ? ut.process : unsaved ? ut.danger : ut.success;
   const tint = busy ? ut.processWeak : unsaved ? ut.dangerWeak : ut.successWeak;
   const actionStyle = { fontSize: 15, height: 34, paddingInline: 10 };
+  const canJoin = config.category !== 'DOCUMENT';
+  const layout = record?.layout ?? (source.panels ? undefined : source.options);
+  const {
+    enabled: joined,
+    x,
+    y,
+  } = loadLayout({ width: Number(panel.width), height: Number(panel.height) }, canJoin ? layout : undefined);
+  const joinTitle = joined ? `${t('Print.Join')} ${x} × ${y}` : t('Print.Join');
 
   function finishRename() {
     const next = editingName?.trim();
@@ -325,10 +333,21 @@ export default function Editor({ api, initial, onBack, settings, collections }: 
               <Button style={actionStyle} icon={<CodeOutlined />} onClick={() => open('json')}>
                 {t('Template JSON')}
               </Button>
-              {config.category !== 'DOCUMENT' && (
+              {canJoin && (
                 <Button
-                  style={actionStyle}
-                  icon={<AppstoreOutlined />}
+                  style={
+                    joined
+                      ? {
+                          ...actionStyle,
+                          color: ut.token.colorSuccessText,
+                          backgroundColor: ut.successWeak,
+                          borderColor: ut.success,
+                        }
+                      : actionStyle
+                  }
+                  icon={joined ? <CheckCircleOutlined /> : <AppstoreOutlined />}
+                  aria-pressed={joined}
+                  title={joinTitle}
                   loading={printMode === 'join' && !printer}
                   disabled={printMode === 'trial' && !printer}
                   onClick={() => openPrint('join')}
@@ -386,11 +405,7 @@ export default function Editor({ api, initial, onBack, settings, collections }: 
         >
           {busy ? <LoadingOutlined /> : unsaved ? <ExclamationCircleOutlined /> : <CheckCircleOutlined />}
           <span role="status">{t(busy ? 'Saving' : unsaved ? 'Unsaved' : 'Saved')}</span>
-          {config.category !== 'DOCUMENT' && record?.layout?.enabled && (
-            <span style={{ marginInlineStart: 'auto' }}>
-              {t('Print.Join')} {record.layout.x} × {record.layout.y}
-            </span>
-          )}
+          {joined && <span style={{ marginInlineStart: 'auto' }}>{joinTitle}</span>}
         </footer>
       </div>
 
@@ -417,7 +432,7 @@ export default function Editor({ api, initial, onBack, settings, collections }: 
           category={config.category}
           panel={panel}
           data={data}
-          layout={record?.layout ?? (source.panels ? undefined : source.options)}
+          layout={layout}
           onSaveLayout={saveLayout}
           saveWithTemplate={!record || dirty}
           onLoadData={() => open('data')}

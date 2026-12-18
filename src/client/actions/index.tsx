@@ -22,14 +22,15 @@ import { message, Spin } from 'antd';
 import { useT } from '../locale';
 import { usePrinterAPI } from '../usePrinter';
 import { errorText } from '../library-derive';
-import { Match, previewItems, PreviewItem, PrintConfig, printRequest, resolveIds } from './actions-derive';
+import { Match, previewPages, PrintConfig, printRequest, resolveIds } from './actions-derive';
 import type { Id, PrintGroup } from '../../common/contracts';
 
 export { History } from './History';
 
 const Configure = React.lazy(() => import('./Configure'));
-const Preview = React.lazy(() => import('./Preview').then((m) => ({ default: m.Preview })));
-const ChooseTemplate = React.lazy(() => import('./Preview').then((m) => ({ default: m.ChooseTemplate })));
+const loadPreview = () => import('./Preview');
+const Preview = React.lazy(() => loadPreview().then((m) => ({ default: m.Preview })));
+const ChooseTemplate = React.lazy(() => loadPreview().then((m) => ({ default: m.ChooseTemplate })));
 const settingsName = 'actionSettings:printer';
 type Request = ReturnType<typeof printRequest>;
 type Job = { groups: PrintGroup[] };
@@ -70,7 +71,7 @@ const PrinterAction = withDynamicSchemaProps(
     const t = useT();
     const [editing, setEditing] = useState(false);
     const [manual, setManual] = useState<{ ids: Id[]; matches: Match[] }>();
-    const [preview, setPreview] = useState<{ request: Request; items: PreviewItem[] }>();
+    const [preview, setPreview] = useState<{ request: Request; items: ReturnType<typeof previewPages> }>();
     const [busy, setBusy] = useState(false);
     const lock = useRef(false);
     const Component = rowAction ? Action.Link : Action;
@@ -120,8 +121,8 @@ const PrinterAction = withDynamicSchemaProps(
     async function prepare(ids: Id[], choice?: string) {
       const request = printRequest(config, ids, choice);
       if (!config.previewBeforePrint) return issue(request);
-      const result = await api.post<Job>('prepare', request);
-      const items = previewItems(result.groups, request.previewFields);
+      const [result] = await Promise.all([api.post<Job>('prepare', request), loadPreview()]);
+      const items = previewPages(result.groups, request.previewFields);
       if (!items.length) throw new Error(t('没有可打印的数据'));
       setPreview({ items, request });
     }

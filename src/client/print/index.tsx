@@ -4,7 +4,7 @@ import { Alert, Button, Divider, InputNumber, Modal, Space, Spin, Switch, Typogr
 import { useKitTheme } from '@orchisky/client-kit/client';
 import { useT } from '../locale';
 import { parsePrintRows } from '../engine/template';
-import { defaults, Job, Layout, loadLayout, mm, planSheet, printJob, PrintMode, Translate } from './layout-derive';
+import { defaults, Job, Layout, loadLayout, mm, planSheet, printJob, PrintMode, Row, Translate } from './layout-derive';
 import type { Category } from '../../common/contracts';
 export { printBusiness } from './business';
 export type { Translate } from './layout-derive';
@@ -12,7 +12,7 @@ import { drawSheets, labelRenderer, Notice, paginate } from './sheets';
 
 interface PreviewProps {
   panel: any;
-  data: string;
+  data: string | Row[];
   category?: Category;
   business?: boolean;
   onReady?: (ready: boolean) => void;
@@ -64,7 +64,7 @@ function usePreview(
     try {
       const plan = planSheet(label, documentMode ? defaults(label) : layout, t);
       if (!panel?.printElements?.length) throw new Error(t('Print.NoContent'));
-      const rows = data?.trim() ? parsePrintRows(data, t) : [];
+      const rows = Array.isArray(data) ? data : data?.trim() ? parsePrintRows(data, t) : [];
       return { job: printJob(plan, mode, rows, copies, t) };
     } catch (error) {
       return { error: error.message };
@@ -102,20 +102,23 @@ function usePreview(
     if (!job) return;
     const controller = new AbortController();
     const { signal } = controller;
-    const timer = setTimeout(async () => {
-      if (!frame.current) return;
-      try {
-        const next = await drawSheets(frame.current, job, label, render, { page: current, signal, t, colors });
-        if (!signal.aborted) setChecked({ result, current, notice: next });
-      } catch (error) {
-        if (!signal.aborted) setChecked({ result, current, notice: { error: error.message } });
-      }
-    }, 90);
+    const timer = setTimeout(
+      async () => {
+        if (!frame.current) return;
+        try {
+          const next = await drawSheets(frame.current, job, label, render, { page: current, signal, t, colors });
+          if (!signal.aborted) setChecked({ result, current, notice: next });
+        } catch (error) {
+          if (!signal.aborted) setChecked({ result, current, notice: { error: error.message } });
+        }
+      },
+      business ? 0 : 90,
+    );
     return () => {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [result, current, job, label, render, colors, t]);
+  }, [result, current, job, label, render, colors, t, business]);
 
   const view = (
     <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, minWidth: 0, gap: 10 }}>
@@ -164,24 +167,33 @@ function usePreview(
   return { job, label, render, view, pending, current, notice, colors };
 }
 
-export function LabelPreview(props: PreviewProps) {
+function LabelPreview(props: PreviewProps & { layout?: PrintDialogProps['layout']; sheet: number }) {
   const t = useT();
   const { width, height } = props.panel ?? {};
-  const layout = useMemo(() => defaults({ width: Number(width), height: Number(height) }), [width, height]);
+  const layout = useMemo(
+    () => loadLayout({ width: Number(width), height: Number(height) }, props.layout),
+    [width, height, props.layout],
+  );
   const [page, setPage] = useState(0);
   const [wide, setWide] = useState(false);
   const documentMode = props.category === 'DOCUMENT';
-  const { view, job, current } = usePreview(props, 'trial', layout, 1, page, t, documentMode && wide);
+  const { view, job, current } = usePreview(
+    props,
+    'batch',
+    layout,
+    1,
+    documentMode ? page : props.sheet,
+    t,
+    documentMode && wide,
+  );
   return (
     <>
       {view}
-      {job && (job.pages > 1 || documentMode) && (
+      {job && documentMode && (
         <Space style={{ alignSelf: 'center', marginBlock: 8 }}>
-          {documentMode && (
-            <Button type={wide ? 'primary' : 'default'} aria-pressed={wide} onClick={() => setWide((v) => !v)}>
-              {wide ? t('适应窗口') : t('适应宽度')}
-            </Button>
-          )}
+          <Button type={wide ? 'primary' : 'default'} aria-pressed={wide} onClick={() => setWide((v) => !v)}>
+            {wide ? t('适应窗口') : t('适应宽度')}
+          </Button>
           {job.pages > 1 && (
             <>
               <Button
@@ -208,11 +220,15 @@ export function LabelPreview(props: PreviewProps) {
 export function BusinessPreview({
   template,
   data,
+  sheet,
+  layout,
   category,
   onReady,
 }: {
   template: any;
-  data: Record<string, any>;
+  data: Row[];
+  sheet: number;
+  layout?: PrintDialogProps['layout'];
   category: Category;
   onReady?: (ready: boolean) => void;
 }) {
@@ -237,7 +253,9 @@ export function BusinessPreview({
         key={current}
         business
         panel={panels[current]}
-        data={JSON.stringify(data)}
+        data={data}
+        sheet={sheet}
+        layout={layout}
         category={category}
         onReady={onReady}
       />

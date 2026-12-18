@@ -1,4 +1,4 @@
-import React, { Suspense, useEffect, useRef, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { EyeOutlined, HistoryOutlined, PrinterOutlined, SearchOutlined } from '@ant-design/icons';
 import {
   Alert,
@@ -21,6 +21,7 @@ import { collectionOptions, selectProps } from '../fields-derive';
 import { errorText, pageSize as listPageSize } from '../library-derive';
 import { drawerForm, drawerGrid, DrawerSection, ManagementDrawer } from '../workbench/ManagementDrawer';
 import { useT } from '../locale';
+import { historyPages } from './actions-derive';
 
 const Preview = React.lazy(() => import('./Preview').then((m) => ({ default: m.Preview })));
 const when = (value: string) => (value ? new Date(value).toLocaleString() : '—');
@@ -207,6 +208,7 @@ function BatchDrawer({ api, batch, onClose }: { api: PrinterAPI; batch: Batch; o
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
   const details = item?.details || [];
+  const snapshots = useMemo(() => historyPages(item?.details || []), [item]);
   const logs = item?.logs || [];
   const line = { ...bar, borderTop: '1px solid ' + ut.border, paddingBlock: 14 };
 
@@ -388,7 +390,7 @@ function BatchDrawer({ api, batch, onClose }: { api: PrinterAPI; batch: Batch; o
           <Preview
             history
             busy={busy}
-            items={details}
+            items={snapshots}
             initialPage={preview}
             onClose={() => setPreview(undefined)}
             onPrint={(index) => reprint([details[index].id])}

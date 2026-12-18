@@ -48,6 +48,41 @@ function initialize(doc: Document, plan: Plan, colors: RenderOptions['colors']) 
   doc.body.replaceChildren();
 }
 
+// HiPrint 的标准二维码每个黑点都是一个 <use>，大批打印时会产生数十万个节点。
+// 仅合并引用同一单位方块的图元，保留原始坐标、颜色和 viewBox，其他 SVG 原样处理。
+function compactQr(svg: SVGSVGElement) {
+  const [background, dot, ...cells] = Array.from(svg.children);
+  if (
+    background?.localName !== 'rect' ||
+    dot?.localName !== 'rect' ||
+    dot.id !== 'template' ||
+    dot.getAttribute('width') !== '1' ||
+    dot.getAttribute('height') !== '1' ||
+    dot.attributes.length !== 4 ||
+    !dot.hasAttribute('fill') ||
+    !cells.length
+  )
+    return;
+  const commands: string[] = [];
+  for (const cell of cells) {
+    const x = cell.getAttribute('x');
+    const y = cell.getAttribute('y');
+    if (
+      cell.localName !== 'use' ||
+      cell.attributes.length !== 3 ||
+      (cell as SVGUseElement).href?.baseVal !== '#template' ||
+      !/^\d+$/.test(x) ||
+      !/^\d+$/.test(y)
+    )
+      return;
+    commands.push(`M${x} ${y}h1v1h-1z`);
+  }
+  const path = svg.ownerDocument.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('fill', dot.getAttribute('fill'));
+  path.setAttribute('d', commands.join(''));
+  svg.replaceChildren(background, path);
+}
+
 // 复用模板预处理和隔离执行环境。只复制实际标签，不能把引擎的 @page 一并带入拼版文档。
 export function labelRenderer(panel: any, t: Translate, { documentMode = false, business = false } = {}) {
   const cache = new WeakMap<Row, HTMLElement[]>();
@@ -82,7 +117,13 @@ export function labelRenderer(panel: any, t: Translate, { documentMode = false, 
     return cache.get(data);
   }
   async function render(data: Row, index: number, groupIndex = 0, subpage = 0) {
-    const copy = (await pages(data))[subpage].cloneNode(true) as HTMLElement;
+    const paper = (await pages(data))[subpage];
+    if (business && !documentMode) {
+      // 业务标签每条只用一次，避免整批数据一直持有另一套原始 DOM。
+      cache.delete(data);
+      paper.querySelectorAll<SVGSVGElement>('.hiqrcode_imgcode > svg').forEach(compactQr);
+    }
+    const copy = paper.cloneNode(true) as HTMLElement;
     // 同页多个二维码需独立的 SVG 图元引用，防止互相覆盖。
     copy.querySelectorAll('svg').forEach((svg, n) => {
       const rect = svg.querySelector('[id="template"]');
@@ -206,6 +247,7 @@ export async function drawSheets(
   doc.head.append(rule);
   const preview = page !== undefined;
   const result: Notice = {};
+  let lastYield = performance.now();
   for (let n = 0; n < (preview ? 1 : job.pages); n++) {
     const sheet = doc.createElement('div');
     sheet.className = 'sheet';
@@ -235,7 +277,11 @@ export async function drawSheets(
         pageBreakAfter: 'auto',
       });
       sheet.append(paper);
-      if ((i + 1) % 25 === 0) await new Promise((resolve) => setTimeout(resolve, 0));
+      // 单张码图的耗时差异大，按时间让出主线程，翻页或关闭时也可及时中断。
+      if (performance.now() - lastYield >= 16 && i + 1 < (preview ? end : job.count)) {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        lastYield = performance.now();
+      }
     }
     signal.throwIfAborted();
     doc.body.append(sheet);

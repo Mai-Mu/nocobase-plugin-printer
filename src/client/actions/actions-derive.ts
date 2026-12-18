@@ -97,11 +97,6 @@ export function printRequest(config: PrintConfig, ids: Id[], choice?: string) {
   };
 }
 
-export type PreviewItem = Pick<RecordDetail, 'code' | 'name' | 'template' | 'data' | 'category'> & {
-  sourceId?: Id;
-  display?: Record<string, any>;
-};
-
 export function displayTitle(collection: PrinterCollection, path: string) {
   let fields = collection?.fields;
   const labels: string[] = [];
@@ -115,16 +110,58 @@ export function displayTitle(collection: PrinterCollection, path: string) {
   return labels.join(' / ');
 }
 
-export function previewItems(groups: PrintGroup[], paths: string[] = []): PreviewItem[] {
-  return groups.flatMap((group) =>
-    group.data.map((data, index) => ({
-      code: group.code,
-      name: group.name,
-      category: group.category,
-      template: group.template,
-      sourceId: group.ids?.[index],
-      data,
-      display: Object.fromEntries(paths.map((path) => [path, readPath(group.display?.[index], path)])),
-    })),
-  );
+// 只为模板组建立页码索引。切换页时才读取展示字段，不把整批明细展开成预览组件。
+export function previewPages(groups: PrintGroup[], paths: string[] = []) {
+  let length = 0;
+  let total = 0;
+  let joined = false;
+  const ranges = groups.map((group) => {
+    const { layout, category, data } = group;
+    const enabled = category === 'LABEL' && layout?.enabled === true;
+    const cells = enabled ? Number(layout.x) * Number(layout.y) : 1;
+    // 保存时已校验行列。旧数据异常时仍能打开预览，由排版引擎显示具体错误。
+    const capacity = Number.isSafeInteger(cells) && cells > 0 ? cells : 1;
+    const first = length;
+    length += Math.ceil(data.length / capacity);
+    total += data.length;
+    joined ||= enabled && data.length > 0;
+    return { group, capacity, first, end: length };
+  });
+
+  function at(index: number) {
+    const { group, capacity, first } = ranges.find((range) => index < range.end);
+    const page = index - first;
+    const start = page * capacity;
+    const count = Math.min(capacity, group.data.length - start);
+    return {
+      group,
+      // 标签直接交给 drawSheets 按页读取。单据需要引擎排版后才知道实际页数，只传当前记录。
+      rows: group.category === 'DOCUMENT' ? [group.data[start]] : group.data,
+      page: group.category === 'DOCUMENT' ? 0 : page,
+      records: Array.from({ length: count }, (_, i) => ({
+        sourceId: group.ids?.[start + i],
+        display: Object.fromEntries(paths.map((path) => [path, readPath(group.display?.[start + i], path)])),
+      })),
+    };
+  }
+  return { length, total, joined, at };
+}
+
+// 历史按明细定位，补打此条从首格开始，不把同纸的其他记录带入补打。
+export function historyPages(details: RecordDetail[]): ReturnType<typeof previewPages> {
+  return {
+    length: details.length,
+    total: details.length,
+    joined: false,
+    at(index) {
+      const detail = details[index];
+      const rows = [detail.data];
+      return {
+        group: { ...detail, data: rows },
+        rows,
+        page: 0,
+        records: [{ sourceId: detail.sourceId, display: {} }],
+      };
+    },
+  };
 }

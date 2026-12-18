@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import copy from 'copy-to-clipboard';
 import Editor from '../workbench/Editor';
+import type { Category } from '../../common/contracts';
 import { blank } from '../library-derive';
 import type { LibraryAPI } from '../library-derive';
 import { drawSheets } from '../print/sheets';
@@ -33,10 +34,19 @@ vi.mock('../designer', () => ({
   ),
 }));
 
-function mount(saved = true) {
-  const draft = blank('物料标签');
+function mount(saved = true, options?: Record<string, unknown>, category: Category = 'LABEL') {
+  const draft = blank('物料标签', category);
   draft.source.panels[0].printElements.push({ printElementType: { type: 'text' }, options: { field: 'code' } });
-  const record = { name: draft.name, code: 'TPL-01', id: 1, version: 1, updatedAt: '', template: draft.source };
+  if (options) draft.source = { template: draft.source, options };
+  const record = {
+    name: draft.name,
+    code: 'TPL-01',
+    category,
+    id: 1,
+    version: 1,
+    updatedAt: '',
+    template: draft.source,
+  };
   const write = vi.fn(async (_, values) => ({ ...record, ...values, version: 2 }));
   render(
     <Editor
@@ -76,6 +86,38 @@ describe('设计器操作栏', () => {
     expect(screen.getByRole('status').textContent).toBe('Unsaved');
   });
 
+  it('旧模板仅有列数时不高亮，保存启用或关闭后同步拼版按钮和状态栏', async () => {
+    const write = mount(true, { x: 5, y: 1, width: 500, height: 70 });
+    const button = screen.getByText('Print.Join').closest('button');
+    const background = button.style.backgroundColor;
+    expect(button.getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(button);
+    fireEvent.click(await screen.findByRole('switch'));
+    expect(button.getAttribute('aria-pressed')).toBe('false');
+    const save = screen.getByText('Print.Save').closest('button');
+    await waitFor(() => expect(save.disabled).toBe(false));
+    fireEvent.click(save);
+    await waitFor(() => expect(button.getAttribute('aria-pressed')).toBe('true'));
+    expect(button.style.backgroundColor).not.toBe(background);
+    expect(button.title).toBe('Print.Join 5 × 1');
+    expect(screen.getByText(button.title)).toBeTruthy();
+    fireEvent.click(button);
+    fireEvent.click(await screen.findByRole('switch'));
+    expect(button.getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(screen.getByText('Print.Save'));
+    await waitFor(() => expect(button.getAttribute('aria-pressed')).toBe('false'));
+    expect(button.style.backgroundColor).toBe(background);
+    expect(screen.queryByText('Print.Join 5 × 1')).toBeNull();
+    expect(write).toHaveBeenCalledTimes(2);
+  });
+  it('旧版包装模板从 options 读取已启用的拼版', () => {
+    mount(true, { enabled: true, x: 5, y: 1, width: 500, height: 70 });
+    expect(screen.getByTitle('Print.Join 5 × 1').getAttribute('aria-pressed')).toBe('true');
+  });
+  it('单据即使带有旧拼版参数也不显示拼版入口和状态', () => {
+    mount(true, { enabled: true, x: 5, y: 1, width: 500, height: 70 }, 'DOCUMENT');
+    expect(screen.queryByText(/Print\.Join/)).toBeNull();
+  });
   it('新模板标为未保存，点击试打印才加载预览', async () => {
     mount(false);
     expect(screen.getByRole('status').textContent).toBe('Unsaved');

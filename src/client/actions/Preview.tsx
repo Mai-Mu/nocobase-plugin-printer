@@ -1,11 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import { LeftOutlined, PrinterOutlined, RightOutlined } from '@ant-design/icons';
-import { Alert, Button, Modal, Select, Space, Tag, Typography } from 'antd';
+import { Alert, Button, Input, Modal, Select, Space, Tag, Typography } from 'antd';
 import { useKitTheme } from '@orchisky/client-kit/client';
 import { errorText, unpack } from '../library-derive';
 import { useT } from '../locale';
 import { BusinessPreview } from '../print';
-import { displayTitle, Match, PreviewItem } from './actions-derive';
+import { displayTitle, Match, previewPages } from './actions-derive';
 import { usePrinterCollections } from '../usePrinter';
 
 interface DialogProps {
@@ -78,7 +78,7 @@ function valueText(value: unknown) {
 }
 
 interface PreviewProps extends DialogProps {
-  items: PreviewItem[];
+  items: ReturnType<typeof previewPages>;
   collectionName?: string;
   initialPage?: number;
   history?: boolean;
@@ -89,8 +89,11 @@ export function Preview({ items, collectionName, initialPage = 0, history, busy,
   const ut = useKitTheme();
   const t = useT();
   const [index, setIndex] = useState(initialPage);
+  const [jump, setJump] = useState<string>();
   const [ready, setReady] = useState(false);
-  const item = items[index];
+  const { group: item, rows, page, records } = useMemo(() => items.at(index), [items, index]);
+  const layout = item.category === 'LABEL' && item.layout?.enabled === true ? item.layout : undefined;
+  const unit = items.joined ? t('Print.Page') : t('记录');
   const parsed = useMemo(() => {
     try {
       const source = typeof item.template === 'string' ? JSON.parse(item.template) : item.template;
@@ -100,8 +103,10 @@ export function Preview({ items, collectionName, initialPage = 0, history, busy,
     }
   }, [item, t]);
   const collection = usePrinterCollections().find((c) => c.name === collectionName);
-  const display = Object.entries(item.display || {});
+  const multiple = records.length > 1;
+  const showRecords = multiple || Object.keys(records[0].display).length > 0;
   function change(next: number) {
+    if (busy || !Number.isInteger(next) || next < 0 || next >= items.length || next === index) return;
     setReady(false);
     setIndex(next);
   }
@@ -122,14 +127,34 @@ export function Preview({ items, collectionName, initialPage = 0, history, busy,
           <Space>
             <Button
               icon={<LeftOutlined />}
-              aria-label={t('上一条')}
+              aria-label={items.joined ? t('Print.Previous') : t('上一条')}
               disabled={busy || !index}
               onClick={() => change(index - 1)}
             />
-            {t('记录')} {index + 1} / {items.length}
+            {unit}
+            {items.length > 10 ? (
+              <Input
+                aria-label={unit}
+                size="small"
+                inputMode="numeric"
+                disabled={busy}
+                value={jump ?? String(index + 1)}
+                style={{ width: 74, textAlign: 'center' }}
+                onFocus={(event) => event.target.select()}
+                onChange={(event) => setJump(event.target.value.replace(/\D/g, ''))}
+                onPressEnter={(event) => event.currentTarget.blur()}
+                onBlur={(event) => {
+                  setJump(undefined);
+                  change(Number(event.target.value) - 1);
+                }}
+              />
+            ) : (
+              index + 1
+            )}
+            / {items.length}
             <Button
               icon={<RightOutlined />}
-              aria-label={t('下一条')}
+              aria-label={items.joined ? t('Print.Next') : t('下一条')}
               disabled={busy || index === items.length - 1}
               onClick={() => change(index + 1)}
             />
@@ -145,7 +170,7 @@ export function Preview({ items, collectionName, initialPage = 0, history, busy,
               loading={busy}
               onClick={() => onPrint(index)}
             >
-              {history ? t('补打此条') : t('打印全部') + ' (' + items.length + ')'}
+              {history ? t('补打此条') : t('打印全部') + ' (' + items.total + ')'}
             </Button>
           </Space>
         </div>
@@ -155,18 +180,22 @@ export function Preview({ items, collectionName, initialPage = 0, history, busy,
         <Space wrap>
           <Typography.Text strong>{item.name}</Typography.Text>
           <Tag>{item.code}</Tag>
-          {item.sourceId != null && (
+          {layout && (
+            <Tag color="success">
+              {t('Print.Join')} {layout.x} × {layout.y} · {layout.width} × {layout.height} mm
+            </Tag>
+          )}
+          {!multiple && records[0].sourceId != null && (
             <Typography.Text type="secondary">
-              {t('数据 ID')} · {item.sourceId}
+              {t('数据 ID')} · {records[0].sourceId}
             </Typography.Text>
           )}
         </Space>
-        {display.length > 0 && (
+        {showRecords && (
           <div
+            key={'records-' + index}
             style={{
-              display: 'flex',
-              gap: '6px 24px',
-              flexWrap: 'wrap',
+              flexShrink: 0,
               maxHeight: '14vh',
               overflow: 'auto',
               padding: 12,
@@ -174,10 +203,28 @@ export function Preview({ items, collectionName, initialPage = 0, history, busy,
               borderRadius: ut.radiusSm,
             }}
           >
-            {display.map(([key, value]) => (
-              <div key={key} style={{ overflowWrap: 'anywhere' }}>
-                <span style={{ color: ut.textSecondary, marginInlineEnd: 8 }}>{displayTitle(collection, key)}</span>
-                {valueText(value)}
+            {records.map(({ sourceId, display }, i) => (
+              <div
+                key={i}
+                style={{
+                  display: 'flex',
+                  alignItems: 'baseline',
+                  gap: '4px 24px',
+                  flexWrap: 'wrap',
+                  overflowWrap: 'anywhere',
+                }}
+              >
+                {multiple && (
+                  <Typography.Text type="secondary">
+                    #{i + 1} {sourceId != null && t('数据 ID') + ' · ' + sourceId}
+                  </Typography.Text>
+                )}
+                {Object.entries(display).map(([key, value]) => (
+                  <div key={key}>
+                    <span style={{ color: ut.textSecondary, marginInlineEnd: 8 }}>{displayTitle(collection, key)}</span>
+                    {valueText(value)}
+                  </div>
+                ))}
               </div>
             ))}
           </div>
@@ -188,7 +235,9 @@ export function Preview({ items, collectionName, initialPage = 0, history, busy,
           <BusinessPreview
             key={index}
             template={parsed.template}
-            data={item.data}
+            data={rows}
+            sheet={page}
+            layout={layout}
             category={item.category}
             onReady={setReady}
           />
