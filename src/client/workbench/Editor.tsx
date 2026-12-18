@@ -25,7 +25,6 @@ import { Designer } from '../designer';
 import { parsePrintRows, parseTemplate, serializeTemplate } from '../engine/template';
 import { configOf, Draft, errorText, LibraryAPI, pack, unpack } from '../library-derive';
 import { useT } from '../locale';
-import { PrintDialog } from '../print';
 import type { Layout, PrintMode } from '../print/layout-derive';
 
 interface Props {
@@ -57,12 +56,14 @@ export default function Editor({ api, initial, onBack, settings, collections }: 
   const [name, setName] = useState(initial.name);
   const [editingName, setEditingName] = useState<string>();
   const [source, setSource] = useState(initial.source);
-  const [template, setTemplate] = useState(() => unpack(initial.source, t));
+  const [template, setTemplate] = useState(() => initial.parsedTemplate ?? unpack(initial.source, t));
   const [layoutLocked, setLayoutLocked] = useState(false);
   const [index, setIndex] = useState(0);
   const panel = template.panels[index] ?? template.panels[0];
   const [data, setData] = useState(initial.data);
   const [printMode, setPrintMode] = useState<PrintMode>();
+  const [printer, setPrinter] = useState<typeof import('../print')>();
+  const PrintDialog = printer?.PrintDialog;
   const [dialog, setDialog] = useState<Dialog>();
   const [editing, setEditing] = useState('');
   const [error, setError] = useState('');
@@ -134,6 +135,19 @@ export default function Editor({ api, initial, onBack, settings, collections }: 
       toast.success(t('Shared layout saved'));
     } catch (e) {
       throw new Error(errorText(e));
+    }
+  }
+
+  // 设计画布不依赖 HiPrint 排版引擎。分块加载失败时保留当前草稿，可再次点击重试。
+  async function openPrint(mode: PrintMode) {
+    if (printMode) return;
+    setPrintMode(mode);
+    if (printer) return;
+    try {
+      setPrinter(await import('../print'));
+    } catch {
+      setPrintMode(undefined);
+      toast.error(t('Print.Unavailable'));
     }
   }
 
@@ -312,14 +326,22 @@ export default function Editor({ api, initial, onBack, settings, collections }: 
                 {t('Template JSON')}
               </Button>
               {config.category !== 'DOCUMENT' && (
-                <Button style={actionStyle} icon={<AppstoreOutlined />} onClick={() => setPrintMode('join')}>
+                <Button
+                  style={actionStyle}
+                  icon={<AppstoreOutlined />}
+                  loading={printMode === 'join' && !printer}
+                  disabled={printMode === 'trial' && !printer}
+                  onClick={() => openPrint('join')}
+                >
                   {t('Print.Join')}
                 </Button>
               )}
               <Button
                 style={actionStyle}
                 icon={<PrinterOutlined />}
-                onClick={() => setPrintMode('trial')}
+                loading={printMode === 'trial' && !printer}
+                disabled={printMode === 'join' && !printer}
+                onClick={() => openPrint('trial')}
                 title={t('Print preview')}
               >
                 {t('Print.Trial')}
@@ -388,7 +410,7 @@ export default function Editor({ api, initial, onBack, settings, collections }: 
           onClose={() => setOptions(false)}
         />
       )}
-      {printMode && (
+      {printMode && PrintDialog && (
         <PrintDialog
           key={printMode}
           mode={printMode}

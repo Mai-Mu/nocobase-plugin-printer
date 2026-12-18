@@ -26,7 +26,7 @@ import data from '../samples/print-data.json';
 import { miniData, miniTemplate } from '../samples/label-5x5';
 import { exampleData } from '../samples/example-data';
 
-const Editor = React.lazy(() => import('./Editor'));
+type DesignSession = { Editor: typeof import('./Editor').default; draft: Draft };
 const TemplateOptions = React.lazy(() => import('./TemplateOptions').then((m) => ({ default: m.TemplateOptions })));
 
 export function Library({
@@ -58,7 +58,7 @@ export function Library({
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [draft, setDraft] = useState<Draft>();
+  const [session, setSession] = useState<DesignSession>();
   const [optionsRecord, setOptionsRecord] = useState<Saved>();
   const input = useRef<HTMLInputElement>(null);
   const filtering = !!query.search || Object.values(filters).some((value) => value != null);
@@ -109,15 +109,19 @@ export function Library({
     }
   }
 
-  function edit(row: Summary, view: 'design' | 'settings' = 'design') {
+  function design(prepare: () => Draft | Promise<Draft>) {
     return perform(async () => {
+      // 编辑器代码与模板详情并行加载，失败留在列表，重试时重新取最新记录。
+      const [{ default: Editor }, draft] = await Promise.all([import('./Editor'), prepare()]);
+      setSession({ Editor, draft });
+    });
+  }
+
+  function edit(row: Summary) {
+    return design(async () => {
       const record = await api.get(row.id);
-      if (view === 'settings') {
-        setOptionsRecord(record);
-        return;
-      }
       const { source, template } = parseTemplate(JSON.stringify(record.template), t);
-      setDraft({ record, source, name: record.name, data: exampleData(template) });
+      return { record, source, parsedTemplate: template, name: record.name, data: exampleData(template) };
     });
   }
 
@@ -142,11 +146,11 @@ export function Library({
   }
 
   function openSample(mini: boolean) {
-    setDraft({
+    return design(() => ({
       name: t(mini ? 'QR sample' : 'Delivery sample'),
       source: structuredClone(mini ? miniTemplate : sample),
       data: JSON.stringify(mini ? miniData : data, null, 2),
-    });
+    }));
   }
 
   const create = (
@@ -158,13 +162,13 @@ export function Library({
             key: 'label',
             icon: <BarcodeOutlined />,
             label: t('标签') + ' · 100 × 70 mm',
-            onClick: () => setDraft(blank(t('Untitled label'))),
+            onClick: () => design(() => blank(t('Untitled label'))),
           },
           {
             key: 'document',
             icon: <FileTextOutlined />,
             label: t('单据') + ' · A4',
-            onClick: () => setDraft(blank(t('未命名单据'), 'DOCUMENT')),
+            onClick: () => design(() => blank(t('未命名单据'), 'DOCUMENT')),
           },
         ],
       }}
@@ -212,13 +216,14 @@ export function Library({
           const file = e.target.files?.[0];
           e.target.value = '';
           if (file)
-            perform(async () => {
+            design(async () => {
               const { source, template } = parseTemplate(await file.text(), t);
-              setDraft({
+              return {
                 name: file.name.replace(/\.(txt|json)$/i, '').slice(0, 120),
                 source,
+                parsedTemplate: template,
                 data: exampleData(template),
-              });
+              };
             });
         }}
       />
@@ -342,7 +347,10 @@ export function Library({
                       <Button icon={<EditOutlined />} onClick={() => edit(row)}>
                         {t('Design')}
                       </Button>
-                      <Button icon={<SettingOutlined />} onClick={() => edit(row, 'settings')}>
+                      <Button
+                        icon={<SettingOutlined />}
+                        onClick={() => perform(async () => setOptionsRecord(await api.get(row.id)))}
+                      >
                         {t('设置')}
                       </Button>
                       <Dropdown
@@ -431,19 +439,17 @@ export function Library({
           />
         </React.Suspense>
       )}
-      {draft && (
-        <React.Suspense fallback={<Spin fullscreen />}>
-          <Editor
-            api={api}
-            initial={draft}
-            settings={settings}
-            collections={collections}
-            onBack={() => {
-              setDraft(undefined);
-              refresh();
-            }}
-          />
-        </React.Suspense>
+      {session && (
+        <session.Editor
+          api={api}
+          initial={session.draft}
+          settings={settings}
+          collections={collections}
+          onBack={() => {
+            setSession(undefined);
+            refresh();
+          }}
+        />
       )}
     </>
   );

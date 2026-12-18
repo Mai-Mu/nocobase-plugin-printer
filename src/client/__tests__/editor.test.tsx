@@ -3,7 +3,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import copy from 'copy-to-clipboard';
 import Editor from '../workbench/Editor';
-import { blank, type LibraryAPI } from '../library-derive';
+import { blank } from '../library-derive';
+import type { LibraryAPI } from '../library-derive';
 import { drawSheets } from '../print/sheets';
 
 vi.mock('@nocobase/client', () => ({ Plugin: class {} }));
@@ -54,20 +55,41 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 describe('设计器操作栏', () => {
-  it('新模板标为未保存，试打印直接打开预览', () => {
+  it('编辑画板不加载打印模块，按需加载失败后保留草稿并允许重试', async () => {
+    const load = vi.fn(() => {
+      throw new Error('network unavailable');
+    });
+    vi.doMock('../print', load);
+    try {
+      mount();
+      fireEvent.click(screen.getByText('调整画板'));
+      expect(load).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByText('Print.Join'));
+      expect(await screen.findByText('Print.Unavailable')).toBeTruthy();
+      expect(load).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole('status').textContent).toBe('Unsaved');
+    } finally {
+      vi.doUnmock('../print');
+    }
+    fireEvent.click(screen.getByText('Print.Trial'));
+    expect(await screen.findByTitle('Print.Preview')).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toBe('Unsaved');
+  });
+
+  it('新模板标为未保存，点击试打印才加载预览', async () => {
     mount(false);
     expect(screen.getByRole('status').textContent).toBe('Unsaved');
     expect(screen.queryByRole('tab')).toBeNull();
     expect(screen.queryByText('Sample data')).toBeNull();
     expect(screen.queryByText('Load sample data')).toBeNull();
     fireEvent.click(screen.getByText('Print.Trial'));
-    expect(screen.getByText('Load sample data')).toBeTruthy();
+    expect(await screen.findByText('Load sample data')).toBeTruthy();
     expect(screen.getByTitle('Print.Preview')).toBeTruthy();
   });
   it('试打印应用样例后自动预览，保留张数，业务记录可直接载入', async () => {
     const write = mount();
     fireEvent.click(screen.getByText('Print.Trial'));
-    fireEvent.change(screen.getByLabelText('Print.Quantity'), { target: { value: '3' } });
+    fireEvent.change(await screen.findByLabelText('Print.Quantity'), { target: { value: '3' } });
     fireEvent.click(screen.getByText('Load sample data'));
     const input = screen.getByRole('textbox', { name: 'Sample data' });
     fireEvent.change(input, { target: { value: '{' } });

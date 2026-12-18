@@ -30,6 +30,7 @@ export interface Saved extends Summary {
 export interface Draft {
   name: string;
   source: Record<string, any>;
+  parsedTemplate?: ReturnType<typeof parseTemplate>['template'];
   data: string;
   record?: Saved;
   config?: TemplateConfig;

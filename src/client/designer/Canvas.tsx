@@ -121,7 +121,11 @@ export function Canvas({
   const mm = unit * ptPerMm;
   useLayoutEffect(() => {
     const node = focusRef.current;
-    const resize = () => setBounds({ w: node.clientWidth, h: node.clientHeight });
+    const resize = () => {
+      const w = node.clientWidth;
+      const h = node.clientHeight;
+      setBounds((current) => (current.w === w && current.h === h ? current : { w, h }));
+    };
     const observer = new ResizeObserver(resize);
     observer.observe(node);
     resize();
