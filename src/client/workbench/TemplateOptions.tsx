@@ -9,7 +9,8 @@ import { useT } from '../locale';
 import type { PrinterCollection, Settings } from '../../common/contracts';
 import { extractFields, validPath } from '../../common/resolve';
 import { errorText, TemplateConfig } from '../library-derive';
-import { codeOptions, fieldOptions, selectProps, typeFields } from '../fields-derive';
+import { FieldTreeSelect } from '../FieldTreeSelect';
+import { codeOptions, selectProps, typeFields } from '../fields-derive';
 
 interface Props {
   settings: Settings;
@@ -46,17 +47,6 @@ export function TemplateOptions({
   const fields = useMemo(
     () => typeFields(settings, collections, draft.typeCode),
     [settings, collections, draft.typeCode],
-  );
-  const choices = useMemo(() => fieldOptions(fields), [fields]);
-  const ruleChoices = useMemo(
-    () =>
-      choices.filter(
-        ({ field }) =>
-          !field.target &&
-          !field.children?.length &&
-          !['array', 'json', 'jsonb', 'object', 'virtual'].includes(field.type),
-      ),
-    [choices],
   );
   const info = useMemo(() => {
     try {
@@ -178,7 +168,7 @@ export function TemplateOptions({
                 settings={settings}
                 typeCode={current.code}
                 collections={collections}
-                choices={ruleChoices}
+                fields={fields}
                 group={rules}
                 onChange={(next) => {
                   setEditedRules(next);
@@ -213,11 +203,13 @@ export function TemplateOptions({
                 style={{ marginBottom: 8 }}
                 extra={t('可补充手写函数依赖的字段，输入路径后按回车。')}
               >
-                <Select
-                  {...selectProps}
-                  mode="tags"
+                <FieldTreeSelect
+                  fields={fields}
+                  kind="all"
+                  multiple
+                  manual
+                  aria-label={t('额外取数字段')}
                   value={draft.extraFields}
-                  options={choices}
                   onChange={(extraFields) => update({ extraFields })}
                 />
               </Form.Item>

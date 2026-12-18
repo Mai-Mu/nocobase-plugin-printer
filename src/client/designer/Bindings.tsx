@@ -7,12 +7,13 @@ import {
   EditOutlined,
   PlusOutlined,
 } from '@ant-design/icons';
-import { Button, Checkbox, Input, InputNumber, Modal, Select, Space, TreeSelect } from 'antd';
+import { Button, Checkbox, Input, InputNumber, Modal, Select, Space } from 'antd';
 import type { SelectProps } from 'antd';
 import { useKitTheme } from '@orchisky/client-kit/client';
 import type { FieldNode } from '../../common/contracts';
 import { useT } from '../locale';
-import { bindingTree, reorder } from './bindings-derive';
+import { FieldTreeSelect } from '../FieldTreeSelect';
+import { relativeFields, reorder } from './bindings-derive';
 
 // 默认值只在下拉菜单标注，保持选中项紧凑，也避免将隐式默认值写进模板。
 export function PropertySelect({ fallback, ...props }: SelectProps<string> & { fallback: string }) {
@@ -43,12 +44,14 @@ interface BindingProps {
 export function Binding({ fields, value, onChange, table = false, managed = false }: BindingProps) {
   const t = useT();
   const [manual, setManual] = useState(false);
-  const tree = useMemo(() => bindingTree(fields, table), [fields, table]);
+  const canChoose = fields.some((node) =>
+    table ? node.multiple || node.target || 'children' in node : !node.multiple,
+  );
   const label = t(table ? '关联明细' : '字段名');
   const action = t(manual ? '选择字段' : '手动输入');
   return (
     <Space.Compact block>
-      {managed || !tree.length || manual ? (
+      {managed || !canChoose || manual ? (
         <Input
           style={{ flex: 1, minWidth: 0 }}
           disabled={managed}
@@ -59,21 +62,19 @@ export function Binding({ fields, value, onChange, table = false, managed = fals
           onChange={(e) => onChange(e.target.value)}
         />
       ) : (
-        <TreeSelect
+        <FieldTreeSelect
+          fields={fields}
+          kind={table ? 'table' : 'value'}
           style={{ flex: 1, minWidth: 0 }}
           aria-label={label}
           allowClear
           placeholder={label}
-          showSearch
           popupMatchSelectWidth={320}
-          treeNodeFilterProp="title"
-          treeNodeLabelProp="value"
-          treeData={tree}
-          value={value || null}
+          value={value || undefined}
           onChange={(path) => onChange(path || '')}
         />
       )}
-      {!!tree.length && (
+      {canChoose && (
         <Button
           disabled={managed}
           style={{ paddingInline: 8 }}
@@ -128,10 +129,13 @@ interface EditorProps {
   onChange: (value: any) => void;
 }
 
-export function ColumnEditor({ fields, value, onChange }: EditorProps) {
+export function ColumnEditor({ fields, path, value, onChange }: EditorProps & { path: string }) {
   const t = useT();
   const theme = useKitTheme();
   const [rows, setRows] = useState<Entry[][]>();
+  const open = !!rows;
+  // 只有打开列编辑器后才读取绑定明细，多个列选择器共用这一层字段。
+  const columnFields = useMemo(() => (open ? relativeFields(fields, path) : []), [fields, path, open]);
   const close = () => setRows(undefined);
   const valid =
     Array.isArray(value) &&
@@ -189,7 +193,7 @@ export function ColumnEditor({ fields, value, onChange }: EditorProps) {
                         value={column.title}
                         onChange={(e) => change({ title: e.target.value })}
                       />
-                      <Binding fields={fields} value={column.field} onChange={(field) => change({ field })} />
+                      <Binding fields={columnFields} value={column.field} onChange={(field) => change({ field })} />
                       <InputNumber
                         aria-label={t('列宽')}
                         placeholder={t('列宽')}

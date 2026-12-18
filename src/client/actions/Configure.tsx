@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { CheckOutlined } from '@ant-design/icons';
 import { Alert, Button, Drawer, Form, Input, Radio, Select, Space, Spin, Switch, Typography } from 'antd';
 import { useKitTheme } from '@orchisky/client-kit/client';
@@ -6,7 +6,8 @@ import type { PrinterAPI, Settings } from '../../common/contracts';
 import { useT } from '../locale';
 import { errorText } from '../library-derive';
 import { usePrinterCollections } from '../usePrinter';
-import { displayOptions, idOptions, PrintConfig, targetCollections } from './actions-derive';
+import { FieldTreeSelect } from '../FieldTreeSelect';
+import { displayFields, PrintConfig, targetCollections, validIdPath } from './actions-derive';
 
 interface Props {
   collection: string;
@@ -46,14 +47,6 @@ export default function Configure({ collection, api, initial, onSave, onClose }:
   );
   const targets = type ? targetCollections(settings, type.code, collections, collection) : [];
   const selected = targets.find((c) => c.name === target);
-  const paths = useMemo(() => idOptions(current, selected?.name), [current, selected]);
-  const fields = useMemo(
-    () =>
-      preview
-        ? displayOptions(selected?.fields || []).map((opt) => ({ ...opt, label: opt.label + ' · ' + opt.value }))
-        : [],
-    [selected, preview],
-  );
   const section = (title: string) => (
     <div style={{ fontWeight: 600, color: ut.text, padding: '16px 0', borderTop: '1px solid ' + ut.border }}>
       {title}
@@ -76,10 +69,10 @@ export default function Configure({ collection, api, initial, onSave, onClose }:
   }, [api]);
 
   function chooseTarget(name?: string) {
-    const options = idOptions(current, name);
+    // 其他尚未展开的分支可能也指向目标表，跨表路径由用户明确选择。
     form.setFieldsValue({
       collectionName: name,
-      fieldName: options.length === 1 ? options[0].value : undefined,
+      fieldName: name === collection ? 'id' : undefined,
       previewFields: [],
     });
   }
@@ -91,10 +84,10 @@ export default function Configure({ collection, api, initial, onSave, onClose }:
 
   const required = [{ required: true, message: t('请填写此项') }];
   const invalid = (!!typeCode && !fixed && !type) || (fixed && !!templateCode && !type) || (!!target && !selected);
-  const pathsMissing = !!selected && !paths.length;
+  const pathsMissing = !!selected && target !== collection && !current?.fields.some((field) => field.target);
 
   function submit(values: PrintConfig) {
-    if (!type || !selected || !paths.some((opt) => opt.value === values.fieldName)) return;
+    if (!type || !selected || !validIdPath(current, selected.name, values.fieldName)) return;
     onSave({
       title: values.title.trim(),
       printMode: values.printMode,
@@ -105,9 +98,7 @@ export default function Configure({ collection, api, initial, onSave, onClose }:
       source: values.source.trim(),
       selectionMode: values.selectionMode,
       previewBeforePrint: !!values.previewBeforePrint,
-      previewFields: values.previewBeforePrint
-        ? (values.previewFields || []).filter((key) => fields.some((opt) => opt.value === key))
-        : [],
+      previewFields: values.previewBeforePrint ? displayFields(selected, values.previewFields || []) : [],
     });
   }
 
@@ -256,7 +247,7 @@ export default function Configure({ collection, api, initial, onSave, onClose }:
               ...required,
               {
                 validator: (_, value) =>
-                  !value || paths.some((o) => o.value === value)
+                  !value || validIdPath(current, selected?.name, value)
                     ? Promise.resolve()
                     : Promise.reject(t('请选择有效的关联路径')),
               },
@@ -269,12 +260,18 @@ export default function Configure({ collection, api, initial, onSave, onClose }:
               )
             }
           >
-            <Select
-              {...searchable}
-              disabled={!paths.length || target === collection}
-              placeholder={t('选择关联路径')}
-              options={paths.map((opt) => ({ ...opt, label: opt.label + ' · ' + opt.value }))}
-            />
+            {target === collection ? (
+              <Input disabled />
+            ) : (
+              <FieldTreeSelect
+                key={target}
+                fields={current.fields}
+                kind="id"
+                target={selected?.name}
+                disabled={!selected || pathsMissing}
+                placeholder={t('选择关联路径')}
+              />
+            )}
           </Form.Item>
           {section(t('打印预览'))}
           <Form.Item name="previewBeforePrint" label={t('打印前预览')} valuePropName="checked">
@@ -286,12 +283,13 @@ export default function Configure({ collection, api, initial, onSave, onClose }:
               label={t('预览展示字段')}
               extra={t('在预览中辅助核对数据，不影响打印内容。')}
             >
-              <Select
-                {...searchable}
-                mode="multiple"
+              <FieldTreeSelect
+                key={target}
+                fields={selected?.fields || []}
+                kind="display"
+                multiple
                 allowClear
                 disabled={!selected}
-                options={fields}
                 maxTagCount={4}
                 placeholder={t('选择要核对的字段')}
               />

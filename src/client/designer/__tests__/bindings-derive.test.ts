@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { FieldNode } from '../../../common/contracts';
-import { activeParts, bindingTree, parseParts, relativeFields, reorder, sequencePatch } from '../bindings-derive';
+import { activeParts, parseParts, relativeFields, reorder, sequencePatch } from '../bindings-derive';
 import { patchItem } from '../designer-derive';
 import { choicePatch, defaultChoice } from '../inspector-derive';
 
@@ -16,19 +16,12 @@ const lines: FieldNode = {
 const fields: FieldNode[] = [inventory, { value: 'order', label: '订单', type: 'belongsTo', children: [lines] }];
 
 describe('字段选择路径', () => {
-  it('多级一对一字段可选，一对多仅在表格选择，列路径相对于绑定明细', () => {
-    expect(bindingTree(fields)).toEqual([
-      expect.objectContaining({
-        value: 'sku',
-        selectable: false,
-        children: [expect.objectContaining({ value: 'sku.code', selectable: true })],
-      }),
-    ]);
-    const tables = bindingTree(fields, true);
-    expect(tables).toHaveLength(1);
-    expect(tables[0].children[0]).toMatchObject({ value: 'order.details', selectable: true });
-    expect(bindingTree(relativeFields(fields, 'order.details'))[0].children[0].value).toBe('sku.code');
+  it('表格列仅按绑定路径取当前明细字段，列路径从明细重新开始', () => {
+    const columns = relativeFields(fields, 'order.details');
+    expect(columns.map((field) => field.value)).toEqual(['sku', 'code']);
+    expect(relativeFields(columns, 'sku')).toEqual([code]);
     expect(relativeFields(fields, 'legacy.items')).toEqual([]);
+    expect(relativeFields(fields, '')).toEqual([]);
   });
 
   it('保留旧模板的拼接扩展属性，移动和删除不改原数组', () => {

@@ -16,7 +16,8 @@ import { validPath } from '../../common/resolve';
 import type { PrinterAPI, PrinterCollection, Settings, ModelField, MappingDetail } from '../../common/contracts';
 import { useT } from '../locale';
 import { errorText, pageSize } from '../library-derive';
-import { collectionOptions, codeOptions, fieldOptions, selectProps } from '../fields-derive';
+import { FieldTreeSelect } from '../FieldTreeSelect';
+import { collectionOptions, codeOptions, findField, modelTree, selectProps } from '../fields-derive';
 import { drawerForm, drawerGrid, DrawerSection, ManagementDrawer } from './ManagementDrawer';
 import { catalogRows } from './catalog-derive';
 import type { CatalogKind, CatalogFilter } from './catalog-derive';
@@ -255,38 +256,51 @@ function Edit({
   const [from, setFrom] = useState<string>();
   const [paths, setPaths] = useState<string[]>([]);
   const modelCode = settings.types.find((item) => item.code === typeCode)?.sourceName;
-  const fields = settings.models.find((item) => item.code === modelCode)?.fields || [];
+  const model = settings.models.find((item) => item.code === modelCode);
+  const fields = model?.fields || [];
+  const modelFields = React.useMemo(() => modelTree(model?.fields ?? []), [model]);
+  const modelPaths = React.useMemo(() => new Set(model?.fields.map((f) => f.path)), [model]);
   const sources = collectionOptions(collections);
-  const options = fieldOptions(
-    collections.find((item) => item.name === (kind === 'model' ? from : collectionName))?.fields || [],
-  );
+  const sourceName = kind === 'model' ? from : collectionName;
+  const sourceFields = collections.find((item) => item.name === sourceName)?.fields ?? [];
   const required = [{ required: true, message: t('请填写此项') }];
   const typeList = fieldTypes(t);
-  const modelOptions = fields.map((f) => ({ value: f.path, label: f.title + ' · ' + f.path }));
   function importFields() {
     const rows: ModelField[] = form.getFieldValue('fields') || [];
-    const selected = options.filter(
-      (o) =>
-        paths.some((p) => p === o.value || p.startsWith(o.value + '.')) && !rows.some((row) => row.path === o.value),
-    );
-    const additions = selected.map(({ value, field }) => ({
-      path: value,
-      title: field.label,
-      type: field.multiple
-        ? 'array'
-        : field.target
-          ? 'object'
-          : typeList.some((o) => o.value === field.type)
-            ? field.type
-            : 'string',
-    }));
+    // 只补齐所选路径的祖先，按父级在前的顺序导入，避免扫描无关的关联树。
+    const selected = new Set<string>();
+    for (const path of paths) {
+      let prefix = '';
+      for (const part of path.split('.')) {
+        prefix = prefix ? prefix + '.' + part : part;
+        selected.add(prefix);
+      }
+    }
+    for (const row of rows) selected.delete(row.path);
+    const additions: ModelField[] = [];
+    for (const path of selected) {
+      const field = findField(sourceFields, path);
+      if (!field) continue;
+      additions.push({
+        path,
+        title: field.label,
+        type: field.multiple
+          ? 'array'
+          : field.target
+            ? 'object'
+            : typeList.some((o) => o.value === field.type)
+              ? field.type
+              : 'string',
+      });
+    }
     form.setFieldValue('fields', [...rows, ...additions]);
     setPaths([]);
   }
   function pair() {
     const rows: MappingDetail[] = form.getFieldValue('details') || [];
+    const existing = new Set(rows.map((row) => row.modelField));
     const additions = fields
-      .filter((f) => !rows.some((row) => row.modelField === f.path) && options.some((o) => o.value === f.path))
+      .filter((f) => !existing.has(f.path) && findField(sourceFields, f.path))
       .map((f) => ({ modelField: f.path, collectionField: f.path }));
     form.setFieldValue('details', [...rows, ...additions]);
     if (!additions.length) setError(t('没有可新增的同名字段'));
@@ -298,7 +312,11 @@ function Edit({
     if (kind !== 'type') {
       if (!items?.length) return setError(t('请至少添加一个字段'));
       const keys = items.map((o) => (kind === 'model' ? o.path : o.modelField));
-      if (!keys.every(validPath) || keys.length !== new Set(keys).size)
+      if (
+        !keys.every(validPath) ||
+        keys.length !== new Set(keys).size ||
+        (kind === 'mapping' && keys.some((key) => !modelPaths.has(key)))
+      )
         return setError(t('请检查字段路径是否有效且唯一'));
     }
     setSaving(true);
@@ -377,15 +395,16 @@ function Edit({
               </Form.Item>
               <Form.Item label={t('选择字段')} style={itemStyle}>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                  <Select
-                    {...selectProps}
+                  <FieldTreeSelect<string[]>
+                    key={sourceName}
+                    fields={sourceFields}
+                    kind="all"
                     style={{ flex: '1 1 140px', minWidth: 0 }}
-                    mode="multiple"
+                    multiple
                     placeholder={t('选择字段')}
                     value={paths}
                     onChange={setPaths}
                     maxTagCount="responsive"
-                    options={options}
                   />
                   <Button icon={<ImportOutlined />} disabled={!paths.length} onClick={importFields}>
                     {t('导入字段')}
@@ -419,7 +438,7 @@ function Edit({
                 icon={kind === 'model' ? <DatabaseOutlined /> : <LinkOutlined />}
                 extra={
                   kind === 'mapping' && (
-                    <Button disabled={!fields.length || !options.length} onClick={pair}>
+                    <Button disabled={!fields.length || !sourceFields.length} onClick={pair}>
                       {t('匹配同名字段')}
                     </Button>
                   )
@@ -453,11 +472,16 @@ function Edit({
                     ) : (
                       <>
                         <Form.Item style={{ marginBottom: 12 }} name={[name, 'modelField']} rules={required}>
-                          <Select {...selectProps} options={modelOptions} placeholder={t('模型字段')} />
+                          <FieldTreeSelect
+                            fields={modelFields}
+                            kind="all"
+                            selectable={(_, path) => modelPaths.has(path)}
+                            placeholder={t('模型字段')}
+                          />
                         </Form.Item>
                         <SwapRightOutlined style={{ color: ut.textMuted }} />
                         <Form.Item style={{ marginBottom: 12 }} name={[name, 'collectionField']} rules={required}>
-                          <Select {...selectProps} options={options} placeholder={t('业务表字段')} />
+                          <FieldTreeSelect fields={sourceFields} kind="all" placeholder={t('业务表字段')} />
                         </Form.Item>
                       </>
                     )}

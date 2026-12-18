@@ -1,5 +1,6 @@
-import type { FieldNode, Id, PrinterCollection, PrintGroup, RecordDetail, Settings } from '../../common/contracts';
+import type { Id, PrinterCollection, PrintGroup, RecordDetail, Settings } from '../../common/contracts';
 import { readPath } from '../../common/resolve';
+import { findField } from '../fields-derive';
 
 export interface PrintConfig {
   title: string;
@@ -38,34 +39,17 @@ export function targetCollections(
     .sort((a, b) => Number(b.name === current) - Number(a.name === current));
 }
 
-interface Option {
-  label: string;
-  value: string;
+// 已保存的路径也只沿选中关联校验。末级目标表可没有显式的 id 字段元数据。
+export function validIdPath(current: PrinterCollection, target: string, path: string) {
+  if (!current || !target || typeof path !== 'string') return false;
+  if (current.name === target) return path === 'id';
+  return path.endsWith('.id') && findField(current.fields, path.slice(0, -3))?.target === target;
 }
 
-// 仅允许实际指向目标表的关联。表格当前列未显示的关联也可在执行时按路径重新加载。
-export function idOptions(current: PrinterCollection, target: string): Option[] {
-  if (!current || !target) return [];
-  if (current.name === target) return [{ value: 'id', label: 'ID' }];
-  const options: Option[] = [];
-  function visit(fields: FieldNode[], path = '', caption = '') {
-    for (const field of fields) {
-      const next = path + field.value + '.';
-      const title = caption + field.label + (field.multiple ? '[]' : '') + ' / ';
-      if (field.target === target) options.push({ value: next + 'id', label: title + 'ID' });
-      if (field.children?.length) visit(field.children, next, title);
-    }
-  }
-  visit(current.fields);
-  return options;
-}
-
-export function displayOptions(fields: FieldNode[], path = '', caption = ''): Option[] {
-  return fields.flatMap((field) => {
-    const value = path + field.value;
-    const label = caption + field.label;
-    if (field.children?.length) return displayOptions(field.children, value + '.', label + ' / ');
-    return field.target ? [] : [{ value, label }];
+export function displayFields(table: PrinterCollection, paths: string[]) {
+  return paths.filter((path) => {
+    const field = findField(table.fields, path);
+    return field && !field.target;
   });
 }
 
@@ -121,11 +105,12 @@ export type PreviewItem = Pick<RecordDetail, 'code' | 'name' | 'template' | 'dat
 export function displayTitle(collection: PrinterCollection, path: string) {
   let fields = collection?.fields;
   const labels: string[] = [];
-  for (const part of path.split('.')) {
+  const parts = path.split('.');
+  for (const part of parts) {
     const field = fields?.find((node) => node.value === part);
     if (!field) return path;
     labels.push(field.label);
-    fields = field.children;
+    if (labels.length < parts.length) fields = field.children;
   }
   return labels.join(' / ');
 }

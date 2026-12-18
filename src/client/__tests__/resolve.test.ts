@@ -8,7 +8,7 @@ import {
   ruleFields,
   sourcePath,
 } from '../../common/resolve';
-import { appendPaths, fieldOptions, modelTree } from '../fields-derive';
+import { appendPaths, findField, modelTree } from '../fields-derive';
 import { blank } from '../library-derive';
 
 describe('打印类型与字段依赖', () => {
@@ -54,7 +54,7 @@ describe('打印类型与字段依赖', () => {
       { path: 'items', title: '明细', type: 'array' },
     ]);
     expect(nodes[0].multiple).toBe(true);
-    expect(fieldOptions(nodes).map((v) => v.value)).toEqual(['items', 'items.qty']);
+    expect(findField(nodes, 'items.qty')).toMatchObject({ value: 'qty', label: '数量', type: 'integer' });
     expect(appendPaths([{ ...nodes[0], target: 'lines' }], ['items', 'items.qty', 'number'])).toEqual(['items']);
   });
   it('关联列映射保持行次，零与否均为有效输入', () => {

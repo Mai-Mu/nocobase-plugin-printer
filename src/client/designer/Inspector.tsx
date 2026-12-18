@@ -6,7 +6,7 @@ import { useKitTheme } from '@orchisky/client-kit/client';
 import { useT } from '../locale';
 import type { FieldNode } from '../../common/contracts';
 import { Binding, ColumnEditor, FormatEditor, PropertySelect } from './Bindings';
-import { activeParts, relativeFields, sequencePatch } from './bindings-derive';
+import { activeParts, sequencePatch } from './bindings-derive';
 import { ChoiceKey, choicePatch, defaultChoice } from './inspector-derive';
 import { Item, geometry, kindOf, patchItem, positionFixed, round } from './designer-derive';
 import { functionPrompt, signature } from './function-prompt';
@@ -281,11 +281,7 @@ export function Inspector({ fields, item, onUpdate, onDelete, onBack, layoutLock
           {table && (
             <>
               <Field wide label={t('表格列')}>
-                <ColumnEditor
-                  fields={relativeFields(fields, field)}
-                  value={columns}
-                  onChange={(v) => update('columns', v)}
-                />
+                <ColumnEditor fields={fields} path={field} value={columns} onChange={(v) => update('columns', v)} />
               </Field>
               {choose('tableHeaderRepeat', '表头显示', { page: '每页重复', first: '仅首页', none: '隐藏' }, true)}
               <Collapse

@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import { Button, Input, InputNumber, Select, Space, Typography } from 'antd';
 import { DeleteOutlined, PlusOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons';
-import type { PrinterCollection, Settings } from '../../common/contracts';
-import { fieldOptions, selectProps } from '../fields-derive';
+import type { FieldNode, PrinterCollection, Settings } from '../../common/contracts';
+import { FieldTreeSelect } from '../FieldTreeSelect';
+import { findField } from '../fields-derive';
 import { useKitTheme } from '@orchisky/client-kit/client';
 import { useT } from '../locale';
 import { RuleValuePicker } from './RuleValuePicker';
@@ -12,7 +13,7 @@ type Props = {
   settings: Settings;
   collections: PrinterCollection[];
   typeCode: string;
-  choices: ReturnType<typeof fieldOptions>;
+  fields: FieldNode[];
   group: RuleGroup;
   onChange: (group: RuleGroup) => void;
   onReset?: () => void;
@@ -44,8 +45,8 @@ function RuleCells({
   settings,
   typeCode,
   collections,
-  choices,
-}: Pick<Props, 'settings' | 'typeCode' | 'collections' | 'choices'> & {
+  fields,
+}: Pick<Props, 'settings' | 'typeCode' | 'collections' | 'fields'> & {
   criterion: Criterion;
   change: (next: Criterion) => void;
   onRemove: () => void;
@@ -53,8 +54,17 @@ function RuleCells({
   const { path, op, value } = criterion;
   const t = useT();
   const [pick, setPick] = useState<'all' | 'selected'>();
-  const field = choices.find((c) => c.value === path)?.field;
-  const type = field?.type;
+  // 已保存的关联规则先按路径回显，仅在编辑该条规则时解析字段类型。
+  const [active, setActive] = useState<{ fields: FieldNode[]; path: string; field: FieldNode }>();
+  const field = path.includes('.')
+    ? active?.path === path && active.fields === fields
+      ? active.field
+      : undefined
+    : fields.find((item) => item.value === path);
+  function resolveField() {
+    if (!field && path) setActive({ fields, path, field: findField(fields, path) });
+  }
+  const type = field?.type ?? typeof value;
   const values = Array.isArray(value) ? value : [];
   const current = aliases[op] ?? op;
   const allowed = Object.entries(operators).filter(([id]) => {
@@ -69,26 +79,30 @@ function RuleCells({
   return (
     <>
       <div>
-        <Select
-          {...selectProps}
+        <FieldTreeSelect
+          kind="rule"
+          fields={fields}
           aria-label={t('适用字段')}
           placeholder={t('适用字段')}
-          options={choices}
           value={path || undefined}
-          onChange={(next) => change({ ...blankRule(), path: next })}
+          onChange={(next, selected) => {
+            setActive({ fields, path: next, field: selected });
+            change({ ...blankRule(), path: next });
+          }}
         />
       </div>
       <div>
         <Select
           style={{ width: '100%' }}
           aria-label={t('运算符')}
+          onFocus={resolveField}
           disabled={!path}
           options={allowed.map(([id, label]) => ({ value: id, label: t(label) }))}
           value={current}
           onChange={(next) => change(changeOperator(criterion, next))}
         />
       </div>
-      <div>
+      <div onFocusCapture={resolveField}>
         {noValue(op) ? (
           <Typography.Text type="secondary">—</Typography.Text>
         ) : multi(op) ? (

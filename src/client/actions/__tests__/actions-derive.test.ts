@@ -1,14 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { PrinterCollection, Settings } from '../../../common/contracts';
 import {
-  displayOptions,
+  displayFields,
   displayTitle,
-  idOptions,
   previewItems,
   PrintConfig,
   printRequest,
   resolveIds,
   targetCollections,
+  validIdPath,
 } from '../actions-derive';
 
 const t = (value: string) => value;
@@ -75,11 +75,45 @@ describe('打印按钮配置', () => {
   });
   it('只允许指向目标表的 ID 路径，预览可以选关联字段', () => {
     const current = collections[1];
-    expect(idOptions(current, 'orders').map((o) => o.value)).toEqual(['id']);
-    expect(idOptions(current, 'parts')).toEqual([{ value: 'items.part.id', label: '明细[] / 零件 / ID' }]);
-    expect(idOptions(current, 'another')).toEqual([]);
-    expect(displayOptions(current.fields).map((o) => o.value)).toEqual(['number', 'items.part.id']);
+    expect(validIdPath(current, 'orders', 'id')).toBe(true);
+    expect(validIdPath(current, 'orders', 'items.part.id')).toBe(false);
+    expect(validIdPath(current, 'parts', 'id')).toBe(false);
+    expect(validIdPath(current, 'parts', 'items.part.id')).toBe(true);
+    expect(validIdPath(current, 'parts', 'items.part.code')).toBe(false);
+    expect(validIdPath(current, 'another', 'items.part.id')).toBe(false);
+    expect(displayFields(current, ['number', 'items.part.id', 'items', 'gone'])).toEqual(['number', 'items.part.id']);
     expect(displayTitle(current, 'items.part.id')).toEqual('明细 / 零件 / 编号');
+  });
+  it('只读取校验路径所经过的分支，目标表没有显式 ID 也能选中', () => {
+    const unused = vi.fn(() => []);
+    const relation = (value: string, target: string) => ({
+      value,
+      target,
+      type: 'belongsTo',
+      label: value,
+      get children() {
+        return unused();
+      },
+    });
+    const current: PrinterCollection = {
+      name: 'invoices',
+      title: '发票',
+      fields: [
+        relation('owner', 'users'),
+        {
+          value: 'order',
+          label: '订单',
+          type: 'belongsTo',
+          target: 'orders',
+          children: [{ value: 'number', label: '单号', type: 'string' }, relation('part', 'parts')],
+        },
+      ],
+    };
+    expect(validIdPath(current, 'parts', 'order.part.id')).toBe(true);
+    expect(validIdPath(current, 'orders', 'order.part.id')).toBe(false);
+    expect(displayFields(current, ['order.number', 'order.part', 'order.missing'])).toEqual(['order.number']);
+    expect(displayTitle(current, 'order.part')).toBe('订单 / part');
+    expect(unused).not.toHaveBeenCalled();
   });
 });
 

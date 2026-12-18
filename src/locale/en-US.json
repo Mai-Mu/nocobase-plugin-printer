@@ -633,5 +633,7 @@
   "Prompt.image": "Return an image data URL.",
   "Prompt.runtime": "Use built-in JavaScript in QuickJS. Return synchronously without DOM, network access or external dependencies.",
   "Prompt.requirement": "Requirement (fill in)",
-  "显示空列": "Show empty columns"
+  "显示空列": "Show empty columns",
+  "暂无可选字段": "No available fields",
+  "仅搜索已展开的字段，请先展开关联": "Search covers visible fields only. Expand a relation first."
 }
