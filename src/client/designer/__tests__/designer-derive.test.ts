@@ -1,7 +1,36 @@
 import { describe, expect, it } from 'vitest';
 import { arrange, dragDelta, geometry, kindOf, kinds, newItem, patchItem, ptPerMm, shift } from '../designer-derive';
+import { functionPrompt, signature } from '../function-prompt';
 
 describe('标签设计器', () => {
+  it('固定位置后拖动、方向键和多选排列都不会改变坐标，但可以单独调整宽高', () => {
+    const fixed = { options: { left: 12, top: 3, width: 5, height: 6, fixed: true } };
+    const other = { options: { ...fixed.options, left: 4, fixed: false } };
+    expect(shift(fixed, 1, 1)).toBe(fixed);
+    expect(shift(fixed, 1, 1, true).options).toMatchObject({ left: 12, top: 3, width: 6, height: 7 });
+    expect(arrange([other, fixed], [0, 1], 'left', 0)[1]).toBe(fixed);
+    expect(shift(patchItem(fixed, { fixed: 'false' }), 1, 0).options.left).toBe(13);
+  });
+
+  it('提示词使用当前的函数参数和有效字段，不包含样例值和原函数', () => {
+    const item = {
+      options: {
+        field: 'old',
+        dataType: 'format',
+        format: [{ type: 'field', field: 'sku.code' }],
+        testData: 'SECRET',
+        formatter: 'privateFn',
+      },
+    };
+    const prompt = functionPrompt(item, 'formatter', (key) => key);
+    expect(prompt).toContain('sku.code');
+    expect(prompt).toContain('function(title,value,options,templateData,target)');
+    expect(prompt).not.toMatch(/old|SECRET|privateFn/);
+    expect(signature({ ...item, tid: 'defaultModule.image' }, 'formatter')).toBe(
+      'function(value,options,templateData){}',
+    );
+    expect(signature(item, 'styler')).toBe('function(value,options,target,templateData){}');
+  });
   it('单击和细微抖动不产生编辑，按缩放比例换算 0.1 pt 步长', () => {
     expect(dragDelta(0, 0, 1)).toBeNull();
     expect(dragDelta(2, -2, 1)).toBeNull();

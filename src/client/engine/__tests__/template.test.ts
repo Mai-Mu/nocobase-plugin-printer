@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { extractFields } from '../../../common/resolve';
 import { describeTemplate, preparePreview } from '../template';
 import { designText } from '../text-derive';
-import { pageBounds, renderPanel, resizeGuides, showGuides } from '../page-derive';
+import { pageBounds, panelOffset, renderPanel, resizeGuides, showGuides } from '../page-derive';
 
 const templateOf = (options: any, type = 'text') => ({
   panels: [{ width: 100, height: 70, printElements: [{ options, printElementType: { type } }] }],
@@ -160,6 +160,24 @@ describe('公司打印模板兼容', () => {
   it('异常拼接长度不会为单个字段分配超大字符串', async () => {
     const format = [field('code', { length: 999999999 })];
     await expect(preparePreview(templateOf({ dataType: 'format', format }), { code: 'Q' })).rejects.toThrow('截取长度');
+  });
+});
+
+describe('画板偏移', () => {
+  it.each([
+    { leftOffset: '-2.25', topOffset: '1.1', x: -2.25, y: 1.1 },
+    { leftOffset: 0.1, topOffset: -3, x: 0.1, y: -3 },
+    { leftOffset: 'abc', topOffset: null, x: 0, y: 0 },
+  ])('设计、试印和正式打印使用同一组 pt 偏移，不改动原坐标 $x, $y', async ({ leftOffset, topOffset, x, y }) => {
+    const panel = { ...templateOf({ title: '测试', left: 10, top: 11 }).panels[0], leftOffset, topOffset };
+    expect(panelOffset(panel)).toEqual({ x, y });
+    for (const business of [false, true]) {
+      const preview = await preparePreview({ panels: [renderPanel(panel, false)] }, {}, undefined, business);
+      const [paper] = preview.template.panels;
+      expect(paper).toMatchObject({ leftOffset: x, topOffset: y });
+      expect(paper.printElements[0].options).toMatchObject({ left: 10, top: 11 });
+    }
+    expect(panel).toMatchObject({ leftOffset, topOffset });
   });
 });
 

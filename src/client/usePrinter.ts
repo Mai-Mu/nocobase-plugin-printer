@@ -67,9 +67,10 @@ export function usePrinterCollections(): PrinterCollection[] {
       }
       return fields;
     }
-    return all.map(({ name, title: caption }) => ({
+    return all.map(({ name, title: caption, titleField }) => ({
       name,
       title: title(caption, name),
+      titleField,
       get fields() {
         return build(name);
       },

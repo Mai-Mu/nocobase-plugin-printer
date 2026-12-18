@@ -47,7 +47,7 @@ export interface LibraryAPI extends PrinterAPI {
   remove: (row: Summary) => Promise<void>;
 }
 
-export const pageSize = 12;
+export const pageSize = 50;
 
 // 两个设置入口共用配置白名单，避免列表保存时把详情中的模板正文和共享拼版带回服务端。
 export function configOf(item?: TemplateConfig): TemplateConfig {

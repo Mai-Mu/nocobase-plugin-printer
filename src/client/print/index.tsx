@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { LeftOutlined, PrinterOutlined, RightOutlined, SaveOutlined } from '@ant-design/icons';
+import { DatabaseOutlined, LeftOutlined, PrinterOutlined, RightOutlined, SaveOutlined } from '@ant-design/icons';
 import { Alert, Button, Divider, InputNumber, Modal, Space, Spin, Switch, Typography } from 'antd';
 import { useKitTheme } from '@orchisky/client-kit/client';
 import { useT } from '../locale';
@@ -22,6 +22,7 @@ export interface PrintDialogProps extends PreviewProps {
   mode: PrintMode;
   layout?: Partial<Layout> & { offset?: number };
   onSaveLayout: (layout: Layout) => Promise<void>;
+  onLoadData: () => void;
   saveWithTemplate?: boolean;
   onClose: () => void;
 }
@@ -277,6 +278,10 @@ export function PrintDialog(props: PrintDialogProps) {
   const plan = job?.plan;
   const disabled = busy || pending || !job || !!notice.error;
   useEffect(() => () => output.current?.abort(), []);
+  useEffect(() => {
+    setPage(0);
+    setFailure('');
+  }, [props.data]);
   const update = (patch: Partial<Layout>) => {
     setFailure('');
     setLayout((previous) => ({ ...previous, ...patch }));
@@ -446,6 +451,11 @@ export function PrintDialog(props: PrintDialogProps) {
       title={
         <Space wrap size="middle">
           {t(setup ? 'Print.Join' : batch ? 'Print.Batch' : 'Print.Trial')}
+          {!setup && (
+            <Button icon={<DatabaseOutlined />} onClick={props.onLoadData} disabled={busy}>
+              {t('Load sample data')}
+            </Button>
+          )}
           {plan && (
             <Typography.Text type="secondary" style={{ fontWeight: 400 }}>
               {!setup && t(plan.joined ? 'Print.Join' : 'Print.Normal') + ' · '}

@@ -1,15 +1,21 @@
 import React, { useState } from 'react';
-import { Button, Checkbox, Collapse, Input, InputNumber, Space, Tabs, Upload } from 'antd';
-import { DeleteOutlined, LockOutlined, UnlockOutlined, UploadOutlined } from '@ant-design/icons';
+import { Button, Checkbox, Collapse, Input, InputNumber, message, Space, Tabs, Upload } from 'antd';
+import { CopyOutlined, DeleteOutlined, LockOutlined, UnlockOutlined, UploadOutlined } from '@ant-design/icons';
+import copy from 'copy-to-clipboard';
 import { useKitTheme } from '@orchisky/client-kit/client';
 import { useT } from '../locale';
 import type { FieldNode } from '../../common/contracts';
 import { Binding, ColumnEditor, FormatEditor, PropertySelect } from './Bindings';
 import { activeParts, relativeFields, sequencePatch } from './bindings-derive';
 import { ChoiceKey, choicePatch, defaultChoice } from './inspector-derive';
-import { Item, geometry, kindOf, patchItem, round } from './designer-derive';
+import { Item, geometry, kindOf, patchItem, positionFixed, round } from './designer-derive';
+import { functionPrompt, signature } from './function-prompt';
 
-export function Field({ label, children, wide = false }: React.PropsWithChildren<{ label: string; wide?: boolean }>) {
+export function Field({
+  label,
+  children,
+  wide = false,
+}: React.PropsWithChildren<{ label: React.ReactNode; wide?: boolean }>) {
   const theme = useKitTheme();
   return (
     <div
@@ -28,6 +34,7 @@ export const fieldGrid: React.CSSProperties = {
 };
 
 interface InspectorProps {
+  layoutLocked: boolean;
   fields: FieldNode[];
   item: Item;
   onUpdate: (next: Item) => void;
@@ -71,7 +78,8 @@ function TableColumns({ value, onChange }: { value: any; onChange: (v: any) => v
   );
 }
 
-export function Inspector({ fields, item, onUpdate, onDelete, onBack }: InspectorProps) {
+export function Inspector({ fields, item, onUpdate, onDelete, onBack, layoutLocked }: InspectorProps) {
+  const [toast, holder] = message.useMessage();
   const t = useT();
   const theme = useKitTheme();
   const o = item.options;
@@ -88,8 +96,28 @@ export function Inspector({ fields, item, onUpdate, onDelete, onBack }: Inspecto
       placeholder,
       onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => update(key, e.target.value),
     };
+    const hook = key === 'formatter' || key === 'styler' ? key : null;
+    const caption = hook ? (
+      <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+        {t(label)}
+        <Button
+          type="link"
+          size="small"
+          style={{ fontSize: 12, paddingInline: 2 }}
+          icon={<CopyOutlined />}
+          aria-label={t(label) + ' · ' + t('复制提示词')}
+          onClick={() =>
+            copy(functionPrompt(item, hook, t)) ? toast.success(t('Copied')) : toast.error(t('Copy failed'))
+          }
+        >
+          {t('复制提示词')}
+        </Button>
+      </span>
+    ) : (
+      t(label)
+    );
     return (
-      <Field key={key} label={t(label)} wide>
+      <Field key={key} label={caption} wide>
         {rows ? (
           <Input.TextArea
             {...props}
@@ -106,6 +134,7 @@ export function Inspector({ fields, item, onUpdate, onDelete, onBack }: Inspecto
     <Field key={key} label={t(label)}>
       <InputNumber
         aria-label={t(label)}
+        disabled={layoutLocked && key === 'transform'}
         style={{ width: '100%' }}
         placeholder={t('默认')}
         min={min}
@@ -151,10 +180,12 @@ export function Inspector({ fields, item, onUpdate, onDelete, onBack }: Inspecto
   );
   const pair = (mode: 'coordinateSync' | 'widthHeightSync') => {
     const pos = mode === 'coordinateSync';
+    const disabled = layoutLocked || (pos && positionFixed(item));
     const b = geometry(item);
     const input = (key: keyof typeof b, label: string, other: keyof typeof b) => (
       <InputNumber
         value={round(b[key])}
+        disabled={disabled}
         aria-label={t(label)}
         step={0.01}
         precision={2}
@@ -183,6 +214,7 @@ export function Inspector({ fields, item, onUpdate, onDelete, onBack }: Inspecto
             type="text"
             size="small"
             icon={o[mode] ? <LockOutlined /> : <UnlockOutlined />}
+            disabled={disabled}
             title={t('同步调整')}
             onClick={() => update(mode, !o[mode])}
           />
@@ -375,20 +407,14 @@ export function Inspector({ fields, item, onUpdate, onDelete, onBack }: Inspecto
       {choose('unShowInPage', '隐藏规则', { '': '不隐藏', first: '首页', last: '末页' })}
       {choose('axis', '拖动方向', { '': '自由拖动', x: '水平', y: '垂直' })}
       {choose('upperCase', '转大小写', { '': '保持原样', 1: '大写', 2: '小写' }, true)}
-      {text(
-        'formatter',
-        '格式化函数',
-        5,
-        ['image', 'html'].includes(kind)
-          ? 'function(value,options,templateData){}'
-          : 'function(title,value,options,templateData,target){}',
-      )}
-      {text('styler', '样式函数', 5, 'function(value,options,target,templateData){}')}
+      {text('formatter', '格式化函数', 5, signature(item, 'formatter'))}
+      {text('styler', '样式函数', 5, signature(item, 'styler'))}
     </div>
   );
 
   return (
     <>
+      {holder}
       <div style={{ overflowY: 'auto', minHeight: 0, flex: 1, padding: '0 14px 14px' }}>
         <Tabs
           size="small"
@@ -404,7 +430,7 @@ export function Inspector({ fields, item, onUpdate, onDelete, onBack }: Inspecto
         <Button type="primary" onClick={onBack}>
           {t('确定')}
         </Button>
-        <Button danger icon={<DeleteOutlined />} onClick={onDelete}>
+        <Button disabled={layoutLocked} danger icon={<DeleteOutlined />} onClick={onDelete}>
           {t('删除')}
         </Button>
       </Space>

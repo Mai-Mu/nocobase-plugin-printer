@@ -1,13 +1,13 @@
 import React, { useRef, useState } from 'react';
 import { useKitTheme } from '@orchisky/client-kit/client';
-import { pageBounds } from '../engine/page-derive';
+import { pageBounds, panelOffset } from '../engine/page-derive';
 import { useT } from '../locale';
 import { Panel, round } from './designer-derive';
 
 type Guide = 'paperHeader' | 'paperFooter';
-type Props = { panel: Panel; unit: number; onChange: (next: Panel) => void };
+type Props = { panel: Panel; unit: number; locked: boolean; onChange: (next: Panel) => void };
 
-export function PageGuides({ panel, unit, onChange }: Props) {
+export function PageGuides({ panel, unit, locked, onChange }: Props) {
   const t = useT();
   const theme = useKitTheme();
   const drag = useRef<{ pointer: number; origin: number; key: Guide }>();
@@ -44,7 +44,8 @@ export function PageGuides({ panel, unit, onChange }: Props) {
     return (
       <div
         role="slider"
-        tabIndex={0}
+        tabIndex={locked ? -1 : 0}
+        aria-disabled={locked}
         aria-orientation="vertical"
         aria-label={label}
         aria-valuemin={min}
@@ -56,14 +57,15 @@ export function PageGuides({ panel, unit, onChange }: Props) {
           position: 'absolute',
           left: 0,
           right: 0,
-          top: value * unit - 3,
+          top: (value + panelOffset(panel).y) * unit - 3,
           height: 6,
           zIndex: 2147483646,
-          cursor: 'ns-resize',
+          cursor: locked ? 'default' : 'ns-resize',
+          pointerEvents: locked ? 'none' : 'auto',
           touchAction: 'none',
         }}
         onPointerDown={(event) => {
-          if (event.button !== 0 || !event.isPrimary) return;
+          if (locked || event.button !== 0 || !event.isPrimary) return;
           event.stopPropagation();
           drag.current = { pointer: event.pointerId, origin: event.clientY, key };
           event.currentTarget.setPointerCapture(event.pointerId);
@@ -74,6 +76,7 @@ export function PageGuides({ panel, unit, onChange }: Props) {
         onLostPointerCapture={reset}
         onKeyDown={(event) => {
           event.stopPropagation();
+          if (locked) return;
           if (event.key === 'Escape') reset();
           if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
             event.preventDefault();

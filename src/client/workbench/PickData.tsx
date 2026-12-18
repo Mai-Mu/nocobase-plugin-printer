@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, Button, Drawer, Input, Select, Space, Table, Typography } from 'antd';
+import { Alert, Button, Checkbox, Drawer, Input, Select, Space, Table, Typography } from 'antd';
 import { useAPIClient, useCurrentUserContext } from '@nocobase/client';
 import type { PrinterCollection, Settings } from '../../common/contracts';
 import { mapRecord, sourcePath, extractFields, ruleFields } from '../../common/resolve';
 import { appendPaths, collectionOptions, selectProps } from '../fields-derive';
 import { errorText, TemplateConfig } from '../library-derive';
 import { useT } from '../locale';
+import { previewColumns } from './record-preview';
 
 interface Props {
   config: TemplateConfig;
@@ -31,9 +32,16 @@ export function PickData({ config, collections, settings, template, onPick, onCl
     () => table?.fields.filter((f) => !f.target && !['password', 'json', 'jsonb', 'virtual'].includes(f.type)) || [],
     [table],
   );
-  const columns = basic
-    .filter((f) => !['createdAt', 'updatedAt', 'createdById', 'updatedById'].includes(f.value))
-    .slice(0, 10);
+  const [showEmpty, setShowEmpty] = useState(false);
+  const paths = React.useMemo(() => {
+    try {
+      return [...extractFields(template, config.extraFields).templateFields, ...ruleFields(config.rules)].map((path) =>
+        sourcePath(path, mapping?.details),
+      );
+    } catch {
+      return null;
+    }
+  }, [config.extraFields, config.rules, template, mapping?.details]);
   const [rows, setRows] = useState<any[]>([]);
   const [selected, setSelected] = useState<any[]>([]);
   const [total, setTotal] = useState(0);
@@ -45,18 +53,14 @@ export function PickData({ config, collections, settings, template, onPick, onCl
     let active = true;
     setLoading(true);
     setError('');
-    let paths: string[];
-    try {
-      paths = [...extractFields(template, config.extraFields).templateFields, ...ruleFields(config.rules)];
-    } catch {
+    if (!paths) {
       setError(t('模板字段格式有误，请先修正格式化配置'));
+      setRows([]);
+      setTotal(0);
       setLoading(false);
       return;
     }
-    const appends = appendPaths(
-      table.fields,
-      paths.map((p) => sourcePath(p, mapping?.details)),
-    );
+    const appends = appendPaths(table.fields, paths);
     const keys = basic
       .filter((f) => ['string', 'text'].includes(f.type))
       .map((f) => ({ [f.value]: { $includes: query.search } }));
@@ -84,7 +88,11 @@ export function PickData({ config, collections, settings, template, onPick, onCl
     return () => {
       active = false;
     };
-  }, [name, query, client, basic, config.extraFields, config.rules, mapping?.details, table, template, t]);
+  }, [name, query, client, basic, paths, table, t]);
+  const columns = React.useMemo(
+    () => (table ? previewColumns({ table, rows, record: (row) => row, paths: paths ?? [], showEmpty, t }) : []),
+    [table, rows, paths, showEmpty, t],
+  );
   function pick() {
     const systemPrintedAt = new Date().toISOString();
     const systemPrintedBy = user?.nickname || user?.username || '';
@@ -99,7 +107,7 @@ export function PickData({ config, collections, settings, template, onPick, onCl
   return (
     <Drawer
       open
-      width={900}
+      width="min(1060px, 94vw)"
       title={t('选择业务数据')}
       onClose={onClose}
       extra={
@@ -132,6 +140,9 @@ export function PickData({ config, collections, settings, template, onPick, onCl
               allowClear
               onSearch={(search) => setQuery({ page: 1, search: search.trim() })}
             />
+            <Checkbox checked={showEmpty} onChange={(event) => setShowEmpty(event.target.checked)}>
+              {t('显示空列')}
+            </Checkbox>
           </Space>
           <Typography.Paragraph type="secondary">
             {t('仅用于本次预览和试印，业务数据不会保存到模板。')}
@@ -142,17 +153,14 @@ export function PickData({ config, collections, settings, template, onPick, onCl
             loading={loading}
             dataSource={rows}
             rowKey="id"
-            scroll={{ x: 'max-content' }}
+            scroll={{ x: 'max-content', y: 'max(200px, calc(100dvh - 310px))' }}
             rowSelection={{
+              fixed: true,
               preserveSelectedRowKeys: true,
               selectedRowKeys: selected.map((row) => row.id),
               onChange: (_, values) => setSelected(values),
             }}
-            columns={columns.map((f) => ({
-              title: f.label,
-              dataIndex: f.value,
-              render: (v) => <span>{String(v ?? '').slice(0, 55)}</span>,
-            }))}
+            columns={columns}
             pagination={{
               pageSize: 10,
               total,

@@ -1,42 +1,47 @@
 import React, { useState } from 'react';
 import {
+  DatabaseOutlined,
   DeleteOutlined,
+  FileTextOutlined,
+  LinkOutlined,
   EditOutlined,
   PlusOutlined,
   ImportOutlined,
-  ReloadOutlined,
+  SearchOutlined,
   SwapRightOutlined,
 } from '@ant-design/icons';
-import {
-  Alert,
-  Button,
-  Drawer,
-  Form,
-  Input,
-  Popconfirm,
-  Radio,
-  Select,
-  Space,
-  Table,
-  Tag,
-  Typography,
-  message,
-} from 'antd';
-import { PageHeader, useKitTheme } from '@orchisky/client-kit/client';
+import { Alert, Button, Form, Input, Popconfirm, Radio, Select, Space, Table, Typography, message } from 'antd';
+import { Tag, useKitTheme } from '@orchisky/client-kit/client';
 import { validPath } from '../../common/resolve';
 import type { PrinterAPI, PrinterCollection, Settings, ModelField, MappingDetail } from '../../common/contracts';
 import { useT } from '../locale';
-import { errorText } from '../library-derive';
+import { errorText, pageSize } from '../library-derive';
 import { collectionOptions, codeOptions, fieldOptions, selectProps } from '../fields-derive';
+import { drawerForm, drawerGrid, DrawerSection, ManagementDrawer } from './ManagementDrawer';
+import { catalogRows } from './catalog-derive';
+import type { CatalogKind, CatalogFilter } from './catalog-derive';
 
 interface Props {
   api: PrinterAPI;
   settings: Settings;
   collections: PrinterCollection[];
   refresh: () => void;
-  kind: 'type' | 'model' | 'mapping';
+  kind: CatalogKind;
 }
-const grid: React.CSSProperties = { display: 'grid', gridTemplateColumns: 'repeat(2,minmax(0,1fr))', gap: 16 };
+
+function fieldTypes(t: (key: string) => string) {
+  return [
+    ['string', t('文本')],
+    ['integer', t('整数')],
+    ['float', t('小数')],
+    ['boolean', t('布尔值')],
+    ['date', t('日期')],
+    ['object', t('对象')],
+    ['array', t('明细数组')],
+  ].map(([value, label]) => ({ value, label }));
+}
+
+const itemStyle: React.CSSProperties = { margin: 0, minWidth: 0 };
 export function Catalog(props: Props) {
   const { kind, api, settings, collections, refresh } = props;
   const t = useT();
@@ -44,12 +49,13 @@ export function Catalog(props: Props) {
   const [editing, setEditing] = useState<any>();
   const [toast, holder] = message.useMessage();
   const label = { type: t('打印类型'), model: t('数据模型'), mapping: t('模型映射') }[kind];
-  const sub = {
-    type: t('一个打印类型可以关联多个模板，按业务记录匹配模板。'),
-    model: t('定义可复用的打印字段，支持嵌套对象和明细数组。'),
-    mapping: t('为模型打印类型选择一张业务表，建立字段对应关系。'),
-  }[kind];
-  const rows = { type: settings.types, model: settings.models, mapping: settings.mappings }[kind];
+  const [filter, setFilter] = useState<CatalogFilter>({});
+  const [page, setPage] = useState(1);
+  const rows = catalogRows(settings, kind, filter);
+  const change = (patch: CatalogFilter) => {
+    setFilter((old) => ({ ...old, ...patch }));
+    setPage(1);
+  };
   const tableName = (name: string) => collections.find((c) => c.name === name)?.title || name;
   const nameOf = (rows: { code: string; name: string }[], code: string) =>
     rows.find((v) => v.code === code)?.name || code;
@@ -63,35 +69,98 @@ export function Catalog(props: Props) {
     }
   }
   return (
-    <section
-      style={{
-        background: ut.surface,
-        border: '1px solid ' + ut.border,
-        borderRadius: ut.radius,
-        boxShadow: ut.shadow,
-        padding: 22,
-      }}
-    >
+    <>
       {holder}
-      <PageHeader
-        title={label}
-        subtitle={sub}
-        extra={
-          <Space>
-            <Button aria-label={t('Refresh')} icon={<ReloadOutlined />} onClick={refresh} />
-            <Button type="primary" icon={<PlusOutlined />} onClick={() => setEditing({ mode: 'DATABASE' })}>
-              {t('新增')}
-              {label}
-            </Button>
-          </Space>
-        }
-      />
+      <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+        <Input
+          allowClear
+          prefix={<SearchOutlined style={{ color: ut.textMuted }} />}
+          value={filter.search ?? ''}
+          style={{ flex: '1 1 210px', maxWidth: 288 }}
+          maxLength={120}
+          placeholder={kind === 'model' ? t('搜索名称、编码或模型字段') : t('搜索名称或编码')}
+          onChange={(e) => change({ search: e.target.value })}
+        />
+        {kind === 'type' && (
+          <>
+            <Select
+              allowClear
+              style={{ width: 150 }}
+              placeholder={t('数据来源')}
+              value={filter.mode}
+              onChange={(mode) => change({ mode })}
+              options={[
+                { value: 'DATABASE', label: t('业务表') },
+                { value: 'MODEL', label: t('数据模型') },
+              ]}
+            />
+            <Select
+              allowClear
+              style={{ width: 160 }}
+              placeholder={t('关联模板')}
+              value={filter.binding}
+              onChange={(binding) => change({ binding })}
+              options={[
+                { value: 'linked', label: t('已关联模板') },
+                { value: 'unlinked', label: t('未关联模板') },
+              ]}
+            />
+          </>
+        )}
+        {kind === 'model' && (
+          <Select
+            allowClear
+            style={{ width: 160 }}
+            placeholder={t('字段类型')}
+            value={filter.fieldType}
+            onChange={(fieldType) => change({ fieldType })}
+            options={fieldTypes(t)}
+          />
+        )}
+        {kind === 'mapping' && (
+          <>
+            <Select
+              {...selectProps}
+              allowClear
+              style={{ width: 200 }}
+              placeholder={t('打印类型')}
+              value={filter.typeCode}
+              onChange={(typeCode) => change({ typeCode })}
+              options={codeOptions(settings.types.filter((type) => type.mode === 'MODEL'))}
+            />
+            <Select
+              {...selectProps}
+              allowClear
+              style={{ width: 200 }}
+              placeholder={t('业务表')}
+              value={filter.collectionName}
+              onChange={(collectionName) => change({ collectionName })}
+              options={collectionOptions(collections)}
+            />
+          </>
+        )}
+        <Button
+          type="primary"
+          icon={<PlusOutlined />}
+          style={{ marginInlineStart: 'auto' }}
+          onClick={() => setEditing({ mode: 'DATABASE' })}
+        >
+          {t('新增')}
+          {label}
+        </Button>
+      </div>
       <Table<any>
-        size="middle"
+        size="small"
         dataSource={rows}
         rowKey="id"
         scroll={{ x: 700 }}
-        pagination={{ hideOnSinglePage: true }}
+        pagination={{
+          pageSize,
+          current: Math.min(page, Math.max(1, Math.ceil(rows.length / pageSize))),
+          hideOnSinglePage: true,
+          showSizeChanger: false,
+          onChange: setPage,
+        }}
         columns={[
           {
             title: t('名称'),
@@ -109,7 +178,11 @@ export function Catalog(props: Props) {
                   title: t('数据来源'),
                   render: (_, row) => (
                     <>
-                      <Tag>{row.mode === 'MODEL' ? t('数据模型') : t('业务表')}</Tag>
+                      <Tag
+                        tone={row.mode === 'MODEL' ? 'processing' : 'neutral'}
+                        label={row.mode === 'MODEL' ? t('数据模型') : t('业务表')}
+                        style={{ marginInlineEnd: 8 }}
+                      />
                       {row.mode === 'MODEL' ? nameOf(settings.models, row.sourceName) : tableName(row.sourceName)}
                     </>
                   ),
@@ -157,7 +230,7 @@ export function Catalog(props: Props) {
           }}
         />
       )}
-    </section>
+    </>
   );
 }
 
@@ -188,15 +261,7 @@ function Edit({
     collections.find((item) => item.name === (kind === 'model' ? from : collectionName))?.fields || [],
   );
   const required = [{ required: true, message: t('请填写此项') }];
-  const typeList = [
-    ['string', t('文本')],
-    ['integer', t('整数')],
-    ['float', t('小数')],
-    ['boolean', t('布尔值')],
-    ['date', t('日期')],
-    ['object', t('对象')],
-    ['array', t('明细数组')],
-  ].map(([value, label]) => ({ value, label }));
+  const typeList = fieldTypes(t);
   const modelOptions = fields.map((f) => ({ value: f.path, label: f.title + ' · ' + f.path }));
   function importFields() {
     const rows: ModelField[] = form.getFieldValue('fields') || [];
@@ -247,124 +312,128 @@ function Edit({
     }
   }
   return (
-    <Drawer
-      open
+    <ManagementDrawer
       title={(row.id ? t('编辑') : t('新增')) + label}
-      width={kind === 'type' ? 500 : 820}
+      busy={saving}
       onClose={onClose}
-      maskClosable={false}
-      extra={
-        <Space>
-          <Button onClick={onClose}>{t('Cancel')}</Button>
-          <Button type="primary" loading={saving} onClick={() => form.submit()}>
-            {t('Save')}
-          </Button>
-        </Space>
-      }
+      onSave={() => form.submit()}
     >
       {error && <Alert showIcon type="error" message={error} style={{ marginBottom: 12 }} />}
-      <Form form={form} layout="vertical" initialValues={row} onFinish={save} autoComplete="off">
-        <div style={grid}>
-          <Form.Item name="name" label={t('名称')} rules={required}>
-            <Input maxLength={120} />
-          </Form.Item>
-          <Form.Item name="code" label={t('编码')} rules={required}>
-            <Input maxLength={120} disabled={!!row.id} />
-          </Form.Item>
-        </div>
+      <Form {...drawerForm} form={form} initialValues={row} onFinish={save} autoComplete="off" disabled={saving}>
+        <DrawerSection first title={t('基本信息')} icon={<FileTextOutlined />}>
+          <div style={drawerGrid}>
+            <Form.Item name="name" label={t('名称')} rules={required} style={itemStyle}>
+              <Input maxLength={120} />
+            </Form.Item>
+            <Form.Item name="code" label={t('编码')} rules={required} style={itemStyle}>
+              <Input maxLength={120} disabled={!!row.id} />
+            </Form.Item>
+          </div>
+        </DrawerSection>
         {kind === 'type' && (
-          <>
-            <Form.Item label={t('数据来源')} name="mode" rules={required}>
-              <Radio.Group
-                optionType="button"
-                buttonStyle="solid"
-                options={[
-                  { value: 'DATABASE', label: t('业务表') },
-                  { value: 'MODEL', label: t('数据模型') },
-                ]}
-                onChange={() => form.setFieldValue('sourceName', undefined)}
-              />
-            </Form.Item>
-            <Form.Item label={mode === 'MODEL' ? t('数据模型') : t('业务表')} name="sourceName" rules={required}>
-              <Select {...selectProps} options={mode === 'MODEL' ? codeOptions(settings.models) : sources} />
-            </Form.Item>
-            <Typography.Text type="secondary">
-              {mode === 'MODEL' ? t('保存后请在模型映射中关联业务表。') : t('设计模板时可直接选择此表及其关联字段。')}
-            </Typography.Text>
-          </>
+          <DrawerSection title={t('数据来源')} icon={<DatabaseOutlined />}>
+            <div style={drawerGrid}>
+              <Form.Item label={t('数据来源')} name="mode" rules={required} style={itemStyle}>
+                <Radio.Group
+                  optionType="button"
+                  buttonStyle="solid"
+                  options={[
+                    { value: 'DATABASE', label: t('业务表') },
+                    { value: 'MODEL', label: t('数据模型') },
+                  ]}
+                  onChange={() => form.setFieldValue('sourceName', undefined)}
+                />
+              </Form.Item>
+              <Form.Item
+                label={mode === 'MODEL' ? t('数据模型') : t('业务表')}
+                name="sourceName"
+                style={itemStyle}
+                rules={required}
+                extra={
+                  mode === 'MODEL' ? t('保存后请在模型映射中关联业务表。') : t('设计模板时可直接选择此表及其关联字段。')
+                }
+              >
+                <Select {...selectProps} options={mode === 'MODEL' ? codeOptions(settings.models) : sources} />
+              </Form.Item>
+            </div>
+          </DrawerSection>
         )}
         {kind === 'model' && (
-          <>
+          <DrawerSection title={t('导入字段')} icon={<ImportOutlined />}>
             <Typography.Paragraph type="secondary">
               {t('从业务表导入字段或手动添加。用点号表示嵌套路径，明细的父字段选明细数组。')}
             </Typography.Paragraph>
-            <div style={{ ...grid, gridTemplateColumns: '1fr 1.5fr auto', marginBottom: 20 }}>
-              <Select
-                {...selectProps}
-                placeholder={t('业务表')}
-                options={sources}
-                onChange={(v) => {
-                  setFrom(v);
-                  setPaths([]);
-                }}
-              />
-              <Select
-                {...selectProps}
-                mode="multiple"
-                placeholder={t('选择字段')}
-                value={paths}
-                onChange={setPaths}
-                maxTagCount="responsive"
-                options={options}
-              />
-              <Button icon={<ImportOutlined />} disabled={!paths.length} onClick={importFields}>
-                {t('导入字段')}
-              </Button>
+            <div style={drawerGrid}>
+              <Form.Item label={t('业务表')} style={itemStyle}>
+                <Select
+                  {...selectProps}
+                  placeholder={t('业务表')}
+                  options={sources}
+                  onChange={(v) => {
+                    setFrom(v);
+                    setPaths([]);
+                  }}
+                />
+              </Form.Item>
+              <Form.Item label={t('选择字段')} style={itemStyle}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                  <Select
+                    {...selectProps}
+                    style={{ flex: '1 1 140px', minWidth: 0 }}
+                    mode="multiple"
+                    placeholder={t('选择字段')}
+                    value={paths}
+                    onChange={setPaths}
+                    maxTagCount="responsive"
+                    options={options}
+                  />
+                  <Button icon={<ImportOutlined />} disabled={!paths.length} onClick={importFields}>
+                    {t('导入字段')}
+                  </Button>
+                </div>
+              </Form.Item>
             </div>
-          </>
+          </DrawerSection>
         )}
         {kind === 'mapping' && (
-          <div style={grid}>
-            <Form.Item label={t('打印类型')} name="typeCode" rules={required}>
-              <Select
-                {...selectProps}
-                options={codeOptions(settings.types.filter((o) => o.mode === 'MODEL'))}
-                onChange={() => form.setFieldValue('details', [])}
-              />
-            </Form.Item>
-            <Form.Item label={t('业务表')} name="collectionName" rules={required}>
-              <Select {...selectProps} options={sources} onChange={() => form.setFieldValue('details', [])} />
-            </Form.Item>
-          </div>
+          <DrawerSection title={t('数据来源')} icon={<DatabaseOutlined />}>
+            <div style={drawerGrid}>
+              <Form.Item label={t('打印类型')} name="typeCode" rules={required} style={itemStyle}>
+                <Select
+                  {...selectProps}
+                  options={codeOptions(settings.types.filter((o) => o.mode === 'MODEL'))}
+                  onChange={() => form.setFieldValue('details', [])}
+                />
+              </Form.Item>
+              <Form.Item label={t('业务表')} name="collectionName" rules={required} style={itemStyle}>
+                <Select {...selectProps} options={sources} onChange={() => form.setFieldValue('details', [])} />
+              </Form.Item>
+            </div>
+          </DrawerSection>
         )}
         {kind !== 'type' && (
           <Form.List name={kind === 'model' ? 'fields' : 'details'}>
             {(list, { add, remove }) => (
-              <>
-                <div
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    borderTop: '1px solid ' + ut.border,
-                    paddingBlock: 12,
-                  }}
-                >
-                  <strong>
-                    {kind === 'model' ? t('模型字段') : t('映射字段')} · {list.length}
-                  </strong>
-                  {kind === 'mapping' && (
+              <DrawerSection
+                title={(kind === 'model' ? t('模型字段') : t('映射字段')) + ' · ' + list.length}
+                icon={kind === 'model' ? <DatabaseOutlined /> : <LinkOutlined />}
+                extra={
+                  kind === 'mapping' && (
                     <Button disabled={!fields.length || !options.length} onClick={pair}>
                       {t('匹配同名字段')}
                     </Button>
-                  )}
-                </div>
+                  )
+                }
+              >
                 {list.map(({ key, name }) => (
                   <div
                     key={key}
                     style={{
                       display: 'grid',
-                      gridTemplateColumns: kind === 'model' ? '1.3fr 1fr 125px auto' : '1fr auto 1fr auto',
+                      gridTemplateColumns:
+                        kind === 'model'
+                          ? 'minmax(0,1.3fr) minmax(0,1fr) 125px auto'
+                          : 'minmax(0,1fr) auto minmax(0,1fr) auto',
                       gap: 10,
                       alignItems: 'baseline',
                     }}
@@ -409,11 +478,11 @@ function Edit({
                 >
                   {t('添加字段')}
                 </Button>
-              </>
+              </DrawerSection>
             )}
           </Form.List>
         )}
       </Form>
-    </Drawer>
+    </ManagementDrawer>
   );
 }

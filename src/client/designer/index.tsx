@@ -11,6 +11,7 @@ import {
   EditOutlined,
   FontSizeOutlined,
   FullscreenOutlined,
+  LockOutlined,
   MinusOutlined,
   MoreOutlined,
   PicCenterOutlined,
@@ -21,6 +22,7 @@ import {
   RedoOutlined,
   TableOutlined,
   UndoOutlined,
+  UnlockOutlined,
 } from '@ant-design/icons';
 import { useKitTheme } from '@orchisky/client-kit/client';
 import { useT } from '../locale';
@@ -40,11 +42,14 @@ import {
   kinds,
   names,
   newItem,
+  positionFixed,
   shift,
   zoomLimit,
 } from './designer-derive';
 
 interface Props {
+  layoutLocked: boolean;
+  onLayoutLockChange: (locked: boolean) => void;
   fields?: FieldNode[];
   category?: Category;
   template: any;
@@ -112,14 +117,31 @@ function Zoom({ scale, setScale }: { scale: number; setScale: (v?: number) => vo
         <Tooltip title={t('适应窗口')}>
           <Button aria-label={t('适应窗口')} icon={<FullscreenOutlined />} onClick={() => setScale()} />
         </Tooltip>
+        <Button
+          aria-label={t('还原为 100%')}
+          title={t('还原为 100%')}
+          onClick={() => setScale(1)}
+          style={{ paddingInline: 8 }}
+        >
+          100%
+        </Button>
       </Space.Compact>
     </div>
   );
 }
 
-type Snapshot = { template: any; index: number };
+type Snapshot = { template: any; index: number; layout: boolean };
 
-export function Designer({ template, onChange, panelIndex, onPanelIndexChange, fields = [], category }: Props) {
+export function Designer({
+  template,
+  onChange,
+  panelIndex,
+  onPanelIndexChange,
+  fields = [],
+  category,
+  layoutLocked,
+  onLayoutLockChange,
+}: Props) {
   const documentMode = category === 'DOCUMENT';
   const t = useT();
   const theme = useKitTheme();
@@ -151,20 +173,25 @@ export function Designer({ template, onChange, panelIndex, onPanelIndexChange, f
     setPaper(false);
   }, [template]);
 
-  function commit(next: any, nextIndex = index) {
-    undo.current = [...undo.current.slice(-49), { template, index }];
+  function commit(next: any, nextIndex = index, layout = true) {
+    if (layout && layoutLocked) return;
+    undo.current = [...undo.current.slice(-49), { template, index, layout }];
     redo.current = [];
     last.current = next;
     onChange(next);
     if (nextIndex !== index) onPanelIndexChange(nextIndex);
   }
 
+  function canRestore(history: Snapshot[]) {
+    return !!history.length && (!layoutLocked || !history[history.length - 1].layout);
+  }
   function navigateHistory(back: boolean) {
     const from = back ? undo : redo;
     const to = back ? redo : undo;
+    if (!canRestore(from.current)) return;
     const snap = from.current.pop();
     if (!snap) return;
-    to.current.push({ template, index });
+    to.current.push({ template, index, layout: snap.layout });
     last.current = snap.template;
     onChange(snap.template);
     if (index !== snap.index) onPanelIndexChange(snap.index);
@@ -175,7 +202,13 @@ export function Designer({ template, onChange, panelIndex, onPanelIndexChange, f
     commit({ ...template, panels: panels.map((p, i) => (i === index ? newPanel : p)) });
   }
   function update(next: Item[]) {
+    if (next.length === items.length && next.every((it, i) => it === items[i])) return;
     replacePanel({ ...panel, printElements: next });
+  }
+  function editSelection(next: Item) {
+    const layout = ['left', 'top', 'width', 'height', 'transform'].some((k) => picked.options[k] !== next.options[k]);
+    const printElements = items.map((it, i) => (i === ids[0] ? next : it));
+    commit({ ...template, panels: panels.map((p, i) => (i === index ? { ...p, printElements } : p)) }, index, layout);
   }
   function moveTo(next: number) {
     onPanelIndexChange(next);
@@ -183,19 +216,24 @@ export function Designer({ template, onChange, panelIndex, onPanelIndexChange, f
     select([]);
   }
   function insert(kind: Kind, point?: { left: number; top: number }) {
+    if (layoutLocked) return;
     const next = newItem(panel, kind, t(names[kind]), point);
     update([...items, next]);
     select([items.length]);
     focusRef.current?.focus({ preventScroll: true });
   }
   function remove() {
-    if (!ids.length) return;
+    if (layoutLocked || !ids.length) return;
     update(items.filter((_, i) => !ids.includes(i)));
     select([]);
   }
   function duplicate(source: Item[]) {
-    if (!source.length) return;
-    const copies = source.map((item) => shift({ ...item, options: { ...item.options } }, 2, 2));
+    if (layoutLocked || !source.length) return;
+    const copies = source.map((item) => {
+      const options = { ...item.options };
+      if (positionFixed(item)) delete options.fixed;
+      return shift({ ...item, options }, 2, 2);
+    });
     update([...items, ...copies]);
     select(copies.map((_, i) => i + items.length));
     focusRef.current?.focus({ preventScroll: true });
@@ -218,6 +256,9 @@ export function Designer({ template, onChange, panelIndex, onPanelIndexChange, f
     else if (command && key === 'd') duplicate(ids.map((i) => items[i]));
     else if (ids.length && (key === 'delete' || key === 'backspace')) remove();
     else if (ids.length && arrows[key]) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (layoutLocked) return;
       const [dx, dy] = arrows[key];
       const amount = e.shiftKey ? 1 : 0.1;
       update(items.map((item, i) => (ids.includes(i) ? shift(item, dx * amount, dy * amount) : item)));
@@ -227,6 +268,7 @@ export function Designer({ template, onChange, panelIndex, onPanelIndexChange, f
   }
 
   function panelAction(key: string) {
+    if (layoutLocked) return;
     if (key === 'add') {
       const next = panels.length;
       commit(
@@ -257,6 +299,7 @@ export function Designer({ template, onChange, panelIndex, onPanelIndexChange, f
   }
   const line = '1px solid ' + theme.border;
   const title = { color: theme.text, fontWeight: 600 };
+  const lockLabel = t(layoutLocked ? '解锁模板布局' : '锁定模板布局');
   const label = (item: Item, i: number) =>
     [i + 1, t(names[kindOf(item)]), item.options.title, item.options.field || item.printElementType?.field]
       .filter(Boolean)
@@ -292,6 +335,7 @@ export function Designer({ template, onChange, panelIndex, onPanelIndexChange, f
             options={panels.map((p, i) => ({ label: t('画板') + ' ' + (i + 1), value: i }))}
           />
           <Dropdown
+            disabled={layoutLocked}
             trigger={['click']}
             menu={{
               onClick: ({ key }) => panelAction(key),
@@ -302,17 +346,26 @@ export function Designer({ template, onChange, panelIndex, onPanelIndexChange, f
               ],
             }}
           >
-            <Button icon={<MoreOutlined />} aria-label={t('画板操作')} />
+            <Button disabled={layoutLocked} icon={<MoreOutlined />} aria-label={t('画板操作')} />
           </Dropdown>
-          <Button title={t('画板设置')} onClick={() => setPaper(true)}>
+          <Button disabled={layoutLocked} title={t('画板设置')} onClick={() => setPaper(true)}>
             {panel.width} × {panel.height} mm
           </Button>
+          <Tooltip title={lockLabel}>
+            <Button
+              aria-label={lockLabel}
+              aria-pressed={layoutLocked}
+              type={layoutLocked ? 'primary' : 'default'}
+              icon={layoutLocked ? <LockOutlined /> : <UnlockOutlined />}
+              onClick={() => onLayoutLockChange(!layoutLocked)}
+            />
+          </Tooltip>
           <Tooltip title={t('撤销')}>
             <Button
               type="text"
               aria-label={t('撤销')}
               icon={<UndoOutlined />}
-              disabled={!undo.current.length}
+              disabled={!canRestore(undo.current)}
               onClick={() => navigateHistory(true)}
             />
           </Tooltip>
@@ -321,7 +374,7 @@ export function Designer({ template, onChange, panelIndex, onPanelIndexChange, f
               type="text"
               aria-label={t('重做')}
               icon={<RedoOutlined />}
-              disabled={!redo.current.length}
+              disabled={!canRestore(redo.current)}
               onClick={() => navigateHistory(false)}
             />
           </Tooltip>
@@ -329,6 +382,7 @@ export function Designer({ template, onChange, panelIndex, onPanelIndexChange, f
           <Zoom scale={actual} setScale={setScale} />
         </div>
         <Canvas
+          layoutLocked={layoutLocked}
           panel={panel}
           guides={showGuides(panel, documentMode)}
           onPanelChange={replacePanel}
@@ -373,6 +427,7 @@ export function Designer({ template, onChange, panelIndex, onPanelIndexChange, f
                 type="text"
                 size="small"
                 icon={<CopyOutlined />}
+                disabled={layoutLocked}
                 title={t('复制')}
                 onClick={() => duplicate(ids.map((i) => items[i]))}
               />
@@ -387,7 +442,8 @@ export function Designer({ template, onChange, panelIndex, onPanelIndexChange, f
             key={ids[0]}
             fields={fields}
             item={picked}
-            onUpdate={(next) => update(items.map((it, i) => (i === ids[0] ? next : it)))}
+            layoutLocked={layoutLocked}
+            onUpdate={editSelection}
             onDelete={remove}
             onBack={() => select([])}
           />
@@ -399,6 +455,7 @@ export function Designer({ template, onChange, panelIndex, onPanelIndexChange, f
                   <InputNumber
                     style={{ width: '100%', gridColumn: '1 / -1' }}
                     addonBefore={t('间距')}
+                    disabled={layoutLocked}
                     suffix="pt"
                     min={0}
                     step={0.1}
@@ -406,11 +463,22 @@ export function Designer({ template, onChange, panelIndex, onPanelIndexChange, f
                     onChange={(v) => setGap(v || 0)}
                   />
                   {(Object.keys(alignment) as Align[]).map((mode) => (
-                    <Button key={mode} size="small" onClick={() => update(arrange(items, ids, mode, gap))}>
+                    <Button
+                      key={mode}
+                      disabled={layoutLocked}
+                      size="small"
+                      onClick={() => update(arrange(items, ids, mode, gap))}
+                    >
                       {t(alignment[mode])}
                     </Button>
                   ))}
-                  <Button danger icon={<DeleteOutlined />} style={{ gridColumn: '1 / -1' }} onClick={remove}>
+                  <Button
+                    disabled={layoutLocked}
+                    danger
+                    icon={<DeleteOutlined />}
+                    style={{ gridColumn: '1 / -1' }}
+                    onClick={remove}
+                  >
                     {t('删除选中')}
                   </Button>
                 </div>
@@ -423,8 +491,15 @@ export function Designer({ template, onChange, panelIndex, onPanelIndexChange, f
                 <Button
                   key={kind}
                   icon={icons[kind]}
-                  draggable
-                  style={{ fontSize: 12, padding: '0 2px', gap: 4, height: 36, cursor: 'grab' }}
+                  disabled={layoutLocked}
+                  draggable={!layoutLocked}
+                  style={{
+                    fontSize: 12,
+                    padding: '0 2px',
+                    gap: 4,
+                    height: 36,
+                    cursor: layoutLocked ? 'not-allowed' : 'grab',
+                  }}
                   onClick={() => insert(kind)}
                   onDragStart={(e) => {
                     e.dataTransfer.setData(dragType, kind);
@@ -455,7 +530,9 @@ export function Designer({ template, onChange, panelIndex, onPanelIndexChange, f
               }}
             />
             <p style={{ fontSize: 12, color: theme.textMuted, lineHeight: 1.8, marginTop: 10 }}>
-              {t('点击或拖放插入元素。按住 Shift 多选，方向键微调，Delete 删除。')}
+              {layoutLocked
+                ? t('布局已锁定，仍可选择元素编辑内容和样式。')
+                : t('点击或拖放插入元素。按住 Shift 多选，方向键微调，Delete 删除。')}
             </p>
           </div>
         )}

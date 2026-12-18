@@ -12,27 +12,12 @@ import {
   PlusOutlined,
   PrinterOutlined,
   QrcodeOutlined,
-  ReloadOutlined,
   SearchOutlined,
   SettingOutlined,
   UploadOutlined,
 } from '@ant-design/icons';
-import {
-  Alert,
-  Button,
-  Dropdown,
-  Input,
-  Modal,
-  Pagination,
-  Space,
-  Spin,
-  Select,
-  Tag,
-  Tooltip,
-  Typography,
-  message,
-} from 'antd';
-import { EmptyState, PageHeader, useKitTheme } from '@orchisky/client-kit/client';
+import { Alert, Button, Dropdown, Input, Modal, Pagination, Space, Spin, Select, Typography, message } from 'antd';
+import { EmptyState, Tag, useKitTheme } from '@orchisky/client-kit/client';
 import { useT } from '../locale';
 import { blank, configOf, Draft, errorText, LibraryAPI, pageSize, Saved, Summary } from '../library-derive';
 import { parseTemplate } from '../engine/template';
@@ -48,12 +33,14 @@ export function Library({
   api,
   settings,
   collections,
-  refresh: sync,
+  refresh,
+  revision,
 }: {
   api: LibraryAPI;
   settings: Settings;
   collections: PrinterCollection[];
   refresh: () => void;
+  revision: number;
 }) {
   const t = useT();
   const ut = useKitTheme();
@@ -74,7 +61,7 @@ export function Library({
   const [draft, setDraft] = useState<Draft>();
   const [optionsRecord, setOptionsRecord] = useState<Saved>();
   const input = useRef<HTMLInputElement>(null);
-  const refresh = () => setQuery((q) => ({ ...q }));
+  const filtering = !!query.search || Object.values(filters).some((value) => value != null);
 
   useEffect(() => {
     const timer = setTimeout(
@@ -93,8 +80,9 @@ export function Library({
       .list(query.page, query.search, signal, filters)
       .then(({ data, meta }) => {
         if (signal.aborted) return;
-        if (!data.length && query.page > 1) {
-          setQuery((q) => ({ ...q, page: q.page - 1 }));
+        const lastPage = Math.max(1, Math.ceil(meta.count / pageSize));
+        if (query.page > lastPage) {
+          setQuery((q) => ({ ...q, page: lastPage }));
           return;
         }
         setRows(data);
@@ -108,7 +96,7 @@ export function Library({
         setLoaded(true);
       });
     return () => controller.abort();
-  }, [api, query, filters]);
+  }, [api, query, filters, revision]);
 
   async function perform(fn: () => Promise<void>) {
     setBusy(true);
@@ -187,7 +175,7 @@ export function Library({
     </Dropdown>
   );
   const tools = (
-    <Space wrap>
+    <Space wrap size={6} style={{ marginInlineStart: 'auto' }}>
       <Dropdown
         menu={{
           items: [
@@ -212,16 +200,7 @@ export function Library({
   );
 
   return (
-    <section
-      style={{
-        background: ut.surface,
-        border: '1px solid ' + ut.border,
-        borderRadius: ut.radius,
-        boxShadow: ut.shadow,
-        padding: '18px 22px',
-        color: ut.text,
-      }}
-    >
+    <>
       {toastHolder}
       {modalHolder}
       <input
@@ -243,20 +222,15 @@ export function Library({
             });
         }}
       />
-      <PageHeader
-        title={t('Template library')}
-        style={{ alignItems: 'center', marginBottom: 14 }}
-        extra={!error && loaded ? tools : null}
-      />
       {error ? (
         <Alert type="error" showIcon message={error} action={<Button onClick={refresh}>{t('Retry')}</Button>} />
       ) : (
-        <Spin spinning={busy || !loaded}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12, flexWrap: 'wrap' }}>
+        <>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10, flexWrap: 'wrap' }}>
             <Input
               allowClear
               prefix={<SearchOutlined style={{ color: ut.textMuted }} />}
-              style={{ width: 240, maxWidth: '70%' }}
+              style={{ flex: '1 1 180px', maxWidth: 260, minWidth: 0 }}
               value={search}
               maxLength={120}
               placeholder={t('Search by name or code')}
@@ -265,7 +239,7 @@ export function Library({
             <Select
               {...selectProps}
               allowClear
-              style={{ width: 198 }}
+              style={{ flex: '1 1 138px', maxWidth: 190, minWidth: 0 }}
               value={filters.typeCode}
               onChange={(typeCode) => filter({ typeCode })}
               placeholder={t('全部打印类型')}
@@ -273,7 +247,7 @@ export function Library({
             />
             <Select
               allowClear
-              style={{ width: 125 }}
+              style={{ width: 114 }}
               value={filters.category}
               onChange={(category) => filter({ category })}
               placeholder={t('模板分类')}
@@ -284,7 +258,7 @@ export function Library({
             />
             <Select
               allowClear
-              style={{ width: 112 }}
+              style={{ width: 100 }}
               value={filters.enabled}
               onChange={(enabled) => filter({ enabled })}
               placeholder={t('状态')}
@@ -293,153 +267,149 @@ export function Library({
                 { value: false, label: t('停用') },
               ]}
             />
-            <Typography.Text type="secondary">
-              {t('Templates')} · {total}
-            </Typography.Text>
-            <Tooltip title={t('Refresh')}>
-              <Button
-                aria-label={t('Refresh')}
-                style={{ marginInlineStart: 'auto' }}
-                icon={<ReloadOutlined />}
-                onClick={refresh}
-              />
-            </Tooltip>
+            {tools}
           </div>
-          {rows.length
-            ? rows.map((row) => (
-                <div
-                  key={row.id}
-                  style={{
-                    borderTop: '1px solid ' + ut.border,
-                    padding: '8px 0',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 12,
-                    flexWrap: 'wrap',
-                  }}
-                >
+          <Spin spinning={busy || !loaded}>
+            {rows.length
+              ? rows.map((row) => (
                   <div
+                    key={row.id}
                     style={{
-                      width: 34,
-                      height: 34,
-                      display: 'grid',
-                      placeItems: 'center',
-                      fontSize: 18,
-                      color: ut.accent,
-                      background: ut.accentWeak,
-                      borderRadius: ut.radiusSm,
+                      borderTop: '1px solid ' + ut.border,
+                      paddingBlock: 6,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 10,
+                      flexWrap: 'wrap',
                     }}
                   >
-                    <PrinterOutlined />
-                  </div>
-                  <div style={{ flex: '1 1 190px', minWidth: 0 }}>
-                    <Typography.Link
-                      strong
-                      ellipsis
-                      title={row.name}
-                      style={{ display: 'block', width: 'fit-content', maxWidth: '100%', fontSize: 15 }}
-                      onClick={() => edit(row)}
-                    >
-                      {row.name}
-                    </Typography.Link>
                     <div
-                      title={row.code}
                       style={{
-                        color: ut.textMuted,
-                        fontFamily: ut.fontMono,
-                        fontSize: 12,
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
+                        width: 28,
+                        height: 28,
+                        display: 'grid',
+                        placeItems: 'center',
+                        fontSize: 16,
+                        color: ut.accent,
+                        background: ut.accentWeak,
+                        borderRadius: ut.radiusSm,
                       }}
                     >
-                      {row.code}
+                      <PrinterOutlined />
                     </div>
+                    <div style={{ flex: '1 1 235px', minWidth: 0, display: 'flex', alignItems: 'center', gap: 10 }}>
+                      <Typography.Link
+                        strong
+                        ellipsis
+                        title={row.name}
+                        style={{ minWidth: 0, fontSize: 14 }}
+                        onClick={() => edit(row)}
+                      >
+                        {row.name}
+                      </Typography.Link>
+                      <div
+                        title={row.code}
+                        style={{
+                          color: ut.textMuted,
+                          fontFamily: ut.fontMono,
+                          fontSize: 12,
+                          flexShrink: 0,
+                          maxWidth: '60%',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {row.code}
+                      </div>
+                    </div>
+                    <div style={{ flex: '0 1 185px', minWidth: 0, display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <Tag
+                        tone={row.enabled === false ? 'neutral' : 'processing'}
+                        label={row.category === 'DOCUMENT' ? t('单据') : t('标签')}
+                      />
+                      {row.enabled === false ? <Tag tone="warning" label={t('停用')} /> : null}
+                      <Typography.Text type="secondary" ellipsis={{ tooltip: true }}>
+                        {settings.types.find((o) => o.code === row.typeCode)?.name || t('未绑定')}
+                      </Typography.Text>
+                    </div>
+                    {row.width && (
+                      <span style={{ minWidth: 110, fontVariantNumeric: 'tabular-nums' }}>
+                        {row.width} × {row.height} mm
+                      </span>
+                    )}
+                    <Space size={6} style={{ marginInlineStart: 'auto' }}>
+                      <Button icon={<EditOutlined />} onClick={() => edit(row)}>
+                        {t('Design')}
+                      </Button>
+                      <Button icon={<SettingOutlined />} onClick={() => edit(row, 'settings')}>
+                        {t('设置')}
+                      </Button>
+                      <Dropdown
+                        trigger={['click']}
+                        menu={{
+                          items: [
+                            {
+                              key: 'copy',
+                              icon: <CopyOutlined />,
+                              label: t('Duplicate'),
+                              onClick: () =>
+                                perform(async () => {
+                                  await api.write('copy', {
+                                    id: row.id,
+                                    name: row.name.slice(0, 100) + ' · ' + t('Copy'),
+                                  });
+                                  toast.success(t('Template copied'));
+                                  setSearch('');
+                                  setQuery({ page: 1, search: '' });
+                                }),
+                            },
+                            {
+                              key: 'delete',
+                              danger: true,
+                              icon: <DeleteOutlined />,
+                              label: t('Delete'),
+                              onClick: () => remove(row),
+                            },
+                          ],
+                        }}
+                      >
+                        <Button aria-label={t('More')} icon={<MoreOutlined />} />
+                      </Dropdown>
+                    </Space>
                   </div>
-                  <div style={{ flex: '0 1 200px', minWidth: 0, display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <Tag color={row.enabled === false ? undefined : ut.accent}>
-                      {row.category === 'DOCUMENT' ? t('单据') : t('标签')}
-                    </Tag>
-                    {row.enabled === false ? <Tag>{t('停用')}</Tag> : null}
-                    <Typography.Text type="secondary" ellipsis={{ tooltip: true }}>
-                      {settings.types.find((o) => o.code === row.typeCode)?.name || t('未绑定')}
-                    </Typography.Text>
-                  </div>
-                  {row.width && (
-                    <span style={{ minWidth: 110, fontVariantNumeric: 'tabular-nums' }}>
-                      {row.width} × {row.height} mm
-                    </span>
-                  )}
-                  <Space size={6} style={{ marginInlineStart: 'auto' }}>
-                    <Button icon={<EditOutlined />} onClick={() => edit(row)}>
-                      {t('Design')}
-                    </Button>
-                    <Button icon={<SettingOutlined />} onClick={() => edit(row, 'settings')}>
-                      {t('设置')}
-                    </Button>
-                    <Dropdown
-                      trigger={['click']}
-                      menu={{
-                        items: [
-                          {
-                            key: 'copy',
-                            icon: <CopyOutlined />,
-                            label: t('Duplicate'),
-                            onClick: () =>
-                              perform(async () => {
-                                await api.write('copy', {
-                                  id: row.id,
-                                  name: row.name.slice(0, 100) + ' · ' + t('Copy'),
-                                });
-                                toast.success(t('Template copied'));
-                                setSearch('');
-                                setQuery({ page: 1, search: '' });
-                              }),
-                          },
-                          {
-                            key: 'delete',
-                            danger: true,
-                            icon: <DeleteOutlined />,
-                            label: t('Delete'),
-                            onClick: () => remove(row),
-                          },
-                        ],
-                      }}
-                    >
-                      <Button aria-label={t('More')} icon={<MoreOutlined />} />
-                    </Dropdown>
-                  </Space>
-                </div>
-              ))
-            : loaded && (
-                <EmptyState
-                  icon={<FileAddOutlined />}
-                  title={query.search ? t('No matches') : t('No templates yet')}
-                  hint={!query.search && t('Choose an example to start designing')}
-                  action={
-                    !query.search && (
-                      <Space wrap>
-                        <Button icon={<BarcodeOutlined />} onClick={() => openSample(false)}>
-                          {t('Delivery sample')}
-                        </Button>
-                        <Button icon={<QrcodeOutlined />} onClick={() => openSample(true)}>
-                          {t('QR sample')}
-                        </Button>
-                      </Space>
-                    )
-                  }
-                />
-              )}
-          <Pagination
-            hideOnSinglePage
-            showSizeChanger={false}
-            style={{ marginTop: 16 }}
-            current={query.page}
-            pageSize={pageSize}
-            total={total}
-            onChange={(page) => setQuery((q) => ({ ...q, page }))}
-          />
-        </Spin>
+                ))
+              : loaded && (
+                  <EmptyState
+                    icon={<FileAddOutlined />}
+                    title={filtering ? t('No matches') : t('No templates yet')}
+                    hint={!filtering && t('Choose an example to start designing')}
+                    action={
+                      !filtering && (
+                        <Space wrap>
+                          <Button icon={<BarcodeOutlined />} onClick={() => openSample(false)}>
+                            {t('Delivery sample')}
+                          </Button>
+                          <Button icon={<QrcodeOutlined />} onClick={() => openSample(true)}>
+                            {t('QR sample')}
+                          </Button>
+                        </Space>
+                      )
+                    }
+                  />
+                )}
+            <Pagination
+              align="end"
+              showTotal={() => t('每页 {{size}} 条', { size: pageSize })}
+              showSizeChanger={false}
+              style={{ marginTop: 6, paddingTop: 12, borderTop: '1px solid ' + ut.border }}
+              current={query.page}
+              pageSize={pageSize}
+              total={total}
+              onChange={(page) => setQuery((q) => ({ ...q, page }))}
+            />
+          </Spin>
+        </>
       )}
       {optionsRecord && (
         <React.Suspense fallback={<Spin fullscreen />}>
@@ -456,7 +426,6 @@ export function Library({
               await api.write('update', { ...config, id: optionsRecord.id, version: optionsRecord.version, name });
               setOptionsRecord(undefined);
               toast.success(t('Template saved'));
-              sync();
               refresh();
             }}
           />
@@ -471,12 +440,11 @@ export function Library({
             collections={collections}
             onBack={() => {
               setDraft(undefined);
-              sync();
               refresh();
             }}
           />
         </React.Suspense>
       )}
-    </section>
+    </>
   );
 }

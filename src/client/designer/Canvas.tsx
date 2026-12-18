@@ -2,7 +2,20 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useKitTheme } from '@orchisky/client-kit/client';
 import { useT } from '../locale';
 import { PageGuides } from './PageGuides';
-import { Item, Kind, Panel, dragDelta, geometry, kinds, ptPerMm, pxPerPt, shift, zoomLimit } from './designer-derive';
+import { panelOffset } from '../engine/page-derive';
+import {
+  Item,
+  Kind,
+  Panel,
+  dragDelta,
+  geometry,
+  kinds,
+  positionFixed,
+  ptPerMm,
+  pxPerPt,
+  shift,
+  zoomLimit,
+} from './designer-derive';
 import { ElementView, paperTokens } from './ElementView';
 
 export const dragType = 'application/x-printer-field';
@@ -54,6 +67,7 @@ const Ruler = React.memo(function Ruler({
 });
 
 interface CanvasProps {
+  layoutLocked: boolean;
   guides: boolean;
   onPanelChange: (next: Panel) => void;
   panel: Panel;
@@ -79,6 +93,7 @@ function moved(drag: Drag, event: React.PointerEvent) {
 }
 
 export function Canvas({
+  layoutLocked,
   panel,
   guides,
   onPanelChange,
@@ -98,6 +113,7 @@ export function Canvas({
   const dragging = useRef<Drag>();
   const paper = useRef<HTMLDivElement>(null);
   const items = panel.printElements;
+  const offset = panelOffset(panel);
   const w = Number(panel.width);
   const h = Number(panel.height);
   const zoom = scale ?? zoomLimit(Math.min((bounds.w - 82) / w, (bounds.h - 82) / h) / (ptPerMm * pxPerPt));
@@ -117,7 +133,7 @@ export function Canvas({
   useEffect(() => {
     dragging.current = undefined;
     setDraft(undefined);
-  }, [items, zoom]);
+  }, [items, zoom, layoutLocked]);
 
   function start(e: React.PointerEvent, i: number, handle = '') {
     if (e.button !== 0 || !e.isPrimary) return;
@@ -131,13 +147,14 @@ export function Canvas({
     }
     const ids = handle ? [i] : selected.includes(i) ? selected : toggle ? [...selected, i] : [i];
     onSelect(ids);
+    if (layoutLocked || (!handle && positionFixed(items[i]))) return;
     dragging.current = { pointer: e.pointerId, left: e.clientX, top: e.clientY, handle, ids, items, zoom };
     paper.current.setPointerCapture(e.pointerId);
   }
 
   function handleDrag(e: React.PointerEvent, done: boolean) {
     const drag = dragging.current;
-    if (!drag || drag.pointer !== e.pointerId) return;
+    if (layoutLocked || !drag || drag.pointer !== e.pointerId) return;
     const next = moved(drag, e);
     if (done) {
       dragging.current = undefined;
@@ -221,14 +238,17 @@ export function Canvas({
             fontFamily: panel.fontFamily,
           }}
           onDragOver={(e) => {
-            if (e.dataTransfer.types.includes(dragType)) e.preventDefault();
+            if (!layoutLocked && e.dataTransfer.types.includes(dragType)) e.preventDefault();
           }}
           onDrop={(e) => {
             const kind = e.dataTransfer.getData(dragType) as Kind;
-            if (!kinds.includes(kind)) return;
+            if (layoutLocked || !kinds.includes(kind)) return;
             e.preventDefault();
             const box = paper.current.getBoundingClientRect();
-            onInsert(kind, { left: (e.clientX - box.left) / unit, top: (e.clientY - box.top) / unit });
+            onInsert(kind, {
+              left: (e.clientX - box.left) / unit - offset.x,
+              top: (e.clientY - box.top) / unit - offset.y,
+            });
           }}
           onPointerMove={(e) => handleDrag(e, false)}
           onPointerUp={(e) => handleDrag(e, true)}
@@ -255,12 +275,12 @@ export function Canvas({
                 onPointerDown={(e) => start(e, i)}
                 style={{
                   position: 'absolute',
-                  left: b.left * unit,
-                  top: b.top * unit,
+                  left: (b.left + offset.x) * unit,
+                  top: (b.top + offset.y) * unit,
                   width: b.width * unit,
                   height: b.height * unit,
                   touchAction: 'none',
-                  cursor: 'move',
+                  cursor: layoutLocked || positionFixed(item) ? 'pointer' : 'move',
                   zIndex: active ? 2147483647 : Number(item.options.zIndex) || 0,
                   transform: 'rotate(' + (Number(item.options.transform) || 0) + 'deg)',
                   outline: active ? '1.5px solid ' + theme.accent : '1px dashed ' + paperTokens.colorTextQuaternary,
@@ -277,7 +297,8 @@ export function Canvas({
                 >
                   <ElementView item={item} />
                 </div>
-                {active &&
+                {!layoutLocked &&
+                  active &&
                   selected.length === 1 &&
                   ['e', 's', 'se'].map((direction) => (
                     <span
@@ -301,7 +322,7 @@ export function Canvas({
               </div>
             );
           })}
-          {guides && <PageGuides panel={panel} unit={unit} onChange={onPanelChange} />}
+          {guides && <PageGuides panel={panel} unit={unit} locked={layoutLocked} onChange={onPanelChange} />}
         </div>
       </div>
     </div>

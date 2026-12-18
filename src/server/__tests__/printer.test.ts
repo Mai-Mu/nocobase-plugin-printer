@@ -356,6 +356,36 @@ describe('打印工作台接口', () => {
     await ok('deleteSetting', { kind: 'model', id: model.id });
   });
 
+  it('打印记录同时按关键词、业务表和绝对时间筛选，翻页前过滤', async () => {
+    const record = app.db.getModel(tables.record);
+    for (const [i, collectionName] of ['testOrders', 'testOrders', 'testLines'].entries()) {
+      // 仅准备历史样本时关闭自动时间戳钩子，避免 createdAt 被改为当前时间。
+      await record.create(
+        {
+          collectionName,
+          code: 'BATCH-FILTER-' + i,
+          source: '批次筛选',
+          count: 1,
+          printedBy: '筛选测试员',
+          createdAt: new Date(Date.UTC(2026, 11, 11 + i, 16)),
+        },
+        { hooks: false },
+      );
+    }
+    const query = { collectionName: 'testOrders', search: '筛选测试员', page: 2, pageSize: 1 };
+    const pageTwo = await ok('records', query);
+    expect(pageTwo.total).toBe(2);
+    expect(pageTwo.items[0].code).toBe('BATCH-FILTER-0');
+    expect(pageTwo.items[0].createdAt).toBe('2026-12-11T16:00:00.000Z');
+    const printedAt = ['2026-12-12T16:00:00.000Z', '2026-12-13T16:00:00.000Z'];
+    const filtered = await ok('records', { ...query, page: 1, printedAt });
+    expect(filtered.total).toBe(1);
+    expect(filtered.items[0].code).toBe('BATCH-FILTER-1');
+    expect((await post('records', { printedAt: [...printedAt].reverse() })).status).toBe(400);
+    expect((await post('records', { printedAt: ['bad', 'range'] })).status).toBe(400);
+    expect((await post('records', { collectionName: { $ne: '' } })).status).toBe(400);
+  });
+
   it('自动按优先级分组，手动允许部分命中，固定跳过规则，预览不留痕，正式打印归档后可独立补打', async () => {
     const { code: typeCode } = await addType('auto');
     const buyer = await app.db.getRepository('testBuyers').create({ values: { title: '预览专用' } });

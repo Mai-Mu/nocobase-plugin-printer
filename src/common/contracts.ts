@@ -12,6 +12,7 @@ export interface FieldNode {
 export interface PrinterCollection {
   name: string;
   title: string;
+  titleField?: string;
   fields: FieldNode[];
 }
 export interface Entity {

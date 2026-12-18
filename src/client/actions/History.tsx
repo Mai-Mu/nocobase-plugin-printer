@@ -1,22 +1,25 @@
 import React, { Suspense, useEffect, useRef, useState } from 'react';
-import { EyeOutlined, HistoryOutlined, PrinterOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons';
+import { EyeOutlined, HistoryOutlined, PrinterOutlined, SearchOutlined } from '@ant-design/icons';
 import {
   Alert,
   Button,
   Checkbox,
-  Drawer,
+  DatePicker,
+  Form,
   Input,
   Modal,
   Pagination,
-  Space,
+  Select,
   Spin,
   Tabs,
   Typography,
   message,
 } from 'antd';
-import { EmptyState, PageHeader, useKitTheme } from '@orchisky/client-kit/client';
-import type { Batch, Id, PrinterAPI, PrintGroup } from '../../common/contracts';
-import { errorText, pageSize } from '../library-derive';
+import { EmptyState, useKitTheme } from '@orchisky/client-kit/client';
+import type { Batch, Id, PrinterAPI, PrinterCollection, PrintGroup } from '../../common/contracts';
+import { collectionOptions, selectProps } from '../fields-derive';
+import { errorText, pageSize as listPageSize } from '../library-derive';
+import { drawerForm, drawerGrid, DrawerSection, ManagementDrawer } from '../workbench/ManagementDrawer';
 import { useT } from '../locale';
 
 const Preview = React.lazy(() => import('./Preview').then((m) => ({ default: m.Preview })));
@@ -24,19 +27,34 @@ const when = (value: string) => (value ? new Date(value).toLocaleString() : '—
 const bar: React.CSSProperties = { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 12 };
 const grow: React.CSSProperties = { flex: '1 1 180px', minWidth: 0, overflowWrap: 'anywhere' };
 
-export function History({ api }: { api: PrinterAPI }) {
+interface RecordQuery {
+  page: number;
+  search: string;
+  collectionName?: string;
+  printedAt?: [string, string];
+}
+
+export function History({
+  api,
+  revision,
+  collections,
+}: {
+  api: PrinterAPI;
+  revision: number;
+  collections: PrinterCollection[];
+}) {
   const t = useT();
   const ut = useKitTheme();
   const [search, setSearch] = useState('');
-  const [query, setQuery] = useState({ page: 1, search: '' });
+  const [query, setQuery] = useState<RecordQuery>({ page: 1, search: '' });
   const [data, setData] = useState<{ items: Batch[]; total: number }>({ items: [], total: 0 });
   const [error, setError] = useState('');
-  const [pending, setPending] = useState(false);
+  const [pending, setPending] = useState(true);
   const [batch, setBatch] = useState<Batch>();
 
   useEffect(() => {
     const timer = setTimeout(
-      () => setQuery((q) => (q.search === search.trim() ? q : { search: search.trim(), page: 1 })),
+      () => setQuery((q) => (q.search === search.trim() ? q : { ...q, search: search.trim(), page: 1 })),
       250,
     );
     return () => clearTimeout(timer);
@@ -47,7 +65,7 @@ export function History({ api }: { api: PrinterAPI }) {
     setPending(true);
     setError('');
     api
-      .post<typeof data>('records', { ...query, pageSize })
+      .post<typeof data>('records', { ...query, pageSize: listPageSize })
       .then((result) => {
         if (!active) return;
         setData(result);
@@ -61,64 +79,108 @@ export function History({ api }: { api: PrinterAPI }) {
     return () => {
       active = false;
     };
-  }, [api, query]);
+  }, [api, query, revision]);
 
+  const cell: React.CSSProperties = {
+    padding: '8px 10px',
+    textAlign: 'start',
+    overflow: 'hidden',
+    whiteSpace: 'nowrap',
+    textOverflow: 'ellipsis',
+  };
+  const header = { ...cell, color: ut.textSecondary, fontWeight: 600 };
+  const filtering = query.search || query.collectionName || query.printedAt;
   return (
     <>
-      <PageHeader title={t('打印记录')} subtitle={t('按批次查看打印明细、历史快照和补打履历')} />
-      <div style={{ ...bar, marginBottom: 16 }}>
+      <div style={{ ...bar, gap: 8, marginBottom: 12 }}>
         <Input
           allowClear
           prefix={<SearchOutlined style={{ color: ut.textMuted }} />}
           value={search}
-          style={{ width: 320, maxWidth: '70%' }}
+          style={{ flex: '1 1 210px', maxWidth: 300 }}
           maxLength={120}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder={t('搜索批次或打印来源')}
+          placeholder={t('搜索批次、打印来源或打印人')}
         />
-        <Typography.Text type="secondary">
-          {t('批次')} · {data.total}
-        </Typography.Text>
-        <Button
-          icon={<ReloadOutlined />}
-          aria-label={t('刷新')}
-          style={{ marginInlineStart: 'auto' }}
-          onClick={() => setQuery((q) => ({ ...q }))}
+        <Select
+          {...selectProps}
+          allowClear
+          style={{ width: 200, maxWidth: '100%' }}
+          value={query.collectionName}
+          options={collectionOptions(collections)}
+          placeholder={t('业务表')}
+          onChange={(collectionName) => setQuery((q) => ({ ...q, page: 1, collectionName }))}
+        />
+        <DatePicker.RangePicker
+          style={{ maxWidth: '100%' }}
+          placeholder={[t('开始日期'), t('结束日期')]}
+          onChange={(range) => {
+            const printedAt: RecordQuery['printedAt'] =
+              range?.[0] && range[1]
+                ? [range[0].startOf('day').toISOString(), range[1].endOf('day').toISOString()]
+                : undefined;
+            setQuery((q) => ({ ...q, page: 1, printedAt }));
+          }}
         />
       </div>
       {error ? (
         <Alert type="error" showIcon message={error} />
       ) : (
         <Spin spinning={pending}>
-          {data.items.map((row) => (
-            <div key={row.id} style={{ ...bar, borderTop: '1px solid ' + ut.border, paddingBlock: 14 }}>
-              <HistoryOutlined style={{ fontSize: 20, color: ut.accent }} />
-              <div style={grow}>
-                <Typography.Link strong onClick={() => setBatch(row)}>
-                  {row.code}
-                </Typography.Link>
-                <div style={{ color: ut.textSecondary }}>
-                  {row.source} · {row.collectionName}
-                </div>
-              </div>
-              <div style={grow}>
-                {row.printedBy}
-                <div style={{ color: ut.textSecondary }}>{when(row.createdAt)}</div>
-              </div>
-              <Typography.Text>
-                {t('记录')} · {row.count}
-              </Typography.Text>
-              <Button onClick={() => setBatch(row)}>{t('明细与补打')}</Button>
-            </div>
-          ))}
+          <div style={{ overflowX: 'auto' }}>
+            <table
+              aria-label={t('打印记录')}
+              style={{ width: '100%', minWidth: 980, tableLayout: 'fixed', borderCollapse: 'collapse' }}
+            >
+              <thead style={{ background: ut.surfaceSubtle }}>
+                <tr>
+                  <th style={{ ...header, width: 208 }}>{t('打印批次')}</th>
+                  <th style={header}>{t('打印来源')}</th>
+                  <th style={header}>{t('业务表')}</th>
+                  <th style={header}>{t('打印人')}</th>
+                  <th style={{ ...header, width: 198 }}>{t('打印时间')}</th>
+                  <th style={{ ...header, width: 115, textAlign: 'end' }}>{t('Printer.Record count')}</th>
+                  <th style={{ ...header, width: 179, textAlign: 'end' }}>{t('操作')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.items.map((row) => (
+                  <tr key={row.id} style={{ borderBottom: '1px solid ' + ut.border }}>
+                    <td style={cell}>
+                      <Typography.Link strong style={{ fontFamily: ut.fontMono }} onClick={() => setBatch(row)}>
+                        {row.code}
+                      </Typography.Link>
+                    </td>
+                    <td style={cell} title={row.source}>
+                      {row.source}
+                    </td>
+                    <td style={{ ...cell, color: ut.textSecondary }} title={row.collectionName}>
+                      {row.collectionName}
+                    </td>
+                    <td style={cell} title={row.printedBy}>
+                      {row.printedBy}
+                    </td>
+                    <td style={{ ...cell, fontVariantNumeric: 'tabular-nums' }} title={when(row.createdAt)}>
+                      {when(row.createdAt)}
+                    </td>
+                    <td style={{ ...cell, textAlign: 'end', fontVariantNumeric: 'tabular-nums' }}>{row.count}</td>
+                    <td style={{ ...cell, textAlign: 'end' }}>
+                      <Button onClick={() => setBatch(row)}>{t('明细与补打')}</Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
           {!pending && !data.items.length && (
-            <EmptyState icon={<HistoryOutlined />} title={query.search ? t('未找到匹配的批次') : t('暂无打印记录')} />
+            <EmptyState icon={<HistoryOutlined />} title={filtering ? t('未找到匹配的批次') : t('暂无打印记录')} />
           )}
           <Pagination
-            style={{ marginBlock: 16 }}
-            hideOnSinglePage
+            style={{ marginTop: 12 }}
+            align="end"
+            showTotal={(total) => t('批次') + ' · ' + total}
             showSizeChanger={false}
-            pageSize={pageSize}
+            pageSize={listPageSize}
             current={query.page}
             total={data.total}
             onChange={(page) => setQuery((q) => ({ ...q, page }))}
@@ -131,6 +193,7 @@ export function History({ api }: { api: PrinterAPI }) {
 }
 
 function BatchDrawer({ api, batch, onClose }: { api: PrinterAPI; batch: Batch; onClose: () => void }) {
+  const pageSize = 12;
   const t = useT();
   const ut = useKitTheme();
   const [modal, holder] = Modal.useModal();
@@ -283,40 +346,43 @@ function BatchDrawer({ api, batch, onClose }: { api: PrinterAPI; batch: Batch; o
   );
 
   return (
-    <Drawer
-      open
-      width={760}
-      title={t('打印批次') + ' · ' + batch.code}
-      onClose={onClose}
-      closable={!busy}
-      maskClosable={!busy}
-      keyboard={!busy}
-    >
+    <ManagementDrawer title={t('打印批次') + ' · ' + batch.code} busy={busy} onClose={onClose}>
       {holder}
-      <Space size={16} wrap>
-        <Typography.Text strong>{batch.source}</Typography.Text>
-        {batch.collectionName}{' '}
-        <Typography.Text type="secondary">
-          {batch.printedBy} · {when(batch.createdAt)}
-        </Typography.Text>
-      </Space>
-      {error ? (
-        <Alert
-          type="error"
-          showIcon
-          message={error}
-          action={<Button onClick={() => setVersion((v) => v + 1)}>{t('重试')}</Button>}
-        />
-      ) : !item ? (
-        <Spin />
-      ) : (
-        <Tabs
-          items={[
-            { key: 'details', label: t('打印明细') + ' (' + details.length + ')', children: detailView },
-            { key: 'logs', label: t('补打履历') + ' (' + logs.length + ')', children: logView },
-          ]}
-        />
-      )}
+      <DrawerSection first title={t('基本信息')} icon={<HistoryOutlined />}>
+        <Form {...drawerForm} component="div">
+          <div style={drawerGrid}>
+            {[
+              [t('打印来源'), batch.source],
+              [t('业务表'), batch.collectionName],
+              [t('打印人'), batch.printedBy],
+              [t('打印时间'), when(batch.createdAt)],
+            ].map(([name, value]) => (
+              <Form.Item key={name} label={name} style={{ margin: 0, minWidth: 0, overflowWrap: 'anywhere' }}>
+                <Typography.Text>{value || '—'}</Typography.Text>
+              </Form.Item>
+            ))}
+          </div>
+        </Form>
+      </DrawerSection>
+      <DrawerSection>
+        {error ? (
+          <Alert
+            type="error"
+            showIcon
+            message={error}
+            action={<Button onClick={() => setVersion((v) => v + 1)}>{t('重试')}</Button>}
+          />
+        ) : !item ? (
+          <Spin />
+        ) : (
+          <Tabs
+            items={[
+              { key: 'details', label: t('打印明细') + ' (' + details.length + ')', children: detailView },
+              { key: 'logs', label: t('补打履历') + ' (' + logs.length + ')', children: logView },
+            ]}
+          />
+        )}
+      </DrawerSection>
       {preview != null && (
         <Suspense fallback={<Spin />}>
           <Preview
@@ -329,6 +395,6 @@ function BatchDrawer({ api, batch, onClose }: { api: PrinterAPI; batch: Batch; o
           />
         </Suspense>
       )}
-    </Drawer>
+    </ManagementDrawer>
   );
 }

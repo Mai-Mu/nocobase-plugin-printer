@@ -36,7 +36,7 @@ interface Props {
   onBack: () => void;
 }
 
-type Dialog = PrintMode | 'json' | 'data' | 'export';
+type Dialog = 'json' | 'data';
 
 export default function Editor({ api, initial, onBack, settings, collections }: Props) {
   const t = useT();
@@ -58,9 +58,11 @@ export default function Editor({ api, initial, onBack, settings, collections }: 
   const [editingName, setEditingName] = useState<string>();
   const [source, setSource] = useState(initial.source);
   const [template, setTemplate] = useState(() => unpack(initial.source, t));
+  const [layoutLocked, setLayoutLocked] = useState(false);
   const [index, setIndex] = useState(0);
   const panel = template.panels[index] ?? template.panels[0];
   const [data, setData] = useState(initial.data);
+  const [printMode, setPrintMode] = useState<PrintMode>();
   const [dialog, setDialog] = useState<Dialog>();
   const [editing, setEditing] = useState('');
   const [error, setError] = useState('');
@@ -137,39 +139,59 @@ export default function Editor({ api, initial, onBack, settings, collections }: 
 
   function open(mode: Dialog) {
     setError('');
-    if (mode === 'json') setEditing(JSON.stringify(result, null, 2));
-    if (mode === 'data') setEditing(data);
-    if (mode === 'export') setEditing(serializeTemplate(result));
+    setEditing(mode === 'json' ? JSON.stringify(result, null, 2) : data);
     setDialog(mode);
   }
 
-  function apply(batch = false) {
+  function closeDialog() {
+    setPicking(false);
+    setDialog(undefined);
+  }
+
+  function applyData(value: string, mode = printMode) {
     try {
-      if (dialog === 'data') {
-        if (editing.trim()) parsePrintRows(editing, t);
-        setData(editing);
-      } else {
-        const parsed = parseTemplate(editing, t);
+      const rows = value.trim() ? parsePrintRows(value, t) : [];
+      if (mode === 'batch' && !rows.length) throw new Error(t('Print.NoData'));
+      setData(value);
+      setPrintMode(mode);
+      closeDialog();
+    } catch (e) {
+      setPicking(false);
+      setError(errorText(e));
+    }
+  }
+
+  function handleTemplateText(action: 'copy' | 'download' | 'apply') {
+    if (layoutLocked && action === 'apply') return;
+    try {
+      // 复制和下载读取当前草稿，不先应用到画布，保留包装记录和函数内的换行。
+      const parsed = parseTemplate(editing, t);
+      if (action === 'apply') {
         setSource(parsed.source);
         setTemplate(parsed.template);
         setIndex(0);
+        closeDialog();
+        return;
       }
-      setDialog(batch ? 'batch' : undefined);
+      const text = serializeTemplate(pack(parsed.source, parsed.template));
+      if (action === 'download') return download(text);
+      if (copy(text)) toast.success(t('Copied'));
+      else toast.error(t('Copy failed'));
     } catch (e) {
       setError(errorText(e));
     }
   }
 
-  function download() {
-    const url = URL.createObjectURL(new Blob([editing], { type: 'text/plain;charset=utf-8' }));
+  function download(text: string) {
+    const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
     const link = document.createElement('a');
     link.href = url;
     link.download = (name.trim() || 'label') + '.txt';
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
-  const title = dialog === 'data' ? t('Sample data') : dialog === 'export' ? t('Export template') : t('Template JSON');
-  const editorOpen = dialog === 'data' || dialog === 'json' || dialog === 'export';
+  const title = dialog === 'data' ? t('Sample data') : t('Template JSON');
+  const lockedJSON = dialog === 'json' && layoutLocked;
   return (
     <Drawer
       open
@@ -289,24 +311,18 @@ export default function Editor({ api, initial, onBack, settings, collections }: 
               <Button style={actionStyle} icon={<CodeOutlined />} onClick={() => open('json')}>
                 {t('Template JSON')}
               </Button>
-              <Button style={actionStyle} icon={<DatabaseOutlined />} onClick={() => open('data')}>
-                {t('Sample data')}
-              </Button>
               {config.category !== 'DOCUMENT' && (
-                <Button style={actionStyle} icon={<AppstoreOutlined />} onClick={() => open('join')}>
+                <Button style={actionStyle} icon={<AppstoreOutlined />} onClick={() => setPrintMode('join')}>
                   {t('Print.Join')}
                 </Button>
               )}
               <Button
                 style={actionStyle}
                 icon={<PrinterOutlined />}
-                onClick={() => open('trial')}
+                onClick={() => setPrintMode('trial')}
                 title={t('Print preview')}
               >
                 {t('Print.Trial')}
-              </Button>
-              <Button style={actionStyle} icon={<DownloadOutlined />} onClick={() => open('export')}>
-                {t('Export')}
               </Button>
               <Button
                 style={actionStyle}
@@ -322,6 +338,8 @@ export default function Editor({ api, initial, onBack, settings, collections }: 
         />
         <Designer
           template={template}
+          layoutLocked={layoutLocked}
+          onLayoutLockChange={setLayoutLocked}
           fields={fields}
           category={config.category}
           panelIndex={index}
@@ -370,61 +388,85 @@ export default function Editor({ api, initial, onBack, settings, collections }: 
           onClose={() => setOptions(false)}
         />
       )}
-      {editorOpen && (
+      {printMode && (
+        <PrintDialog
+          key={printMode}
+          mode={printMode}
+          category={config.category}
+          panel={panel}
+          data={data}
+          layout={record?.layout ?? (source.panels ? undefined : source.options)}
+          onSaveLayout={saveLayout}
+          saveWithTemplate={!record || dirty}
+          onLoadData={() => open('data')}
+          onClose={() => setPrintMode(undefined)}
+        />
+      )}
+      {dialog && (
         <Modal
           open
           title={title}
-          onCancel={() => setDialog(undefined)}
+          onCancel={closeDialog}
           width={740}
           footer={
             <Space wrap>
-              {dialog === 'json' && (
-                <Button icon={<UploadOutlined />} onClick={() => input.current?.click()}>
-                  {t('Import JSON')}
+              {dialog === 'data' ? (
+                <Button
+                  icon={<PrinterOutlined />}
+                  onClick={() => applyData(editing, printMode === 'batch' ? 'trial' : 'batch')}
+                >
+                  {t(printMode === 'batch' ? 'Print.Trial' : 'Print.Batch')}
                 </Button>
-              )}
-              {dialog === 'data' && (
-                <Button icon={<PrinterOutlined />} onClick={() => apply(true)}>
-                  {t('Print.Batch')}
-                </Button>
-              )}
-              {dialog === 'export' ? (
+              ) : (
                 <>
+                  <Button disabled={lockedJSON} icon={<UploadOutlined />} onClick={() => input.current?.click()}>
+                    {t('Import JSON')}
+                  </Button>
                   <Button
                     icon={<CopyOutlined />}
-                    onClick={() => (copy(editing) ? toast.success(t('Copied')) : toast.error(t('Copy failed')))}
+                    title={t('Copy single-line JSON')}
+                    onClick={() => handleTemplateText('copy')}
                   >
                     {t('Copy JSON')}
                   </Button>
-                  <Button type="primary" icon={<DownloadOutlined />} onClick={download}>
+                  <Button icon={<DownloadOutlined />} onClick={() => handleTemplateText('download')}>
                     {t('Download TXT')}
                   </Button>
                 </>
-              ) : (
-                <Button type="primary" onClick={() => apply()}>
-                  {t('Apply')}
-                </Button>
               )}
+              <Button
+                type="primary"
+                disabled={lockedJSON}
+                onClick={() => (dialog === 'data' ? applyData(editing) : handleTemplateText('apply'))}
+              >
+                {t('Apply')}
+              </Button>
             </Space>
           }
         >
-          <input
-            hidden
-            type="file"
-            ref={input}
-            accept=".json,.txt,application/json,text/plain"
-            onChange={async (e) => {
-              const file = e.target.files?.[0];
-              e.target.value = '';
-              if (file)
+          {lockedJSON && <Alert type="info" showIcon message={t('Unlock layout to edit template JSON')} />}
+          {dialog === 'json' && !layoutLocked && (
+            <input
+              hidden
+              type="file"
+              ref={input}
+              accept=".json,.txt,application/json,text/plain"
+              onChange={async (e) => {
+                const target = e.currentTarget;
+                const file = target.files?.[0];
+                target.value = '';
+                if (!file) return;
                 try {
-                  setEditing(await file.text());
+                  const text = await file.text();
+                  if (input.current !== target) return;
+                  setEditing(text);
                   setError('');
                 } catch (err) {
-                  setError(errorText(err));
+                  if (input.current === target) setError(errorText(err));
                 }
-            }}
-          />
+              }}
+            />
+          )}
           {dialog === 'data' && (
             <Space>
               <Button icon={<DatabaseOutlined />} onClick={() => setPicking(true)}>
@@ -442,16 +484,12 @@ export default function Editor({ api, initial, onBack, settings, collections }: 
               collections={collections}
               template={template}
               onClose={() => setPicking(false)}
-              onPick={(json) => {
-                setEditing(json);
-                setPicking(false);
-                setError('');
-              }}
+              onPick={(json) => applyData(json)}
             />
           )}
           <Input.TextArea
             aria-label={title}
-            readOnly={dialog === 'export'}
+            readOnly={lockedJSON}
             spellCheck={false}
             value={editing}
             onChange={(e) => {
@@ -467,19 +505,6 @@ export default function Editor({ api, initial, onBack, settings, collections }: 
           )}
           {error && <Alert type="error" message={error} />}
         </Modal>
-      )}
-
-      {!editorOpen && dialog && (
-        <PrintDialog
-          mode={dialog as PrintMode}
-          category={config.category}
-          panel={panel}
-          data={data}
-          layout={record?.layout ?? (source.panels ? undefined : source.options)}
-          onSaveLayout={saveLayout}
-          saveWithTemplate={!record || dirty}
-          onClose={() => setDialog(undefined)}
-        />
       )}
     </Drawer>
   );

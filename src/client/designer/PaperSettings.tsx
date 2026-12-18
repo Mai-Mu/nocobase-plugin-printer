@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
 import { Button, Checkbox, Collapse, Input, InputNumber, Modal, Select, Space } from 'antd';
-import { RotateRightOutlined } from '@ant-design/icons';
+import { RotateRightOutlined, UndoOutlined } from '@ant-design/icons';
 import { useT } from '../locale';
 import { Field, fieldGrid } from './Inspector';
 import { Panel, ptPerMm } from './designer-derive';
-import { pageBounds, resizeGuides, showGuides } from '../engine/page-derive';
+import { pageBounds, panelOffset, resizeGuides, showGuides } from '../engine/page-derive';
 
 const presets = [
   [100, 70],
@@ -78,6 +78,26 @@ export function PaperSettings({
       />
     </Field>
   );
+  const { x, y } = panelOffset(draft);
+  // 相反方向共用一个有符号的值，向左输入后自动清空向右输入，旧模板也能直接回显。
+  const offsetInput = (name: string, key: 'leftOffset' | 'topOffset', sign: 1 | -1, gridArea: string) => {
+    const amount = (key === 'leftOffset' ? x : y) * sign;
+    return (
+      <InputNumber
+        aria-label={t(name)}
+        prefix={t(name)}
+        style={{ width: '100%', gridArea }}
+        min={0}
+        precision={2}
+        step={0.1}
+        placeholder="0"
+        value={amount > 0 ? amount : null}
+        onChange={(n) => {
+          if (n || amount > 0) set(key, n ? n * sign : 0);
+        }}
+      />
+    );
+  };
   const dimensions = width + ' × ' + height + ' mm';
   function apply() {
     const next = guides ? { ...draft, paperHeader, paperFooter } : draft;
@@ -118,8 +138,30 @@ export function PaperSettings({
         </Field>
         {number('width', '宽度（mm）', true)}
         {number('height', '高度（mm）', true)}
-        {number('leftOffset', '左偏移（pt）')}
-        {number('topOffset', '顶部偏移（pt）')}
+        <Field wide label={t('画板偏移') + '（pt）'}>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateAreas: '". up ." "left reset right" ". down ."',
+              gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+              gap: 6,
+            }}
+          >
+            {offsetInput('上偏移', 'topOffset', -1, 'up')}
+            {offsetInput('左偏移', 'leftOffset', -1, 'left')}
+            <Button
+              style={{ gridArea: 'reset' }}
+              type="text"
+              icon={<UndoOutlined />}
+              disabled={!x && !y}
+              onClick={() => setDraft({ ...draft, leftOffset: 0, topOffset: 0 })}
+            >
+              {t('偏移归零')}
+            </Button>
+            {offsetInput('右偏移', 'leftOffset', 1, 'right')}
+            {offsetInput('下偏移', 'topOffset', 1, 'down')}
+          </div>
+        </Field>
         <Checkbox
           style={{ gridColumn: '1 / -1' }}
           checked={guides}

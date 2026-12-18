@@ -43,6 +43,11 @@ export function geometry({ options: o }: Item) {
   };
 }
 
+// 兼容由旧编辑器导出的字符串开关，避免把 "false" 也判为固定。
+export function positionFixed({ options }: Item) {
+  return [true, 1, 'true', '1'].includes(options.fixed);
+}
+
 export function newItem(panel: Panel, kind: Kind, title: string, position?: { left: number; top: number }): Item {
   const w = Number(panel.width) * ptPerMm;
   const h = Number(panel.height) * ptPerMm;
@@ -108,6 +113,7 @@ export function dragDelta(dx: number, dy: number, zoom: number) {
 }
 
 export function shift(item: Item, dx: number, dy: number, resize = false): Item {
+  if (!resize && positionFixed(item)) return item;
   const b = geometry(item);
   const o = item.options;
   const patch: Item['options'] = {};
@@ -160,7 +166,9 @@ export function arrange(items: Item[], ids: number[], mode: Align, spacing: numb
           : mode === 'center' || mode === 'middle'
             ? (min + max - p[size]) / 2
             : cursor;
-    if (target !== p[axis]) output[p.index] = patchItem(items[p.index], { [axis]: round(target) });
+    if (!positionFixed(items[p.index]) && target !== p[axis]) {
+      output[p.index] = patchItem(items[p.index], { [axis]: round(target) });
+    }
     cursor += p[size] + gap;
   }
   return output;

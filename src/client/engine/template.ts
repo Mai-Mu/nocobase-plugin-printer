@@ -1,4 +1,5 @@
 import { readFormatParts } from '../../common/resolve';
+import { panelOffset } from './page-derive';
 import { boundTextTitle } from './text-derive';
 
 const elementTypes = new Set([
@@ -673,6 +674,7 @@ function engine(t: Translate, business = false) {
           throw new Error(`${t('Panel')} ${panelIndex + 1} · ${t('Element')} ${index + 1} · ${error.message}`);
         }
       }
+      const { x, y } = panelOffset(panel);
       panels.push({
         name: panelIndex + 1,
         index: panelIndex,
@@ -690,8 +692,8 @@ function engine(t: Translate, business = false) {
         paperNumberTop: optionalNumber(panel.paperNumberTop),
         paperNumberLeft: optionalNumber(panel.paperNumberLeft),
         paperNumberFormat: safePaperNumberFormat(panel.paperNumberFormat),
-        leftOffset: optionalNumber(panel.leftOffset),
-        topOffset: optionalNumber(panel.topOffset),
+        leftOffset: x,
+        topOffset: y,
         fontFamily: safeFont(panel.fontFamily),
         orient: [1, 2].includes(Number(panel.orient)) ? Number(panel.orient) : undefined,
         rotate: optionalNumber(panel.rotate),

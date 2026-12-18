@@ -3,7 +3,7 @@ import { Context, DEFAULT_PAGE, DEFAULT_PER_PAGE } from '@nocobase/actions';
 import { withTransaction } from '@orchisky/core';
 import type { PrintGroup, RecordDetail } from '../../common/contracts';
 import { tables } from '../tables';
-import { body, fail, options, positiveInt, readIds } from './validation';
+import { body, fail, options, pathName, positiveInt, readIds } from './validation';
 
 export function printedBy(ctx: Context) {
   const user = ctx.state.currentUser;
@@ -47,9 +47,22 @@ const records = withTransaction(async (ctx, next) => {
   const search = params.search ?? '';
   if (pageSize > 200 || !Number.isSafeInteger(page * pageSize) || typeof search !== 'string' || search.length > 255)
     fail(ctx);
-  const filter = search.trim()
-    ? { $or: ['code', 'source', 'printedBy', 'collectionName'].map((f) => ({ [f]: { $includes: search.trim() } })) }
-    : {};
+  const conditions = [];
+  if (search.trim()) {
+    conditions.push({
+      $or: ['code', 'source', 'printedBy', 'collectionName'].map((f) => ({ [f]: { $includes: search.trim() } })),
+    });
+  }
+  if (params.collectionName != null) conditions.push({ collectionName: pathName(ctx, params.collectionName) });
+  const range = params.printedAt;
+  if (range != null) {
+    // 使用前端按用户本地日期算出的两个绝对时刻，服务端不再按本机时区截断。
+    const isInstant = (s: unknown) =>
+      typeof s === 'string' && s.length === 24 && Number.isFinite(Date.parse(s)) && new Date(s).toISOString() === s;
+    if (!Array.isArray(range) || range.length !== 2 || !range.every(isInstant) || range[0] > range[1]) fail(ctx);
+    conditions.push({ createdAt: { $gte: range[0], $lte: range[1] } });
+  }
+  const filter = conditions.length ? { $and: conditions } : {};
   const [items, total] = await ctx.db
     .getRepository(tables.record)
     .findAndCount({ ...options(ctx), filter, sort: ['-id'], limit: pageSize, offset: (page - 1) * pageSize });
