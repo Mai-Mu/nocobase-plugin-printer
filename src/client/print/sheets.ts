@@ -37,6 +37,8 @@ function initialize(doc: Document, plan: Plan, colors: RenderOptions['colors']) 
     @media screen {
       body.preview { height: 100vh; display: grid; place-content: center; overflow: hidden; }
       .preview .sheet { box-shadow: 0 0 0 var(--line) ${colors.border}, ${colors.shadow}; }
+      /* 避免根 SVG 的像素取整裁掉最外层码点。整张纸仍由 .sheet 裁切。 */
+      .preview .hiqrcode_imgcode > svg { overflow: visible; shape-rendering: crispEdges; }
       .guide { position: absolute; pointer-events: none; box-sizing: border-box;
         outline: 1px dashed ${colors.accent}; outline-offset: -1px; opacity: .65; }
       .guide.risk { outline: 2px solid ${colors.danger}; outline-offset: -2px; opacity: 1; }
@@ -157,10 +159,19 @@ function fitPreview(frame: HTMLIFrameElement, sheet: HTMLElement, job: Job, labe
     return { guide, left: pos.left - plan.offsetX, top: pos.top - plan.offsetY };
   });
   doc.body.className = 'preview';
+  // 微型二维码在原尺寸下仅十几个像素，先取整再放大会明显偏移。
+  // 纯二维码放大时按预览尺寸布局，含文字的标签和单据保留原排版以免重新换行。
+  const elements = Array.from(sheet.querySelectorAll('.hiprint-printElement'));
+  const qrOnly =
+    'zoom' in sheet.style &&
+    elements.length > 0 &&
+    elements.every((el) => !el.textContent?.trim() && el.querySelector('.hiqrcode_imgcode > svg'));
   const resize = () => {
     const zoom = Math.min((frame.clientWidth - 38) / plan.width, (frame.clientHeight - 38) / plan.height) / pxPerMm;
     if (zoom <= 0) return;
-    sheet.style.transform = `scale(${zoom})`;
+    const useZoom = qrOnly && zoom > 1;
+    sheet.style.setProperty('zoom', useZoom ? String(zoom) : '');
+    sheet.style.transform = useZoom ? '' : `scale(${zoom})`;
     sheet.style.setProperty('--line', `${1 / zoom}px`);
     const rect = sheet.getBoundingClientRect();
     for (const { guide, left, top } of guides) {
