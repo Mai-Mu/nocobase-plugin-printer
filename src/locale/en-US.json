@@ -642,5 +642,6 @@
   "Prompt.requirement": "Requirement (fill in)",
   "显示空列": "Show empty columns",
   "暂无可选字段": "No available fields",
+  "Print.SnapshotChanged": "The template or data changed during layout. Nothing was recorded. Close the preview and print again.",
   "仅搜索已展开的字段，请先展开关联": "Search covers visible fields only. Expand a relation first."
 }

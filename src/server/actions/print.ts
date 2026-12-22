@@ -1,3 +1,4 @@
+import { createHmac, randomBytes } from 'node:crypto';
 import type { Context } from '@nocobase/actions';
 import { withTransaction } from '@orchisky/core';
 import type { Id, PrintGroup } from '../../common/contracts';
@@ -8,6 +9,17 @@ import { visibleRows, businessTable } from './data';
 import { archive, printedBy } from './history';
 import { fieldMapping, lookup } from './settings';
 import { body, detailsError, fail, invalidSource, options, readIds, readName, stringList } from './validation';
+
+// 排版期间数据可能变化。仅比对服务端重新授权、重新取得的快照，客户端不上传业务行或模板。
+// 没有配置 APP_KEY 的单机开发环境在进程重启后需要重新预览。
+const localKey = randomBytes(32);
+function snapshotOf(ctx: Context, groups: PrintGroup[]) {
+  const digest = createHmac('sha256', process.env.APP_KEY || localKey)
+    .update('printer-layout-v1')
+    .update(String(ctx.state.currentUser.id));
+  for (const { display: _display, ...content } of groups) digest.update(JSON.stringify(content));
+  return digest.digest('hex');
+}
 
 async function candidates(ctx: Context, request: Record<string, any>) {
   const { collectionName, printMode } = request;
@@ -69,7 +81,16 @@ const run = withTransaction(async (ctx, next) => {
   const { templates, details, paths } = await candidates(ctx, input);
   const rows = await visibleRows(ctx, collectionName, ids, paths);
   const user = printedBy(ctx);
-  const system = { systemPrintedBy: user, printUserName: user, systemPrintedAt: new Date().toISOString() };
+  const prepared = action === 'issue' && input.snapshot !== undefined;
+  const at = prepared ? input.snapshot?.at : new Date().toISOString();
+  if (
+    typeof at !== 'string' ||
+    at.length !== 24 ||
+    !Number.isFinite(Date.parse(at)) ||
+    new Date(at).toISOString() !== at
+  )
+    fail(ctx);
+  const system = { systemPrintedBy: user, printUserName: user, systemPrintedAt: at };
   const data = rows.map((row) => ({ ...mapRecord(row, details), ...system }));
   const eligible = data.map((row) =>
     printMode === 'fixed' ? templates : templates.filter((t) => matches(row, t.rules)),
@@ -130,11 +151,12 @@ const run = withTransaction(async (ctx, next) => {
   }
   const groups = [...byTemplate.values()];
   if (action === 'issue') {
+    if (prepared && input.snapshot.digest !== snapshotOf(ctx, groups)) fail(ctx, 409, 'Print.SnapshotChanged');
     await increment(ctx, collectionName, ids);
     const batchId = await archive(ctx, collectionName, source, groups);
-    ctx.body = { groups, batchId };
+    ctx.body = prepared ? { batchId } : { groups, batchId };
   } else {
-    ctx.body = { groups };
+    ctx.body = { groups, snapshot: { at, digest: snapshotOf(ctx, groups) } };
   }
   await next();
 });

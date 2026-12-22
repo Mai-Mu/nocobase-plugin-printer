@@ -1,3 +1,4 @@
+import { reprintGroups } from '../../common/reprint';
 import { randomBytes } from 'node:crypto';
 import { Context, DEFAULT_PAGE, DEFAULT_PER_PAGE } from '@nocobase/actions';
 import { withTransaction } from '@orchisky/core';
@@ -101,13 +102,7 @@ const reprint = withTransaction(async (ctx, next) => {
   const details = new Map<string, RecordDetail>(
     rows.map((row) => [String(row.get('id')), row.toJSON() as RecordDetail]),
   );
-  const groups = new Map<string, PrintGroup>();
-  for (const detailId of detailIds) {
-    const { sourceId, code, name, category, template, layout, data } = details.get(String(detailId));
-    if (!groups.has(code)) groups.set(code, { code, name, category, template, layout, data: [], ids: [] });
-    groups.get(code).data.push(data);
-    groups.get(code).ids.push(sourceId);
-  }
+  const groups = reprintGroups(detailIds.map((id) => details.get(String(id))));
   await ctx.db.getRepository(tables.reprintLog).create({
     ...options(ctx),
     values: {
@@ -117,7 +112,7 @@ const reprint = withTransaction(async (ctx, next) => {
       count: detailIds.length,
     },
   });
-  ctx.body = { groups: [...groups.values()] };
+  ctx.body = { groups };
   await next();
 });
 

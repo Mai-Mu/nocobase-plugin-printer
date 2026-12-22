@@ -427,7 +427,16 @@ describe('打印工作台接口', () => {
     expect((await post('prepare', { ...fixed, templateCode: disabled.code })).status).toBe(404);
     expect((await ok('records', { search: '测试来源' })).total).toBe(0);
     expect(await count(a)).toBeNull();
-    const result = await ok('issue', auto);
+    expect((await post('issue', { ...auto, snapshot: { ...preview.snapshot, digest: 'changed' } })).status).toBe(409);
+    const repo = app.db.getRepository('testOrders');
+    await repo.update({ filterByTk: a, values: { code: 'new-a' } });
+    expect((await post('issue', { ...auto, snapshot: preview.snapshot })).status).toBe(409);
+    expect((await ok('records', { search: '测试来源' })).total).toBe(0);
+    expect(await count(a)).toBeNull();
+    expect(await count(b)).toBeNull();
+    await repo.update({ filterByTk: a, values: { code: 'auto-a' } });
+    const refreshed = await ok('prepare', auto);
+    const result = await ok('issue', { ...auto, snapshot: refreshed.snapshot });
     expect(await count(a)).toBe(1);
     expect(await count(b)).toBe(1);
     const history = await ok('records', { search: '测试来源', page: 1, pageSize: 1 });
@@ -435,6 +444,7 @@ describe('打印工作台接口', () => {
     expect(history.items[0]).toMatchObject({ id: result.batchId, count: 2 });
     const batch = await ok('record', { id: result.batchId });
     expect(batch.details).toHaveLength(2);
+    expect(batch.details[0].data.systemPrintedAt).toEqual(refreshed.groups[0].data[0].systemPrintedAt);
     expect(batch.details[0]).toMatchObject({ template, layout, data: { code: 'auto-a' } });
     expect(batch.details[0].data).not.toHaveProperty('buyer');
     await ok('destroy', { id: special.id, version: special.version });
