@@ -1,4 +1,26 @@
-import type { Settings } from '../../common/contracts';
+import type { Mapping, PrintModel, PrintType, Settings } from '../../common/contracts';
+
+export interface ModelScope {
+  model: PrintModel;
+  types: PrintType[];
+  mappings: Mapping[];
+}
+
+// 映射归属于打印类型。业务表名可能与模型编码相同，不能只按 sourceName 归组。
+export function modelScopes(settings: Settings) {
+  const byModel = new Map<string, ModelScope>();
+  const byType = new Map<string, ModelScope>();
+  for (const model of settings.models) byModel.set(model.code, { model, types: [], mappings: [] });
+  for (const type of settings.types) {
+    if (type.mode !== 'MODEL') continue;
+    const scope = byModel.get(type.sourceName);
+    if (!scope) continue;
+    scope.types.push(type);
+    byType.set(type.code, scope);
+  }
+  for (const row of settings.mappings) byType.get(row.typeCode)?.mappings.push(row);
+  return byModel;
+}
 
 export type CatalogKind = 'type' | 'model' | 'mapping';
 export interface CatalogFilter {

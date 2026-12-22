@@ -242,7 +242,7 @@ export function RuleValuePicker({
         </Typography.Text>
       </div>
       {!only && !source ? (
-        <Alert showIcon type="info" message={t('没有可用的数据表，请检查数据源或模型映射。')} />
+        <Alert showIcon type="info" message={t('没有可用的数据表，请检查数据源或「数据模型」中的业务表映射。')} />
       ) : error ? (
         <Alert
           type="error"

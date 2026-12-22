@@ -4,7 +4,6 @@ import {
   ApartmentOutlined,
   DatabaseOutlined,
   HistoryOutlined,
-  LinkOutlined,
   ReloadOutlined,
 } from '@ant-design/icons';
 import { SegmentedProvider, useKitTheme } from '@orchisky/client-kit/client';
@@ -51,7 +50,6 @@ export function PrinterBlock() {
     { value: 'library', title: t('Template library'), Icon: AppstoreOutlined },
     { value: 'type', title: t('打印类型'), Icon: ApartmentOutlined },
     { value: 'model', title: t('数据模型'), Icon: DatabaseOutlined },
-    { value: 'mapping', title: t('模型映射'), Icon: LinkOutlined },
     { value: 'history', title: t('打印记录'), Icon: HistoryOutlined },
   ].map(({ value, title, Icon }) => ({
     value,
@@ -111,7 +109,7 @@ export function PrinterBlock() {
             ) : tab === 'history' ? (
               <History api={api} revision={revision} collections={collections} />
             ) : (
-              <Catalog {...props} key={tab} kind={tab as 'type' | 'model' | 'mapping'} />
+              <Catalog {...props} key={tab} kind={tab as 'type' | 'model'} />
             )
           ) : (
             !error && <Spin />

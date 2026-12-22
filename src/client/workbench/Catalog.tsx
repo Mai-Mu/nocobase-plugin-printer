@@ -10,7 +10,22 @@ import {
   SearchOutlined,
   SwapRightOutlined,
 } from '@ant-design/icons';
-import { Alert, Button, Form, Input, Popconfirm, Radio, Select, Space, Table, Typography, message } from 'antd';
+import {
+  Alert,
+  Button,
+  Form,
+  Input,
+  Modal,
+  Popconfirm,
+  Radio,
+  Select,
+  Space,
+  Table,
+  Tabs,
+  Tooltip,
+  Typography,
+  message,
+} from 'antd';
 import { Tag, useKitTheme } from '@orchisky/client-kit/client';
 import { validPath } from '../../common/resolve';
 import type { PrinterAPI, PrinterCollection, Settings, ModelField, MappingDetail } from '../../common/contracts';
@@ -19,16 +34,15 @@ import { errorText, pageSize } from '../library-derive';
 import { FieldTreeSelect } from '../FieldTreeSelect';
 import { collectionOptions, codeOptions, findField, modelTree, selectProps } from '../fields-derive';
 import { drawerForm, drawerGrid, DrawerSection, ManagementDrawer } from './ManagementDrawer';
-import { catalogRows } from './catalog-derive';
-import type { CatalogKind, CatalogFilter } from './catalog-derive';
+import { catalogRows, modelScopes } from './catalog-derive';
+import type { CatalogFilter, ModelScope } from './catalog-derive';
 
-interface Props {
+type Props = {
   api: PrinterAPI;
   settings: Settings;
   collections: PrinterCollection[];
   refresh: () => void;
-  kind: CatalogKind;
-}
+} & ({ kind: 'type' | 'model'; scope?: never } | { kind: 'mapping'; scope: ModelScope });
 
 function fieldTypes(t: (key: string) => string) {
   return [
@@ -44,12 +58,14 @@ function fieldTypes(t: (key: string) => string) {
 
 const itemStyle: React.CSSProperties = { margin: 0, minWidth: 0 };
 export function Catalog(props: Props) {
-  const { kind, api, settings, collections, refresh } = props;
+  const { kind, api, scope, collections, refresh } = props;
+  const settings = scope ? { ...props.settings, types: scope.types, mappings: scope.mappings } : props.settings;
+  const groups = React.useMemo(() => (kind === 'model' ? modelScopes(props.settings) : null), [kind, props.settings]);
   const t = useT();
   const ut = useKitTheme();
-  const [editing, setEditing] = useState<any>();
+  const [editing, setEditing] = useState<{ row: any; mappings?: boolean }>();
   const [toast, holder] = message.useMessage();
-  const label = { type: t('打印类型'), model: t('数据模型'), mapping: t('模型映射') }[kind];
+  const label = { type: t('打印类型'), model: t('数据模型'), mapping: t('业务表映射') }[kind];
   const [filter, setFilter] = useState<CatalogFilter>({});
   const [page, setPage] = useState(1);
   const rows = catalogRows(settings, kind, filter);
@@ -60,6 +76,12 @@ export function Catalog(props: Props) {
   const tableName = (name: string) => collections.find((c) => c.name === name)?.title || name;
   const nameOf = (rows: { code: string; name: string }[], code: string) =>
     rows.find((v) => v.code === code)?.name || code;
+  function create() {
+    if (kind === 'type') setEditing({ row: { mode: 'DATABASE' } });
+    else if (kind === 'mapping' && settings.types.length === 1)
+      setEditing({ row: { typeCode: settings.types[0].code } });
+    else setEditing({ row: {} });
+  }
   async function remove(id: string | number) {
     try {
       await api.post('deleteSetting', { kind, id });
@@ -127,7 +149,7 @@ export function Catalog(props: Props) {
               placeholder={t('打印类型')}
               value={filter.typeCode}
               onChange={(typeCode) => change({ typeCode })}
-              options={codeOptions(settings.types.filter((type) => type.mode === 'MODEL'))}
+              options={codeOptions(settings.types)}
             />
             <Select
               {...selectProps}
@@ -140,14 +162,8 @@ export function Catalog(props: Props) {
             />
           </>
         )}
-        <Button
-          type="primary"
-          icon={<PlusOutlined />}
-          style={{ marginInlineStart: 'auto' }}
-          onClick={() => setEditing({ mode: 'DATABASE' })}
-        >
-          {t('新增')}
-          {label}
+        <Button type="primary" icon={<PlusOutlined />} style={{ marginInlineStart: 'auto' }} onClick={create}>
+          {kind === 'mapping' ? t('新增映射') : t('新增') + label}
         </Button>
       </div>
       <Table<any>
@@ -167,7 +183,7 @@ export function Catalog(props: Props) {
             title: t('名称'),
             dataIndex: 'name',
             render: (name, row) => (
-              <Typography.Link strong onClick={() => setEditing(row)}>
+              <Typography.Link strong onClick={() => setEditing({ row })}>
                 {name}
               </Typography.Link>
             ),
@@ -197,15 +213,38 @@ export function Catalog(props: Props) {
               ? [
                   { title: t('打印类型'), render: (_, row) => nameOf(settings.types, row.typeCode) },
                   { title: t('业务表'), render: (_, row) => tableName(row.collectionName) },
-                  { title: t('映射字段'), render: (_, row) => row.details.length },
+                  {
+                    title: (
+                      <Tooltip title={t('仅统计单独配置的字段，子字段可沿用父级映射。')}>
+                        <span>{t('已映射字段')}</span>
+                      </Tooltip>
+                    ),
+                    render: (_, row) => row.details.length + ' / ' + scope.model.fields.length,
+                  },
                 ]
-              : [{ title: t('模型字段'), render: (_, row) => row.fields.length }]),
+              : [
+                  { title: t('模型字段'), render: (_, row) => row.fields.length },
+                  {
+                    title: t('业务表映射'),
+                    render: (_, row) => (
+                      <Button
+                        type="link"
+                        size="small"
+                        icon={<LinkOutlined />}
+                        aria-label={row.name + ' · ' + t('业务表映射')}
+                        onClick={() => setEditing({ row, mappings: true })}
+                      >
+                        {groups.get(row.code).mappings.length}
+                      </Button>
+                    ),
+                  },
+                ]),
           {
             title: t('操作'),
             width: 162,
             render: (_, row) => (
               <Space size={0}>
-                <Button type="link" icon={<EditOutlined />} onClick={() => setEditing(row)}>
+                <Button type="link" icon={<EditOutlined />} onClick={() => setEditing({ row })}>
                   {t('编辑')}
                 </Button>
                 <Popconfirm title={t('确定删除此配置？')} onConfirm={() => remove(row.id)}>
@@ -221,8 +260,11 @@ export function Catalog(props: Props) {
       {editing && (
         <Edit
           {...props}
+          settings={settings}
           label={label}
-          row={editing}
+          row={editing.row}
+          group={groups?.get(editing.row.code)}
+          openMappings={editing.mappings}
           onClose={() => setEditing(undefined)}
           onSave={() => {
             setEditing(undefined);
@@ -238,25 +280,37 @@ export function Catalog(props: Props) {
 function Edit({
   api,
   kind,
+  scope,
+  refresh,
   row,
+  group,
+  openMappings,
   label,
   collections,
   settings,
   onClose,
   onSave,
-}: Props & { row: any; label: string; onClose: () => void; onSave: () => void }) {
+}: Props & {
+  row: any;
+  label: string;
+  group?: ModelScope;
+  openMappings?: boolean;
+  onClose: () => void;
+  onSave: () => void;
+}) {
   const t = useT();
   const ut = useKitTheme();
   const [form] = Form.useForm();
+  const [tab, setTab] = useState(openMappings ? 'mappings' : 'fields');
+  const [dirty, setDirty] = useState(false);
+  const [modal, modalHolder] = Modal.useModal();
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const mode = Form.useWatch('mode', form) ?? row.mode;
-  const typeCode = Form.useWatch('typeCode', form);
   const collectionName = Form.useWatch('collectionName', form);
   const [from, setFrom] = useState<string>();
   const [paths, setPaths] = useState<string[]>([]);
-  const modelCode = settings.types.find((item) => item.code === typeCode)?.sourceName;
-  const model = settings.models.find((item) => item.code === modelCode);
+  const model = scope?.model;
   const fields = model?.fields || [];
   const modelFields = React.useMemo(() => modelTree(model?.fields ?? []), [model]);
   const modelPaths = React.useMemo(() => new Set(model?.fields.map((f) => f.path)), [model]);
@@ -294,6 +348,7 @@ function Edit({
       });
     }
     form.setFieldValue('fields', [...rows, ...additions]);
+    if (additions.length) setDirty(true);
     setPaths([]);
   }
   function pair() {
@@ -329,15 +384,19 @@ function Edit({
       setSaving(false);
     }
   }
-  return (
-    <ManagementDrawer
-      title={(row.id ? t('编辑') : t('新增')) + label}
-      busy={saving}
-      onClose={onClose}
-      onSave={() => form.submit()}
-    >
+  const editor = (
+    <>
       {error && <Alert showIcon type="error" message={error} style={{ marginBottom: 12 }} />}
-      <Form {...drawerForm} form={form} initialValues={row} onFinish={save} autoComplete="off" disabled={saving}>
+      <Form
+        {...drawerForm}
+        name={'printer-' + kind}
+        form={form}
+        initialValues={row}
+        onFinish={save}
+        autoComplete="off"
+        disabled={saving}
+        onValuesChange={kind === 'model' ? () => setDirty(true) : undefined}
+      >
         <DrawerSection first title={t('基本信息')} icon={<FileTextOutlined />}>
           <div style={drawerGrid}>
             <Form.Item name="name" label={t('名称')} rules={required} style={itemStyle}>
@@ -368,7 +427,9 @@ function Edit({
                 style={itemStyle}
                 rules={required}
                 extra={
-                  mode === 'MODEL' ? t('保存后请在模型映射中关联业务表。') : t('设计模板时可直接选择此表及其关联字段。')
+                  mode === 'MODEL'
+                    ? t('保存后，在「数据模型」中打开对应模型，进入「业务表映射」关联业务表。')
+                    : t('设计模板时可直接选择此表及其关联字段。')
                 }
               >
                 <Select {...selectProps} options={mode === 'MODEL' ? codeOptions(settings.models) : sources} />
@@ -420,7 +481,7 @@ function Edit({
               <Form.Item label={t('打印类型')} name="typeCode" rules={required} style={itemStyle}>
                 <Select
                   {...selectProps}
-                  options={codeOptions(settings.types.filter((o) => o.mode === 'MODEL'))}
+                  options={codeOptions(settings.types)}
                   onChange={() => form.setFieldValue('details', [])}
                 />
               </Form.Item>
@@ -507,6 +568,76 @@ function Edit({
           </Form.List>
         )}
       </Form>
+    </>
+  );
+  function close() {
+    if (!dirty) return onClose();
+    modal.confirm({
+      title: t('Discard unsaved changes?'),
+      okText: t('Discard'),
+      cancelText: t('Continue editing'),
+      okButtonProps: { danger: true },
+      onOk: onClose,
+    });
+  }
+  const title =
+    kind === 'mapping' ? (row.id ? t('编辑映射') : t('新增映射')) : (row.id ? t('编辑') : t('新增')) + label;
+  function mappings() {
+    if (!row.id) return <Alert showIcon type="info" message={t('请先保存数据模型，再在「打印类型」中选择此模型。')} />;
+    if (!group?.types.length)
+      return (
+        <Alert
+          showIcon
+          type="info"
+          message={t('还没有打印类型使用此模型。请先在「打印类型」中将数据来源设为「数据模型」，并选择此模型。')}
+        />
+      );
+    return (
+      <>
+        {dirty && (
+          <Alert
+            type="info"
+            showIcon
+            style={{ marginBottom: 12 }}
+            message={t('映射使用已保存的模型字段。当前修改保留在「模型字段」中。')}
+          />
+        )}
+        <Catalog
+          kind="mapping"
+          scope={group}
+          api={api}
+          collections={collections}
+          settings={settings}
+          refresh={refresh}
+        />
+      </>
+    );
+  }
+  return (
+    <ManagementDrawer
+      title={kind === 'model' && row.id ? title + ' · ' + row.name : title}
+      busy={saving}
+      onClose={close}
+      onSave={tab === 'fields' ? () => form.submit() : undefined}
+    >
+      {modalHolder}
+      {kind === 'model' ? (
+        <Tabs
+          activeKey={tab}
+          onChange={setTab}
+          items={[
+            { key: 'fields', label: t('模型字段'), children: editor },
+            {
+              key: 'mappings',
+              label: t('业务表映射') + ' (' + (group?.mappings.length ?? 0) + ')',
+              disabled: saving,
+              children: mappings(),
+            },
+          ]}
+        />
+      ) : (
+        editor
+      )}
     </ManagementDrawer>
   );
 }

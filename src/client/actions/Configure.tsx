@@ -228,7 +228,7 @@ export default function Configure({ collection, api, initial, onSave, onClose }:
             rules={required}
             extra={
               type && !targets.length
-                ? t('没有可用的数据表，请检查数据源或模型映射。')
+                ? t('没有可用的数据表，请检查数据源或「数据模型」中的业务表映射。')
                 : t('当前表') + ' · ' + current.title
             }
           >

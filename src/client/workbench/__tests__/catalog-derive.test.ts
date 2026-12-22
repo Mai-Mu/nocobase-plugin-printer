@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Settings } from '../../../common/contracts';
-import { catalogRows } from '../catalog-derive';
+import { catalogRows, modelScopes } from '../catalog-derive';
 
 const settings: Settings = {
   templates: [{ name: '订单标签', code: 'A', enabled: false, typeCode: 'SKU' }],
@@ -35,5 +35,33 @@ describe('打印配置筛选', () => {
       settings.mappings[1],
     ]);
     expect(catalogRows(settings, 'mapping', { typeCode: 'SKU', collectionName: 'stockOut' })).toEqual([]);
+  });
+
+  it('按模型归组，保留同表不同打印类型的映射，排除同名业务表和其他模型', () => {
+    const groups = modelScopes({
+      ...settings,
+      models: [
+        ...settings.models,
+        { code: 'sku', name: '物料', fields: [] },
+        { code: 'empty', name: '空模型', fields: [] },
+      ],
+      types: [
+        ...settings.types,
+        { code: 'COPY', name: '订单副本', mode: 'MODEL', sourceName: 'model' },
+        { code: 'LABEL', name: '标签', mode: 'MODEL', sourceName: 'sku' },
+      ],
+      mappings: [
+        ...settings.mappings,
+        ...['COPY', 'LABEL', 'SKU', 'missing'].map((typeCode) => ({
+          ...settings.mappings[0],
+          code: typeCode,
+          typeCode,
+        })),
+      ],
+    });
+    expect(groups.get('model').types.map((row) => row.code)).toEqual(['ORDER', 'COPY']);
+    expect(groups.get('model').mappings.map((row) => row.code)).toEqual(['in', 'out', 'COPY']);
+    expect(groups.get('sku').mappings.map((row) => row.code)).toEqual(['LABEL']);
+    expect(groups.get('empty')).toMatchObject({ types: [], mappings: [] });
   });
 });
