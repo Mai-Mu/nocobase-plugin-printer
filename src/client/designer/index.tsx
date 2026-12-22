@@ -27,7 +27,7 @@ import {
 import { useKitTheme } from '@orchisky/client-kit/client';
 import { useT } from '../locale';
 import type { Category, FieldNode } from '../../common/contracts';
-import { renderPanel, showGuides } from '../engine/page-derive';
+import { paperSizeLabel, renderPanel, showGuides } from '../engine/page-derive';
 import { Canvas, dragType } from './Canvas';
 import { Inspector } from './Inspector';
 import { PaperSettings } from './PaperSettings';
@@ -349,7 +349,7 @@ export function Designer({
             <Button disabled={layoutLocked} icon={<MoreOutlined />} aria-label={t('画板操作')} />
           </Dropdown>
           <Button disabled={layoutLocked} title={t('画板设置')} onClick={() => setPaper(true)}>
-            {panel.width} × {panel.height} mm
+            {paperSizeLabel(Number(panel.width), Number(panel.height), t)}
           </Button>
           <Tooltip title={lockLabel}>
             <Button
@@ -384,6 +384,7 @@ export function Designer({
         <Canvas
           layoutLocked={layoutLocked}
           panel={panel}
+          documentMode={documentMode}
           guides={showGuides(panel, documentMode)}
           onPanelChange={replacePanel}
           scale={scale}
@@ -439,6 +440,7 @@ export function Designer({
         </div>
         {picked ? (
           <Inspector
+            panelFont={panel.fontFamily}
             key={ids[0]}
             fields={fields}
             item={picked}
@@ -541,6 +543,7 @@ export function Designer({
         <PaperSettings
           panel={panel}
           documentMode={documentMode}
+          canContinue={index > 0}
           onCancel={() => setPaper(false)}
           onApply={(next) => {
             replacePanel(next);

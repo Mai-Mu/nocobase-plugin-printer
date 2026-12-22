@@ -2,7 +2,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useKitTheme } from '@orchisky/client-kit/client';
 import { useT } from '../locale';
 import { PageGuides } from './PageGuides';
-import { panelOffset } from '../engine/page-derive';
+import { pageNumberStyle, pageNumberText, panelOffset } from '../engine/page-derive';
 import {
   Item,
   Kind,
@@ -68,6 +68,7 @@ const Ruler = React.memo(function Ruler({
 
 interface CanvasProps {
   layoutLocked: boolean;
+  documentMode: boolean;
   guides: boolean;
   onPanelChange: (next: Panel) => void;
   panel: Panel;
@@ -95,6 +96,7 @@ function moved(drag: Drag, event: React.PointerEvent) {
 export function Canvas({
   layoutLocked,
   panel,
+  documentMode,
   guides,
   onPanelChange,
   scale,
@@ -299,7 +301,7 @@ export function Canvas({
                     pointerEvents: 'none',
                   }}
                 >
-                  <ElementView item={item} />
+                  <ElementView item={item} panelFont={panel.fontFamily} />
                 </div>
                 {!layoutLocked &&
                   active &&
@@ -326,6 +328,14 @@ export function Canvas({
               </div>
             );
           })}
+          {!(panel.paperNumberDisabled ?? !documentMode) && (
+            <span
+              aria-label={t('页码设置')}
+              style={{ ...pageNumberStyle(panel, zoom), color: paperTokens.colorTextBase }}
+            >
+              {pageNumberText(panel.paperNumberFormat, 1, 1)}
+            </span>
+          )}
           {guides && <PageGuides panel={panel} unit={unit} locked={layoutLocked} onChange={onPanelChange} />}
         </div>
       </div>

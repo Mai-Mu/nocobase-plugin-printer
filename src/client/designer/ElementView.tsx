@@ -1,9 +1,12 @@
-import React, { useLayoutEffect, useRef, useState } from 'react';
+import { cellBorders, cellStyle, effectiveEdges, outerBorders } from '../engine/paper-style';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { QRCode, theme } from 'antd';
 import { PictureOutlined } from '@ant-design/icons';
 import JsBarcode from 'jsbarcode';
 import { useT } from '../locale';
 import { designText } from '../engine/text-derive';
+import type { MatrixGraphic } from '../engine/matrix-derive';
+import { codeCaptionHeight } from '../engine/matrix-view';
 import { Item, kindOf, names } from './designer-derive';
 
 // 工具栏跟随用户主题，纸张与油墨始终按浅色纸面呈现。
@@ -29,16 +32,42 @@ function Barcode({ value, format }: { value: string; format: string }) {
   );
 }
 
+function DataMatrix({ value, color }: { value: string; color: string }) {
+  const t = useT();
+  const [graphic, setGraphic] = useState<MatrixGraphic | null>();
+  useEffect(() => {
+    let active = true;
+    import('../engine/matrix-derive')
+      .then(({ encodeMatrix }) => {
+        if (active) setGraphic(encodeMatrix(value, t));
+      })
+      .catch(() => {
+        if (active) setGraphic(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [value, t]);
+  if (graphic === null) return <span>{t('Print.InvalidDataMatrix')}</span>;
+  if (graphic?.value !== value) return null;
+  return (
+    <svg width="100%" height="100%" viewBox={graphic.viewBox} aria-label={t('Data Matrix')}>
+      <rect width="100%" height="100%" fill="white" />
+      <path d={graphic.path} fill={color} fillRule="evenodd" />
+    </svg>
+  );
+}
+
 const pt = (n: unknown) => (Number.isFinite(Number(n)) ? Number(n) + 'pt' : undefined);
 
 // 设计模式只展示文本和静态测试值；函数执行与数据绑定由预览器负责。
-export const ElementView = React.memo(function ElementView({ item }: { item: Item }) {
+export const ElementView = React.memo(function ElementView({ item, panelFont }: { item: Item; panelFont?: string }) {
   const t = useT();
-  const o = item.options;
+  const o = { ...item.options, fontFamily: item.options.fontFamily || panelFont || 'SimSun' } as Item['options'];
   const kind = kindOf(item);
   const color = o.color || paperTokens.colorTextBase;
-  const borderColor = o.borderColor || color;
-  const stroke = (pt(o.borderWidth) || '0.75pt') + ' ' + (o.borderStyle || 'solid') + ' ' + borderColor;
+  const table = kind === 'table' || kind === 'emptyTable';
+  const edges = effectiveEdges(o, kind);
   const shape = kind === 'rect' || kind === 'oval';
   const code = kind === 'barcode' || kind === 'qrcode';
   const value = String(o.testData || item.printElementType?.data || o.field || o.title || '01');
@@ -54,10 +83,7 @@ export const ElementView = React.memo(function ElementView({ item }: { item: Ite
     display: 'flex',
     flexDirection: 'column',
     backgroundColor: o.backgroundColor,
-    borderLeft: shape || o.borderLeft || kind === 'vline' ? stroke : undefined,
-    borderRight: shape || o.borderRight ? stroke : undefined,
-    borderTop: shape || o.borderTop || kind === 'hline' ? stroke : undefined,
-    borderBottom: shape || o.borderBottom ? stroke : undefined,
+    ...(!table && outerBorders(edges)),
     borderRadius: kind === 'oval' ? '50%' : pt(o.borderRadius),
     paddingLeft: pt(o.paddingLeft),
     paddingRight: pt(o.paddingRight),
@@ -67,7 +93,7 @@ export const ElementView = React.memo(function ElementView({ item }: { item: Ite
     fontWeight: o.fontWeight,
     fontStyle: o.fontStyle,
     fontFamily: o.fontFamily,
-    lineHeight: pt(o.lineHeight) || 1.1,
+    lineHeight: pt(o.lineHeight) || '9.75pt',
     letterSpacing: pt(o.letterSpacing),
     textAlign: o.textAlign,
     textDecoration: o.textDecoration,
@@ -82,6 +108,7 @@ export const ElementView = React.memo(function ElementView({ item }: { item: Ite
   let content: React.ReactNode;
   if (code) {
     const correction = (['M', 'L', 'H', 'Q'] as const)[Number(o.qrCodeLevel)] ?? 'M';
+    const line = kind === 'qrcode' ? codeCaptionHeight(o) : 0;
     content = (
       <div
         style={{
@@ -89,11 +116,13 @@ export const ElementView = React.memo(function ElementView({ item }: { item: Ite
           minHeight: 0,
           display: 'grid',
           placeItems: 'center',
-          gridTemplateRows: '100%',
+          gridTemplateRows: line ? 'minmax(0, 1fr) ' + pt(line) : '100%',
           gridTemplateColumns: '100%',
         }}
       >
-        {kind === 'qrcode' ? (
+        {kind === 'qrcode' && o.qrcodeType === 'datamatrix' ? (
+          <DataMatrix value={value} color={color} />
+        ) : kind === 'qrcode' ? (
           <QRCode
             value={value.slice(0, 1024)}
             type="svg"
@@ -105,6 +134,7 @@ export const ElementView = React.memo(function ElementView({ item }: { item: Ite
         ) : (
           <Barcode value={value.slice(0, 512)} format={o.barcodeMode} />
         )}
+        {line > 0 && <span style={{ width: '100%', whiteSpace: 'nowrap', lineHeight: pt(line) }}>{value}</span>}
       </div>
     );
   } else if (kind === 'image') {
@@ -118,19 +148,42 @@ export const ElementView = React.memo(function ElementView({ item }: { item: Ite
     ) : (
       <PictureOutlined style={{ margin: 'auto' }} />
     );
-  } else if (kind === 'table' || kind === 'emptyTable') {
+  } else if (table) {
     const columns = o.columns ?? item.printElementType?.columns;
-    const heads = Array.isArray(columns?.[0]) ? columns[0] : [{ title: t(names[kind]) }];
+    const heads = Array.isArray(columns?.[0])
+      ? columns[0].filter((c: any) => c && c.checked !== false && c.checked !== 0)
+      : [{ title: t(names[kind]) }];
+    const total = heads.reduce((sum: number, col: any) => sum + (Number(col.width) || 100), 0);
+    const showHeader = o.tableHeaderRepeat !== 'none';
+    const rows = showHeader ? ['head', 'body'] : ['body'];
+    Object.assign(visual, { padding: 0, backgroundColor: 'transparent', display: 'block', overflow: 'visible' });
     content = (
-      <table
-        style={{ width: '100%', height: '100%', tableLayout: 'fixed', borderCollapse: 'collapse', fontSize: 'inherit' }}
-      >
+      <table style={{ width: '100%', tableLayout: 'fixed', borderCollapse: 'collapse' }}>
+        <colgroup>
+          {heads.map((col: any, i: number) => (
+            <col key={i} style={{ width: ((Number(col.width) || 100) * 100) / total + '%' }} />
+          ))}
+        </colgroup>
         <tbody>
-          {[0, 1].map((row) => (
+          {rows.map((row, n) => (
             <tr key={row}>
               {heads.map((col: any, i: number) => (
-                <td key={i} style={{ border: stroke }}>
-                  {String((row ? col?.field : col?.title) || '')}
+                <td
+                  key={i}
+                  style={{
+                    ...cellStyle(o, row === 'head', col),
+                    ...cellBorders(edges, !i, i === heads.length - 1, !n, n === rows.length - 1, row === 'head'),
+                  }}
+                >
+                  <div
+                    style={
+                      row === 'body'
+                        ? { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }
+                        : undefined
+                    }
+                  >
+                    {String((row === 'head' ? col.title : col.tableTextType === 'sequence' ? '1' : col.field) || '')}
+                  </div>
                 </td>
               ))}
             </tr>

@@ -6,42 +6,30 @@ import {
   DeleteOutlined,
   EditOutlined,
   PlusOutlined,
+  DownOutlined,
+  RightOutlined,
 } from '@ant-design/icons';
-import { Button, Checkbox, Input, InputNumber, Modal, Select, Space } from 'antd';
-import type { SelectProps } from 'antd';
+import { Button, Checkbox, Input, InputNumber, Modal, Radio, Select, Space } from 'antd';
+import { DateFormat } from './DateFormat';
+import { PropertySelect } from './Controls';
+import { ColumnSettings } from './ColumnSettings';
 import { useKitTheme } from '@orchisky/client-kit/client';
 import type { FieldNode } from '../../common/contracts';
 import { useT } from '../locale';
 import { FieldTreeSelect } from '../FieldTreeSelect';
-import { relativeFields, reorder } from './bindings-derive';
-
-// 默认值只在下拉菜单标注，保持选中项紧凑，也避免将隐式默认值写进模板。
-export function PropertySelect({ fallback, ...props }: SelectProps<string> & { fallback: string }) {
-  const t = useT();
-  const theme = useKitTheme();
-  return (
-    <Select<string>
-      {...props}
-      popupMatchSelectWidth={false}
-      optionRender={({ value, label }) => (
-        <>
-          {label}
-          {value === fallback && <span style={{ fontSize: 12, color: theme.danger }}> · {t('默认')}</span>}
-        </>
-      )}
-    />
-  );
-}
+import { sortableColumns, sortedColumn } from '../engine/detail-sort-derive';
+import { columnFieldPatch, relativeFields, reorder, setColumnSort } from './bindings-derive';
 
 interface BindingProps {
   fields: FieldNode[];
   value: string;
   onChange: (value: string) => void;
+  onPick?: (path: string, field?: FieldNode) => void;
   table?: boolean;
   managed?: boolean;
 }
 
-export function Binding({ fields, value, onChange, table = false, managed = false }: BindingProps) {
+export function Binding({ fields, value, onChange, onPick, table = false, managed = false }: BindingProps) {
   const t = useT();
   const [manual, setManual] = useState(false);
   const canChoose = fields.some((node) =>
@@ -71,7 +59,7 @@ export function Binding({ fields, value, onChange, table = false, managed = fals
           placeholder={label}
           popupMatchSelectWidth={320}
           value={value || undefined}
-          onChange={(path) => onChange(path || '')}
+          onChange={(path, node) => (onPick ? onPick(path || '', node) : onChange(path || ''))}
         />
       )}
       {canChoose && (
@@ -129,14 +117,59 @@ interface EditorProps {
   onChange: (value: any) => void;
 }
 
-export function ColumnEditor({ fields, path, value, onChange }: EditorProps & { path: string }) {
+function DetailSort({ rows, onChange }: { rows: Entry[][]; onChange: (rows: Entry[][]) => void }) {
+  const t = useT();
+  const columns = sortableColumns(rows);
+  if (!columns.length) return null;
+  const active = sortedColumn(columns);
+  return (
+    <Space wrap>
+      <span>{t('Column.SortBy')}</span>
+      <Select
+        aria-label={t('Column.SortBy')}
+        style={{ width: 260 }}
+        showSearch
+        optionFilterProp="label"
+        value={active ? columns.indexOf(active) : -1}
+        options={[
+          { value: -1, label: t('Column.OriginalOrder') },
+          ...columns.map((column, index) => ({
+            value: index,
+            label: column.title ? column.title + ' · ' + column.field : column.field,
+          })),
+        ]}
+        onChange={(index) => onChange(setColumnSort(rows, columns[index], active?.tableSort))}
+      />
+      <Radio.Group
+        disabled={!active}
+        value={active?.tableSort}
+        onChange={(e) => onChange(setColumnSort(rows, active, e.target.value))}
+      >
+        <Radio.Button value="asc">{t('Column.Ascending')}</Radio.Button>
+        <Radio.Button value="desc">{t('Column.Descending')}</Radio.Button>
+      </Radio.Group>
+    </Space>
+  );
+}
+
+export function ColumnEditor({
+  fields,
+  path,
+  value,
+  onChange,
+  options = {},
+}: EditorProps & { path: string; options?: Entry }) {
   const t = useT();
   const theme = useKitTheme();
   const [rows, setRows] = useState<Entry[][]>();
+  const [expanded, setExpanded] = useState<string>();
   const open = !!rows;
   // 只有打开列编辑器后才读取绑定明细，多个列选择器共用这一层字段。
   const columnFields = useMemo(() => (open ? relativeFields(fields, path) : []), [fields, path, open]);
-  const close = () => setRows(undefined);
+  const close = () => {
+    setExpanded(undefined);
+    setRows(undefined);
+  };
   const valid =
     Array.isArray(value) &&
     value.length &&
@@ -152,7 +185,7 @@ export function ColumnEditor({ fields, path, value, onChange }: EditorProps & { 
       {!!rows && (
         <Modal
           open
-          width={760}
+          width="min(1060px,96vw)"
           title={t('编辑表格列')}
           onCancel={close}
           okButtonProps={{ disabled: rows.some((row) => !row.length) }}
@@ -161,8 +194,20 @@ export function ColumnEditor({ fields, path, value, onChange }: EditorProps & { 
             close();
           }}
         >
-          <div style={{ maxHeight: '60vh', overflow: 'auto', padding: 2 }}>
-            <p style={{ color: theme.textMuted }}>{t('列字段相对于表格绑定的每一条明细。')}</p>
+          <div style={{ maxHeight: '70vh', overflow: 'auto', padding: 2 }}>
+            <div
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+                marginBottom: 14,
+              }}
+            >
+              <span style={{ color: theme.textMuted }}>{t('列字段相对于表格绑定的每一条明细。')}</span>
+              <DetailSort rows={rows} onChange={setRows} />
+            </div>
             {rows.map((row, i) => (
               <div key={i} style={{ marginBottom: 12 }}>
                 {rows.length > 1 && (
@@ -171,32 +216,54 @@ export function ColumnEditor({ fields, path, value, onChange }: EditorProps & { 
                   </strong>
                 )}
                 {row.map((column, j) => {
-                  const change = (patch: Entry) =>
+                  const change = (patch: Entry) => {
+                    const next = { ...column, ...patch };
+                    if (
+                      next.field !== column.field ||
+                      next.tableTextType === 'sequence' ||
+                      next.tableTextType === 'image'
+                    )
+                      delete next.tableSort;
                     replace(
                       i,
-                      row.map((c, k) => (j === k ? { ...c, ...patch } : c)),
+                      row.map((c, k) => (j === k ? next : c)),
                     );
+                  };
+                  const key = i + '-' + j;
+                  const visible = expanded === key;
+                  const widthSum = row.reduce((n, col) => n + (Number(col.width) || 100), 0);
+                  const expectedWidth = options.width
+                    ? Number(((options.width * 100) / widthSum).toFixed(2))
+                    : undefined;
                   return (
                     <div
                       key={j}
                       style={{
                         display: 'grid',
                         gap: 8,
-                        gridTemplateColumns: '1fr minmax(140px,1.6fr) 102px auto auto',
+                        gridTemplateColumns: 'minmax(205px,1.55fr) minmax(122px,1fr) 100px auto auto auto',
+                        minWidth: 690,
+                        borderBottom: '1px solid ' + theme.border,
+                        paddingBottom: 8,
                         alignItems: 'center',
                         marginBottom: 8,
                       }}
                     >
+                      <Binding
+                        fields={columnFields}
+                        value={column.field}
+                        onPick={(field, node) => change(columnFieldPatch(column, field, node?.label))}
+                        onChange={(field) => change(columnFieldPatch(column, field))}
+                      />
                       <Input
                         placeholder={t('标题')}
                         aria-label={t('标题')}
-                        value={column.title}
-                        onChange={(e) => change({ title: e.target.value })}
+                        value={column.title ?? ''}
+                        onChange={(e) => change({ title: e.target.value, autoTitle: undefined })}
                       />
-                      <Binding fields={columnFields} value={column.field} onChange={(field) => change({ field })} />
                       <InputNumber
                         aria-label={t('列宽')}
-                        placeholder={t('列宽')}
+                        placeholder={expectedWidth ? String(expectedWidth) : t('列宽')}
                         suffix="pt"
                         min={0.1}
                         controls={false}
@@ -207,7 +274,24 @@ export function ColumnEditor({ fields, path, value, onChange }: EditorProps & { 
                       <Checkbox checked={!!column.required} onChange={(e) => change({ required: e.target.checked })}>
                         {t('打印必填')}
                       </Checkbox>
-                      <RowActions index={j} count={row.length} move={(by) => replace(i, reorder(row, j, by))} />
+                      <Button
+                        type={visible ? 'primary' : 'default'}
+                        ghost={visible}
+                        aria-expanded={visible}
+                        icon={visible ? <DownOutlined /> : <RightOutlined />}
+                        onClick={() => setExpanded(visible ? undefined : key)}
+                      >
+                        {t('Column.Settings')}
+                      </Button>
+                      <RowActions
+                        index={j}
+                        count={row.length}
+                        move={(by) => {
+                          setExpanded(undefined);
+                          replace(i, reorder(row, j, by));
+                        }}
+                      />
+                      {visible && <ColumnSettings column={column} table={options} onChange={change} />}
                     </div>
                   );
                 })}
@@ -323,20 +407,22 @@ export function FormatEditor({
                         fallback=""
                         aria-label={t('数据类型')}
                         style={{ width: 112 }}
-                        value={part.dataType || ''}
+                        value={part.dataType || undefined}
                         options={formatOptions}
                         onChange={(type) =>
                           change({
                             dataType: type || undefined,
-                            format: type === 'datetime' ? 'yyyy-MM-dd' : type === 'boolean' ? '1:0' : undefined,
+                            format: undefined,
+                            dateScript: undefined,
                           })
                         }
                       />
-                      {(boolean || part.dataType === 'datetime') && (
+                      {part.dataType === 'datetime' && <DateFormat spec={part} onChange={change} />}
+                      {boolean && (
                         <Input
                           aria-label={t('格式')}
                           style={{ flex: 1, minWidth: 120 }}
-                          placeholder={boolean ? t('真值:假值') : 'yyyy-MM-dd'}
+                          placeholder={t('真值:假值')}
                           value={part.format}
                           onChange={(e) => change({ format: e.target.value })}
                         />

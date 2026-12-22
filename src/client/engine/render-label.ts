@@ -1,6 +1,9 @@
+import { configurePrintPanel } from './table-pages';
 import { runtime } from './runtime.generated';
 
-type Engine = Window & { createLabel: (template: unknown, data: unknown) => HTMLElement[] };
+type Engine = Window & {
+  createLabel: (template: unknown, data: unknown, configure: (panel: any) => void) => HTMLElement[];
+};
 let frame: HTMLIFrameElement;
 let cleanup: ReturnType<typeof setTimeout>;
 
@@ -21,10 +24,16 @@ function renderer() {
   return frame.contentWindow as Engine;
 }
 
-export async function renderLabel(template: unknown, data: unknown): Promise<HTMLElement[]> {
+export async function renderLabel(
+  template: any,
+  data: unknown,
+  t: (key: string) => string = (key) => key,
+): Promise<HTMLElement[]> {
   clearTimeout(cleanup);
   try {
-    const nodes = renderer().createLabel(template, data);
+    const nodes = renderer().createLabel(template, data, (panel) =>
+      configurePrintPanel(panel, template.panels[0].printElements, t),
+    );
     if (!nodes?.length) throw new Error('HiPrint');
     return nodes;
   } finally {

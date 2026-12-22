@@ -5,7 +5,7 @@ const { test } = require('node:test');
 const { chromium } = require('@playwright/test');
 const { build } = require('esbuild');
 
-async function openRenderer(t) {
+async function openRenderer(t, left = 0.83, qrcodeType) {
   const { outputFiles } = await build({
     stdin: {
       resolveDir: path.resolve(__dirname, '../src/client'),
@@ -14,7 +14,8 @@ async function openRenderer(t) {
         import { defaults, planSheet, printJob } from './print/layout-derive';
         import { miniTemplate } from './samples/label-5x5';
         const panel = miniTemplate.panels[0];
-        Object.assign(panel.printElements[0].options, { left: 0.83, top: 0.93, width: 12.04, height: 11.94 });
+        panel.printElements[0].options.qrcodeType = ${JSON.stringify(qrcodeType)};
+        Object.assign(panel.printElements[0].options, { left: ${left}, top: 0.93, width: 12.04, height: 11.94 });
         const t = key => key;
         const plan = planSheet(panel, defaults(panel), t);
         const job = printJob(plan, 'trial', [{ qr: '12345678901234567890' }], 1, t);
@@ -22,11 +23,12 @@ async function openRenderer(t) {
         const frame = document.querySelector('iframe');
         const render = labelRenderer(panel, t);
         let controller;
-        window.draw = (rows, page) => {
+        window.draw = (rows, page, copies) => {
           controller?.abort();
           controller = new AbortController();
-          const batch = rows && printJob(planSheet(panel, {...defaults(panel), enabled:true}, t), 'batch', rows, 1, t);
-          return drawSheets(frame, batch || job, panel, batch ? labelRenderer(panel, t, {business:true}) : render, {
+          const batch = rows && printJob(planSheet(panel, {...defaults(panel), enabled:true}, t),
+            copies ? 'trial' : 'batch', rows, copies || 1, t);
+          return drawSheets(frame, batch || job, panel, batch && !copies ? labelRenderer(panel, t, {business:true}) : render, {
             t, colors, page, signal: controller.signal,
           });
         };
@@ -50,6 +52,69 @@ async function openRenderer(t) {
   await page.addScriptTag({ content: outputFiles[0].text });
   return page;
 }
+
+test('5 毫米 Data Matrix 标签在试印、业务预览与两页拼版使用相同矢量码，不回退成 QR Code', async (t) => {
+  const page = await openRenderer(t, 0.95, 'datamatrix');
+  const rows = Array.from({ length: 7 }, (_, i) => ({ qr: '批次<&' + (i + 1) }));
+  const draw = (preview, copies) =>
+    page.evaluate(
+      async ({ rows, preview, copies }) => {
+        const notice = await window.draw(rows, preview ? 0 : undefined, copies);
+        if (notice.error || notice.warning) throw new Error(notice.error || notice.warning);
+        const doc = document.querySelector('iframe').contentDocument;
+        return Array.from(doc.querySelectorAll('.sheet'), (sheet) =>
+          Array.from(sheet.querySelectorAll('.hiqrcode_imgcode svg[data-code="datamatrix"]'), (svg) => {
+            if (!svg.getBoundingClientRect().width || !svg.viewBox.baseVal.height) throw new Error('空码图');
+            return svg.querySelector('path').getAttribute('d');
+          }),
+        );
+      },
+      { rows, preview, copies },
+    );
+  const [preview] = await draw(true);
+  const [trial] = await draw(true, 1);
+  await page.emulateMedia({ media: 'print' });
+  const printed = await draw(false);
+  assert.deepEqual(
+    printed.map((s) => s.length),
+    [5, 2],
+  );
+  assert.equal(new Set(printed.flat()).size, 7);
+  assert.deepEqual(printed[0], preview);
+  assert.deepEqual(trial, [preview[0]]);
+  await assert.rejects(
+    page.evaluate(() => window.original({ qr: 'A'.repeat(6000) })),
+    /Print.InvalidDataMatrix/,
+  );
+});
+
+test('五列微型标签在打印介质下只按整页裁切，第二列业务码和试印码均保留完整视口', async (t) => {
+  // 码框的 X 坐标为 0.95 pt 时，第二列在 Chrome 打印中从约 31.55 px 开始，15.9 px 宽的视口会被取整到 15 px。
+  const page = await openRenderer(t, 0.95);
+  await page.emulateMedia({ media: 'print' });
+  for (const copies of [undefined, 7]) {
+    const result = await page.evaluate(async (copies) => {
+      const rows = Array.from({ length: 7 }, (_, i) => ({ qr: 'SKU-' + i }));
+      const notice = await window.draw(rows, undefined, copies);
+      if (notice.error) throw new Error(notice.error);
+      const doc = document.querySelector('iframe').contentDocument;
+      return Array.from(doc.querySelectorAll('.sheet'), (sheet) => {
+        const codes = sheet.querySelectorAll('.hiqrcode_imgcode > svg');
+        return {
+          count: codes.length,
+          clippedSheet: getComputedStyle(sheet).overflow === 'hidden',
+          complete: Array.from(codes).every(
+            (svg) => svg.querySelector(copies ? 'use' : 'path') && getComputedStyle(svg).overflow === 'visible',
+          ),
+        };
+      });
+    }, copies);
+    assert.deepEqual(
+      result,
+      [5, 2].map((count) => ({ count, clippedSheet: true, complete: true })),
+    );
+  }
+});
 
 test('5 mm 试打印在 125% 显示缩放下完整显示二维码', async (t) => {
   const page = await openRenderer(t);
@@ -115,7 +180,9 @@ test('五列业务拼版只绘制当前页，末页空位不补码，整批输�
     let checked = 0;
     for (const [i, svg] of codes.entries()) {
       const source = (await window.original(sample[i])).querySelector('svg');
-      const dots = new Set(Array.from(source.querySelectorAll('use'), (el) => el.getAttribute('x') + ',' + el.getAttribute('y')));
+      const dots = new Set(
+        Array.from(source.querySelectorAll('use'), (el) => el.getAttribute('x') + ',' + el.getAttribute('y')),
+      );
       const size = source.viewBox.baseVal.width;
       const path = svg.querySelector('path');
       if (!dots.size || !size || !path || svg.viewBox.baseVal.width !== size) throw new Error('二维码图元异常');

@@ -1,3 +1,4 @@
+import { reprintGroups } from '../../common/reprint';
 import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { EyeOutlined, HistoryOutlined, PrinterOutlined, SearchOutlined } from '@ant-design/icons';
 import {
@@ -16,7 +17,7 @@ import {
   message,
 } from 'antd';
 import { EmptyState, useKitTheme } from '@orchisky/client-kit/client';
-import type { Batch, Id, PrinterAPI, PrinterCollection, PrintGroup } from '../../common/contracts';
+import type { Batch, Id, PrinterAPI, PrinterCollection } from '../../common/contracts';
 import { collectionOptions, selectProps } from '../fields-derive';
 import { errorText, pageSize as listPageSize } from '../library-derive';
 import { drawerForm, drawerGrid, DrawerSection, ManagementDrawer } from '../workbench/ManagementDrawer';
@@ -241,12 +242,16 @@ function BatchDrawer({ api, batch, onClose }: { api: PrinterAPI; batch: Batch; o
         setBusy(true);
         try {
           const { printBusiness } = await import('../print');
-          const { groups } = await api.post<{ groups: PrintGroup[] }>('reprint', { id: batch.id, detailIds });
-          setSelected([]);
-          setPreview(undefined);
-          setLogPage(1);
-          setVersion((v) => v + 1);
-          await printBusiness(groups, t);
+          const byId = new Map(details.map((entry) => [String(entry.id), entry]));
+          const selectedRows = detailIds.map((id) => byId.get(String(id)));
+          if (selectedRows.some((row) => !row)) throw new Error(t('Print record not found'));
+          await printBusiness(reprintGroups(selectedRows), t, async () => {
+            await api.post('reprint', { id: batch.id, detailIds });
+            setSelected([]);
+            setPreview(undefined);
+            setLogPage(1);
+            setVersion((v) => v + 1);
+          });
         } catch (e) {
           message.error(errorText(e));
         } finally {

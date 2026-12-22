@@ -5,14 +5,16 @@ import { useKitTheme } from '@orchisky/client-kit/client';
 import { useT } from '../locale';
 import { parsePrintRows } from '../engine/template';
 import { defaults, Job, Layout, loadLayout, mm, planSheet, printJob, PrintMode, Row, Translate } from './layout-derive';
-import type { Category } from '../../common/contracts';
+import type { Category, Id } from '../../common/contracts';
 export { printBusiness } from './business';
 export type { Translate } from './layout-derive';
-import { drawSheets, labelRenderer, Notice, paginate } from './sheets';
+import { businessRenderers, drawSheets, labelRenderer, Notice, paginate } from './sheets';
 
 interface PreviewProps {
   panel: any;
+  renderer?: ReturnType<typeof labelRenderer>;
   data: string | Row[];
+  ids?: Id[];
   category?: Category;
   business?: boolean;
   onReady?: (ready: boolean) => void;
@@ -40,7 +42,7 @@ const fields = [
 const fieldGrid: React.CSSProperties = { display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 12 };
 
 function usePreview(
-  { panel, data, category, onReady, business }: PreviewProps,
+  { panel, data, category, onReady, business, ids, renderer }: PreviewProps,
   mode: PrintMode,
   layout: Layout,
   copies: number,
@@ -59,7 +61,10 @@ function usePreview(
     [panel?.width, panel?.height],
   );
   const documentMode = category === 'DOCUMENT';
-  const render = useMemo(() => labelRenderer(panel, t, { documentMode, business }), [panel, t, documentMode, business]);
+  const render = useMemo(
+    () => renderer ?? labelRenderer(panel, t, { documentMode, business }),
+    [renderer, panel, t, documentMode, business],
+  );
   const result = useMemo((): { job?: Job; error?: string } => {
     try {
       const plan = planSheet(label, documentMode ? defaults(label) : layout, t);
@@ -74,7 +79,7 @@ function usePreview(
   useEffect(() => {
     if (!result.job || !documentMode) return;
     const controller = new AbortController();
-    paginate(result.job, render, controller.signal)
+    paginate(result.job, render, controller.signal, ids, t)
       .then((job) => {
         if (!controller.signal.aborted) setExpanded({ source: result, job });
       })
@@ -82,7 +87,7 @@ function usePreview(
         if (!controller.signal.aborted) setExpanded({ source: result, error: error.message });
       });
     return () => controller.abort();
-  }, [result, render, documentMode]);
+  }, [result, render, documentMode, ids, t]);
   const paginating = documentMode && !!result.job && expanded?.source !== result;
   const job = documentMode ? (expanded?.source === result ? expanded.job : undefined) : result.job;
   const error = result.error || (expanded?.source === result ? expanded.error : undefined);
@@ -106,7 +111,7 @@ function usePreview(
       async () => {
         if (!frame.current) return;
         try {
-          const next = await drawSheets(frame.current, job, label, render, { page: current, signal, t, colors });
+          const next = await drawSheets(frame.current, job, label, render, { page: current, signal, t, colors, ids });
           if (!signal.aborted) setChecked({ result, current, notice: next });
         } catch (error) {
           if (!signal.aborted) setChecked({ result, current, notice: { error: error.message } });
@@ -118,7 +123,7 @@ function usePreview(
       clearTimeout(timer);
       controller.abort();
     };
-  }, [result, current, job, label, render, colors, t, business]);
+  }, [result, current, job, label, render, colors, t, business, ids]);
 
   const view = (
     <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, minWidth: 0, gap: 10 }}>
@@ -220,6 +225,7 @@ function LabelPreview(props: PreviewProps & { layout?: PrintDialogProps['layout'
 export function BusinessPreview({
   template,
   data,
+  ids,
   sheet,
   layout,
   category,
@@ -227,6 +233,7 @@ export function BusinessPreview({
 }: {
   template: any;
   data: Row[];
+  ids?: Id[];
   sheet: number;
   layout?: PrintDialogProps['layout'];
   category: Category;
@@ -236,6 +243,7 @@ export function BusinessPreview({
   const [panel, setPanel] = useState(0);
   const panels = template.panels;
   const current = panels[panel] ? panel : 0;
+  const renderers = useMemo(() => businessRenderers(panels, t, category === 'DOCUMENT'), [panels, t, category]);
   return (
     <>
       {panels.length > 1 && (
@@ -253,7 +261,9 @@ export function BusinessPreview({
         key={current}
         business
         panel={panels[current]}
+        renderer={renderers[current]}
         data={data}
+        ids={ids}
         sheet={sheet}
         layout={layout}
         category={category}

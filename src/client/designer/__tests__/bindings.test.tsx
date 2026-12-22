@@ -11,7 +11,10 @@ afterEach(cleanup);
 
 function fixture() {
   const code = { value: 'code', label: '编码', type: 'string' };
-  const loadSku = vi.fn(() => [code]);
+  const loadSku = vi.fn(() => [
+    { ...code, label: '物料编码' },
+    { value: 'name', label: '物料名称', type: 'string' },
+  ]);
   const sku: FieldNode = {
     value: 'sku',
     label: '物料',
@@ -50,6 +53,31 @@ describe('设计器字段选择', () => {
     expect(onChange).toHaveBeenCalledWith('sku.code');
     expect(loadSku).not.toHaveBeenCalled();
     expect(loadLines).not.toHaveBeenCalled();
+  });
+
+  it('表格列只读展开的关联，自动标题随末级字段切换，手改标题保持原样', async () => {
+    const { fields, loadSku } = fixture();
+    const onChange = vi.fn();
+    render(<ColumnEditor fields={fields} path="lines" value={[[{}]]} onChange={onChange} />);
+    fireEvent.click(screen.getByText('编辑表格列'));
+    const field = await screen.findByRole('combobox');
+    const title = screen.getByLabelText('标题') as HTMLInputElement;
+    expect(field.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    async function pick(label: string) {
+      fireEvent.mouseDown(field);
+      fireEvent.click(await screen.findByText('物料 · sku'));
+      fireEvent.click(await screen.findByText(label));
+    }
+    expect(loadSku).not.toHaveBeenCalled();
+    await pick('物料编码 · code');
+    expect(title.value).toBe('物料编码');
+    await pick('物料名称 · name');
+    expect(title.value).toBe('物料名称');
+    fireEvent.change(title, { target: { value: '料号' } });
+    await pick('物料编码 · code');
+    expect(title.value).toBe('料号');
+    fireEvent.click(screen.getByRole('button', { name: /OK|确\s*定/ }));
+    expect(onChange).toHaveBeenCalledWith([[{ field: 'sku.code', title: '料号', autoTitle: undefined }]]);
   });
 
   it('表格可直接选择明细，打开列编辑器才读取本层，多个列共用字段且不预读下一级', async () => {

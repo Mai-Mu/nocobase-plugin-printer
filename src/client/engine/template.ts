@@ -1,5 +1,10 @@
+import Decimal from 'decimal.js';
+import type { MatrixGraphic } from './matrix-derive';
+import { cleanEdges, isColor, safeFont } from './paper-style';
+import { formatDateValue } from './date-derive';
+import { sortDetailRows } from './detail-sort-derive';
 import { readFormatParts } from '../../common/resolve';
-import { panelOffset } from './page-derive';
+import { pageFormatError, panelOffset } from './page-derive';
 import { boundTextTitle } from './text-derive';
 
 const elementTypes = new Set([
@@ -96,6 +101,7 @@ function engine(t: Translate, business = false) {
     'longTextIndent',
     'tableHeaderRowHeight',
     'tableHeaderFontSize',
+    'tableHeaderLineHeight',
     'tableBodyRowHeight',
     'gridColumnsGutter',
     'lHeight',
@@ -136,6 +142,9 @@ function engine(t: Translate, business = false) {
     tableHeaderRepeat: ['page', 'first', 'none'],
     tableFooterRepeat: ['no', 'page', 'last'],
     tableHeaderFontWeight: fontWeights,
+    tableHeaderFontStyle: ['normal', 'italic', 'oblique'],
+    tableHeaderAlign: textAlignment,
+    tableHeaderVerticalAlign: verticalAlignment,
     gridColumnsDirection: ['horizontal'],
   };
 
@@ -271,49 +280,14 @@ function engine(t: Translate, business = false) {
     return String(value);
   }
 
-  // 日期周码采用周四所在年份。厂商扩展字符与发布包 1.2.2 的周码、年月日字母表保持一致。
-  function dateText(value, format) {
-    if (value == null || value === '') return '';
-    const date = new Date(value);
-    if (!Number.isFinite(date.getTime())) return '';
-    const pattern = format || 'yyyy-MM-dd';
-    if (typeof pattern !== 'string') throw new Error(t('Unsupported date format'));
-    const day = date.getDate();
-    const month = date.getMonth() + 1;
-    const weekday = date.getDay() || 7;
-    const thursday = new Date(Date.UTC(date.getFullYear(), month - 1, day + 4 - weekday));
-    const weekYear = thursday.getUTCFullYear();
-    const year = pattern.includes('w') ? weekYear : date.getFullYear();
-    const week = Math.ceil(((thursday.getTime() - Date.UTC(weekYear, 0, 1)) / 86_400_000 + 1) / 7);
-    const encode = (chars: string) => (day < 10 ? String(day) : chars[day - 10]);
-    const tokens = {
-      yyyy: year,
-      yy: String(year).slice(-2),
-      y: year % 10,
-      M: month,
-      d: day,
-      H: date.getHours(),
-      m: date.getMinutes(),
-      s: date.getSeconds(),
-      E: '日一二三四五六'[date.getDay()],
-      e: weekday,
-      w: week,
-      q: Math.ceil(month / 3),
-      N: String.fromCharCode(65 + ((((year - 2011) % 26) + 26) % 26)),
-      X: month.toString(16).toUpperCase(),
-      x: 'ABCDEFGHIJKL'[month - 1],
-      n: 'ABCDEFGHJKLM'[month - 1],
-      P: encode('ABCDEFGHIJKLMNOPQRSTUV'),
-      p: encode('ABCDEFGHJKLMNPRSTVWXYZ'),
-      v: encode('ABCDEFGHJKLMNPQRSTWXYZ'),
-    };
-    return pattern.replace(/yyyy|yy|MM|dd|HH|mm|ss|ww|[yMdHmsEewqNXxnPpv]/g, (token) =>
-      token.length === 2 && token !== 'yy' ? String(tokens[token[0]]).padStart(2, '0') : String(tokens[token]),
-    );
-  }
-
-  function formatValue(value, spec) {
-    if (spec.dataType === 'datetime') return dateText(value, spec.format);
+  async function formatValue(value, spec) {
+    if (spec.dataType === 'datetime') return formatDateValue(value, spec, t);
+    if (spec.dataType === 'number' && value !== '' && value != null && spec.format != null && spec.format !== '') {
+      const precision = Number(spec.format);
+      if (!Number.isInteger(precision) || precision < 0 || precision > 12 || !Number.isFinite(Number(value)))
+        throw new Error(t('Column.InvalidNumber'));
+      return new Decimal(String(value).trim()).toFixed(precision);
+    }
     if (spec.dataType === 'boolean' && spec.format) {
       const [on, off] = textValue(spec.format).split(':');
       if (on && off) return [true, 1, 'true', '1'].includes(value) ? on : off;
@@ -321,10 +295,10 @@ function engine(t: Translate, business = false) {
     return textValue(value);
   }
 
-  function formattedPart(part, data) {
+  async function formattedPart(part, data) {
     if (part.type === 'string') return textValue(part.value);
     const input = readField(data, part.field);
-    const value = formatValue(input ?? '', part);
+    const value = await formatValue(input ?? '', part);
     if (part.dataType === 'boolean' && String(part.format).split(':').slice(0, 2).filter(Boolean).length === 2)
       return value;
     const start = Number(part.start) || 0;
@@ -344,16 +318,6 @@ function engine(t: Translate, business = false) {
       .replace(/'/g, '&#39;');
   }
 
-  function isColor(value) {
-    return (
-      typeof value === 'string' && /^(?:#[\da-f]{3,8}|[a-z]+|rgba?\([\d.,%\s]+\)|hsla?\([\d.,%\s]+\))$/i.test(value)
-    );
-  }
-
-  function safeFont(value) {
-    return typeof value === 'string' && /^[\p{L}\p{N}, '"-]+$/u.test(value) ? value : undefined;
-  }
-
   function safeElementOptions(original) {
     const options: Record<string, any> = {};
     for (const name of numericOptions) {
@@ -366,10 +330,19 @@ function engine(t: Translate, business = false) {
     for (const [name, allowed] of Object.entries(choices)) {
       if (original[name] != null && allowed.includes(String(original[name]))) options[name] = String(original[name]);
     }
-    for (const name of ['color', 'backgroundColor', 'borderColor', 'barColor', 'tableHeaderBackground']) {
+    for (const name of [
+      'color',
+      'backgroundColor',
+      'borderColor',
+      'barColor',
+      'tableHeaderBackground',
+      'tableHeaderColor',
+    ]) {
       if (isColor(original[name])) options[name] = original[name];
     }
-    if (safeFont(original.fontFamily)) options.fontFamily = original.fontFamily;
+    for (const key of ['fontFamily', 'tableHeaderFontFamily'])
+      if (safeFont(original[key])) options[key] = original[key];
+    if (original.borderEdges) options.borderEdges = cleanEdges(original.borderEdges);
     if (typeof original.barcodeMode === 'string' && /^[A-Z0-9_]+$/i.test(original.barcodeMode)) {
       options.barcodeMode = original.barcodeMode;
     }
@@ -455,7 +428,7 @@ function engine(t: Translate, business = false) {
     );
   }
 
-  function prepareTable(element, options, rows, renderedData, key) {
+  async function prepareTable(element, options, rows, renderedData, key) {
     const { options: original, printElementType } = element;
     const defaultColumns = elementId(element) === 'table' ? defaultTableColumns : [[{}, {}]];
     const columnRows = original.columns ?? printElementType?.columns ?? defaultColumns;
@@ -468,18 +441,22 @@ function engine(t: Translate, business = false) {
     }
 
     const fieldBindings = [];
+    const summaryTexts: Record<string, string> = {};
     const columns = columnRows.map((row, rowIndex) =>
       row.map((column, index) => {
         const columnId = `c_${rowIndex}_${index}`;
         const cellType = tableCellTypes.has(column.tableTextType) ? column.tableTextType : 'text';
+        const matrix = cellType === 'qrcode' && column.tableQRCodeType === 'datamatrix';
         const summaryPlaces = optionalNumber(column.tableSummaryNumFormat);
         const upperCaseMode = optionalNumber(column.upperCase);
         const columnWidth = optionalNumber(column.width);
         const showCodeTitle = column.showCodeTitle === true;
-        fieldBindings.push({ columnId, field: column.field, cellType, showCodeTitle });
+        if (column.tableSummary === 'text') summaryTexts[columnId] = textValue(column.tableSummaryText);
+        if (column.checked !== false && column.checked !== 0)
+          fieldBindings.push({ columnId, column, field: column.field, cellType, showCodeTitle });
         return {
           title: escapeHTML(textValue(column.title)),
-          field: typeof column.field === 'string' && column.field ? columnId : undefined,
+          field: cellType === 'sequence' || (typeof column.field === 'string' && column.field) ? columnId : undefined,
           columnId,
           width: columnWidth > 0 ? columnWidth : 100,
           rowspan: positiveInteger(column.rowspan),
@@ -489,7 +466,9 @@ function engine(t: Translate, business = false) {
           align: textAlignment.includes(column.align) ? column.align : undefined,
           halign: textAlignment.includes(column.halign) ? column.halign : undefined,
           vAlign: verticalAlignment.includes(column.vAlign) ? column.vAlign : undefined,
-          tableTextType: cellType,
+          // 序号也走单元格函数，避免排版引擎在写入单元格时又改回原值。
+          // Data Matrix 由插件在分页量高前绘制，避免 HiPrint 按 QR Code 再编码一次。
+          tableTextType: cellType === 'sequence' || matrix ? 'text' : cellType,
           tableColumnHeight: positiveInteger(column.tableColumnHeight),
           tableBarcodeMode:
             typeof column.tableBarcodeMode === 'string' && /^[a-z0-9_]+$/i.test(column.tableBarcodeMode)
@@ -517,26 +496,97 @@ function engine(t: Translate, business = false) {
     );
 
     if (!Array.isArray(rows) || !rows.every(isRecord)) throw new Error(t('Table data must be an array of objects'));
-    renderedData[key] = rows.map((row) =>
-      Object.fromEntries(
-        fieldBindings.map((binding) => {
-          const value = textValue(readField(row, binding.field));
-          if (binding.cellType === 'image') return [binding.columnId, imageSource(value)];
-          if (codeTypes.has(binding.cellType)) {
-            if (binding.showCodeTitle && /[<&]/.test(value))
-              throw new Error(t('When showing code text, remove < and & from the value'));
-            return [binding.columnId, value];
+    const rawRows = [];
+    const styles = [];
+    const matrices: Record<string, MatrixGraphic>[] = [];
+    renderedData[key] = [];
+    let lastYield = performance.now();
+    // 先执行整表函数，再按列原始值排序，序号、单元格函数、分页和小计共用打印顺序。
+    const orderedRows = sortDetailRows(rows, columnRows, readField);
+    for (const [index, row] of orderedRows.entries()) {
+      if (index > 0 && performance.now() - lastYield >= 16) {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        lastYield = performance.now();
+      }
+      const cells = {};
+      const originals = {};
+      const cellStyles = {};
+      for (const { column, columnId, field, cellType, showCodeTitle } of fieldBindings) {
+        try {
+          const raw = cellType === 'sequence' ? index + 1 : readField(row, field);
+          if (tableSummaryTypes.has(column.tableSummary)) {
+            if (
+              ['sum', 'avg', 'min', 'max'].includes(column.tableSummary) &&
+              raw != null &&
+              String(raw).trim() !== '' &&
+              (!['string', 'number'].includes(typeof raw) || !Number.isFinite(Number(raw)))
+            )
+              throw new Error(t('Column.InvalidNumber'));
+            originals[columnId] = raw;
           }
-          return [binding.columnId, escapeHTML(value)];
-        }),
-      ),
-    );
+          let display =
+            column.dataType && cellType !== 'sequence' && cellType !== 'image' ? await formatValue(raw, column) : raw;
+          if (column.cellFormatter || column.cellStyler) {
+            const names = ['value', 'row', 'index', 'display', 'target'];
+            const style = {};
+            const formatter = await executeHook(column.cellFormatter, t('Column.Formatter'), names, [
+              raw,
+              row,
+              index,
+              display,
+              null,
+            ]);
+            if (formatter) {
+              display = formatter.value;
+              applyScriptStyle(style, formatter.css);
+            }
+            const styler = await executeHook(column.cellStyler, t('Column.Styler'), names, [
+              raw,
+              row,
+              index,
+              display,
+              null,
+            ]);
+            applyScriptStyle(style, styler?.css);
+            applyScriptStyle(style, styler?.value);
+            if (Object.keys(style).length) cellStyles[columnId] = style;
+          }
+          const value = textValue(display);
+          if (cellType === 'image') cells[columnId] = imageSource(value);
+          else if (cellType === 'qrcode' && column.tableQRCodeType === 'datamatrix') {
+            const { encodeMatrix } = await import('./matrix-derive');
+            (matrices[index] ??= {})[columnId] = encodeMatrix(value, t);
+            cells[columnId] = escapeHTML(value);
+          } else if (codeTypes.has(cellType)) {
+            if (!value.trim()) throw new Error(t('Print.MissingCode'));
+            if (showCodeTitle && /[<&]/.test(value))
+              throw new Error(t('When showing code text, remove < and & from the value'));
+            cells[columnId] = value;
+          } else cells[columnId] = escapeHTML(value);
+        } catch (error) {
+          throw new Error(
+            `${t('Print.DetailRow')} ${index + 1} · ${column.title || field || columnId} · ${error.message}`,
+          );
+        }
+      }
+      renderedData[key].push(cells);
+      rawRows.push(originals);
+      styles.push(cellStyles);
+    }
     const grouping = original.groupFields ?? printElementType?.groupFields;
     const groupFields = Array.isArray(grouping)
       ? grouping.map((field) => fieldBindings.find((binding) => binding.field === field)?.columnId).filter(Boolean)
       : undefined;
+    if (groupFields?.length) renderedData[key].forEach((row, i) => (row.printerRowIndex = i));
     return {
       printElementType: { type: 'table', columns, groupFields, editable: false },
+      tableData: {
+        rawRows,
+        styles,
+        matrices,
+        summaryTexts,
+        subtotal: original.pageSubtotal ?? original.tableFooterRepeat === 'page',
+      },
       options: { ...options, field: key },
     };
   }
@@ -571,8 +621,12 @@ function engine(t: Translate, business = false) {
       return prepareTable(element, options, rows, renderedData, key);
     }
     const parts = formatParts(original);
-    function valueForField(fallback, sample?: unknown) {
-      if (parts.length) return parts.map((part) => formattedPart(part, samples ?? inputData)).join('');
+    async function valueForField(fallback, sample?: unknown) {
+      if (parts.length) {
+        const values = [];
+        for (const part of parts) values.push(await formattedPart(part, samples ?? inputData));
+        return values.join('');
+      }
       if (!field) return fallback ?? '';
       const input = readField(inputData, field);
       // 只在完全没有样例数据的试印中使用测试值，不能与业务数据混用。
@@ -580,12 +634,12 @@ function engine(t: Translate, business = false) {
       return !original.dataType || original.dataType === 'format' ? value : formatValue(value, original);
     }
     if (type === 'image') {
-      const value = valueForField(original.src ?? elementType.data);
+      const value = await valueForField(original.src ?? elementType.data);
       options.src = imageSource(await evaluateElementHooks(element, type, title, value, inputData, options));
       return { printElementType: { type }, options };
     }
     if (type === 'html') {
-      const value = valueForField(original.content ?? original.title);
+      const value = await valueForField(original.content ?? original.title);
       const content = escapeHTML(
         textValue(await evaluateElementHooks(element, type, title, value, inputData, options)),
       );
@@ -601,8 +655,16 @@ function engine(t: Translate, business = false) {
     const bound = field || parts.length || codeTypes.has(subtype);
     const fallback =
       codeTypes.has(subtype) || type === 'longText' ? (original.testData ?? elementType.data ?? title) : title;
-    const input = valueForField(fallback, original.testData);
+    const input = await valueForField(fallback, original.testData);
     const value = textValue(await evaluateElementHooks(element, type, title, input, inputData, options));
+
+    if (subtype === 'qrcode' && original.qrcodeType === 'datamatrix') {
+      const { encodeMatrix } = await import('./matrix-derive');
+      options.field = key;
+      options.qrcodeType = 'datamatrix';
+      renderedData[key] = value;
+      return { printElementType: { type: 'text', title: options.title }, options, matrix: encodeMatrix(value, t) };
+    }
 
     if (bound) {
       options.field = key;
@@ -653,11 +715,8 @@ function engine(t: Translate, business = false) {
 
   function safePaperNumberFormat(value) {
     if (value == null || value === '') return undefined;
-    if (typeof value !== 'string') throw new Error(t('Provide a page number format as text'));
-    const literal = value.replace('${paperNo}', '').replace('${paperCount}', '');
-    if (/[${}`\\]/.test(literal) || /paperNo|paperCount/.test(literal)) {
-      throw new Error(t('Page format variables'));
-    }
+    const issue = pageFormatError(value);
+    if (issue) throw new Error(t(issue));
     return escapeHTML(value);
   }
 
@@ -669,7 +728,10 @@ function engine(t: Translate, business = false) {
       const samples = !business && !Object.keys(data).length ? panelSamples(panel.printElements) : undefined;
       for (const [index, element] of panel.printElements.entries()) {
         try {
-          printElements.push(await prepareElement(element, data, printData, `preview_${panelIndex}_${index}`, samples));
+          const prepared = await prepareElement(element, data, printData, `preview_${panelIndex}_${index}`, samples);
+          if (prepared.printElementType.type === 'table' && !prepared.options.fontFamily && safeFont(panel.fontFamily))
+            prepared.options.fontFamily = panel.fontFamily;
+          printElements.push(prepared);
         } catch (error) {
           throw new Error(`${t('Panel')} ${panelIndex + 1} · ${t('Element')} ${index + 1} · ${error.message}`);
         }

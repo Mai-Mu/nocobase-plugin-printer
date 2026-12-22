@@ -1,40 +1,23 @@
 import React, { useState } from 'react';
-import { Button, Checkbox, Collapse, Input, InputNumber, message, Space, Tabs, Upload } from 'antd';
-import { CopyOutlined, DeleteOutlined, LockOutlined, UnlockOutlined, UploadOutlined } from '@ant-design/icons';
-import copy from 'copy-to-clipboard';
+import { Button, Checkbox, Collapse, Input, InputNumber, Space, Tabs, Upload } from 'antd';
+import { DeleteOutlined, LockOutlined, UnlockOutlined, UploadOutlined } from '@ant-design/icons';
 import { useKitTheme } from '@orchisky/client-kit/client';
 import { useT } from '../locale';
 import type { FieldNode } from '../../common/contracts';
-import { Binding, ColumnEditor, FormatEditor, PropertySelect } from './Bindings';
+import { Binding, ColumnEditor, FormatEditor } from './Bindings';
 import { activeParts, sequencePatch } from './bindings-derive';
-import { ChoiceKey, choicePatch, defaultChoice } from './inspector-derive';
+import { ChoiceKey, choicePatch, defaultChoice, matrixTypes } from './inspector-derive';
 import { Item, geometry, kindOf, patchItem, positionFixed, round } from './designer-derive';
 import { functionPrompt, signature } from './function-prompt';
 
-export function Field({
-  label,
-  children,
-  wide = false,
-}: React.PropsWithChildren<{ label: React.ReactNode; wide?: boolean }>) {
-  const theme = useKitTheme();
-  return (
-    <div
-      style={{ gridColumn: wide ? '1 / -1' : undefined, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 4 }}
-    >
-      <span style={{ color: theme.textSecondary, fontSize: 12 }}>{label}</span>
-      {children}
-    </div>
-  );
-}
-
-export const fieldGrid: React.CSSProperties = {
-  display: 'grid',
-  gridTemplateColumns: 'repeat(2, minmax(0,1fr))',
-  gap: '10px 8px',
-};
+import { BorderEditor } from './BorderEditor';
+import { DateFormat } from './DateFormat';
+import { ColorInput, FontInput, CopyPrompt, Field, fieldGrid, PropertySelect } from './Controls';
+import { tableSection } from '../engine/paper-style';
 
 interface InspectorProps {
   layoutLocked: boolean;
+  panelFont?: string;
   fields: FieldNode[];
   item: Item;
   onUpdate: (next: Item) => void;
@@ -78,8 +61,7 @@ function TableColumns({ value, onChange }: { value: any; onChange: (v: any) => v
   );
 }
 
-export function Inspector({ fields, item, onUpdate, onDelete, onBack, layoutLocked }: InspectorProps) {
-  const [toast, holder] = message.useMessage();
+export function Inspector({ fields, item, onUpdate, onDelete, onBack, layoutLocked, panelFont }: InspectorProps) {
   const t = useT();
   const theme = useKitTheme();
   const o = item.options;
@@ -100,18 +82,7 @@ export function Inspector({ fields, item, onUpdate, onDelete, onBack, layoutLock
     const caption = hook ? (
       <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         {t(label)}
-        <Button
-          type="link"
-          size="small"
-          style={{ fontSize: 12, paddingInline: 2 }}
-          icon={<CopyOutlined />}
-          aria-label={t(label) + ' · ' + t('复制提示词')}
-          onClick={() =>
-            copy(functionPrompt(item, hook, t)) ? toast.success(t('Copied')) : toast.error(t('Copy failed'))
-          }
-        >
-          {t('复制提示词')}
-        </Button>
+        <CopyPrompt label={t(label)} prompt={functionPrompt(item, hook, t)} />
       </span>
     ) : (
       t(label)
@@ -130,13 +101,28 @@ export function Inspector({ fields, item, onUpdate, onDelete, onBack, layoutLock
       </Field>
     );
   };
+  const fontDefault = panelFont || 'SimSun';
+  const defaults: Record<string, string | number> = {
+    fontSize: 9,
+    lineHeight: table ? tableSection(o, false).lineHeight : 9.75,
+    letterSpacing: 0,
+    transform: '0°',
+    zIndex: 0,
+    barWidth: 1,
+    paddingLeft: table ? 4 : 0,
+    paddingRight: table ? 4 : 0,
+    tableHeaderRowHeight: 18,
+    tableBodyRowHeight: 18,
+    tableHeaderFontSize: o.fontSize ?? 9,
+    tableHeaderLineHeight: tableSection(o, true).lineHeight,
+  };
   const numeric = (key: string, label: string, min?: number) => (
     <Field key={key} label={t(label)}>
       <InputNumber
         aria-label={t(label)}
         disabled={layoutLocked && key === 'transform'}
         style={{ width: '100%' }}
-        placeholder={t('默认')}
+        placeholder={String(defaults[key] ?? 0)}
         min={min}
         step={0.1}
         value={o[key] == null ? null : Number(o[key])}
@@ -150,7 +136,6 @@ export function Inspector({ fields, item, onUpdate, onDelete, onBack, layoutLock
         fallback={defaultChoice(key, kind)}
         aria-label={t(label)}
         allowClear
-        placeholder={t('默认')}
         value={o[key] == null ? undefined : String(o[key])}
         options={Object.entries(choices).map(([value, name]) => ({ value, label: t(name) }))}
         onChange={(value) => onUpdate(patchItem(item, choicePatch(key, value, o.dataType)))}
@@ -158,24 +143,19 @@ export function Inspector({ fields, item, onUpdate, onDelete, onBack, layoutLock
     </Field>
   );
   const toggle = (key: ChoiceKey, label: string) => choose(key, label, { true: '是', false: '否' });
-  const color = (key: string, label: string) => (
+  const color = (key: string, label: string, fallback?: string) => (
     <Field key={key} label={t(label)}>
-      <Input
-        aria-label={t(label)}
-        allowClear
+      <ColorInput
+        label={t(label)}
+        placeholder={fallback || (key === 'backgroundColor' ? t('透明') : '#000000')}
         value={o[key]}
-        onChange={(e) => update(key, e.target.value || undefined)}
-        placeholder={t('默认')}
-        prefix={
-          <input
-            type="color"
-            aria-label={t(label)}
-            value={/^#[\da-f]{6}$/i.test(o[key]) ? o[key] : theme.token.colorTextBase}
-            onChange={(e) => update(key, e.target.value)}
-            style={{ width: 17, height: 20, padding: 0, border: 0, background: 'transparent' }}
-          />
-        }
+        onChange={(value) => update(key, value)}
       />
+    </Field>
+  );
+  const font = (key = 'fontFamily', fallback = fontDefault) => (
+    <Field wide label={t('字体')}>
+      <FontInput label={t('字体')} placeholder={fallback} value={o[key]} onChange={(value) => update(key, value)} />
     </Field>
   );
   const pair = (mode: 'coordinateSync' | 'widthHeightSync') => {
@@ -281,9 +261,32 @@ export function Inspector({ fields, item, onUpdate, onDelete, onBack, layoutLock
           {table && (
             <>
               <Field wide label={t('表格列')}>
-                <ColumnEditor fields={fields} path={field} value={columns} onChange={(v) => update('columns', v)} />
+                <ColumnEditor
+                  fields={fields}
+                  path={field}
+                  value={columns}
+                  options={o}
+                  onChange={(v) => {
+                    const newSummary =
+                      o.tableFooterRepeat === 'no' &&
+                      v.some((row, i) =>
+                        row.some((col, j) => col.tableSummary && col.tableSummary !== columns?.[i]?.[j]?.tableSummary),
+                      );
+                    onUpdate(patchItem(item, { columns: v, ...(newSummary && { tableFooterRepeat: undefined }) }));
+                  }}
+                />
               </Field>
-              {choose('tableHeaderRepeat', '表头显示', { page: '每页重复', first: '仅首页', none: '隐藏' }, true)}
+              <div style={{ gridColumn: '1/-1' }}>
+                <Checkbox
+                  checked={o.pageSubtotal ?? o.tableFooterRepeat === 'page'}
+                  onChange={(e) =>
+                    onUpdate(patchItem(item, { pageSubtotal: e.target.checked, tableFooterRepeat: undefined }))
+                  }
+                >
+                  {t('每页小计')}
+                </Checkbox>
+                <div style={{ fontSize: 12, color: theme.textSecondary, marginTop: 4 }}>{t('Column.SummaryHint')}</div>
+              </div>
               <Collapse
                 ghost
                 size="small"
@@ -302,7 +305,7 @@ export function Inspector({ fields, item, onUpdate, onDelete, onBack, layoutLock
       )}
       {pair('coordinateSync')}
       {pair('widthHeightSync')}
-      {!shape && choose('hideTitle', '标题显示隐藏', { true: '隐藏', false: '显示' })}
+      {!shape && !table && choose('hideTitle', '标题显示隐藏', { true: '隐藏', false: '显示' })}
       {toggle('fixed', '位置固定')}
     </div>
   );
@@ -315,13 +318,20 @@ export function Inspector({ fields, item, onUpdate, onDelete, onBack, layoutLock
         true,
       )}
       {o.dataType === 'format' && supportsFormat && <div style={{ gridColumn: '1 / -1' }}>{formatEditor}</div>}
-      {text(
-        'format',
-        o.dataType === 'format' ? '拼接规则 JSON' : '格式',
-        o.dataType === 'format' ? 5 : 0,
-        o.dataType === 'boolean' ? t('真值:假值') : o.dataType === 'datetime' ? 'yyyy-MM-dd' : '',
+      {o.dataType === 'datetime' ? (
+        <Field wide label={t('格式')}>
+          <DateFormat spec={o} onChange={(patch) => onUpdate(patchItem(item, patch))} />
+        </Field>
+      ) : (
+        (o.dataType === 'boolean' || o.dataType === 'format') &&
+        text(
+          'format',
+          o.dataType === 'format' ? '拼接规则 JSON' : '格式',
+          o.dataType === 'format' ? 5 : 0,
+          o.dataType === 'boolean' ? t('真值:假值') : '',
+        )
       )}
-      {text('fontFamily', '字体')}
+      {font()}
       {numeric('fontSize', '字体大小', 0)}
       {choose('fontWeight', '字体粗细', {
         normal: '常规',
@@ -342,24 +352,64 @@ export function Inspector({ fields, item, onUpdate, onDelete, onBack, layoutLock
       {numeric('lineHeight', '字体行高', 0)}
       {numeric('transform', '旋转角度')}
       {numeric('zIndex', '元素层级')}
-      {table && (
-        <>
-          {numeric('tableHeaderRowHeight', '表头行高', 0)}
-          {numeric('tableBodyRowHeight', '表格行高', 0)}
-        </>
-      )}
     </div>
   );
+  function tableStyle(header: boolean) {
+    const select = (key: string, label: string, choices: Record<string, string>, fallback: string) => (
+      <Field key={key} label={t(label)}>
+        <PropertySelect
+          allowClear
+          aria-label={t(label)}
+          fallback={fallback}
+          value={o[key] == null ? undefined : String(o[key])}
+          options={Object.entries(choices).map(([value, name]) => ({ value, label: t(name) }))}
+          onChange={(value) => update(key, value ?? undefined)}
+        />
+      </Field>
+    );
+    const body = tableSection(o, false);
+    return (
+      <div style={fieldGrid}>
+        {header && choose('tableHeaderRepeat', '表头显示', { page: '每页重复', first: '仅首页', none: '隐藏' }, true)}
+        {font(header ? 'tableHeaderFontFamily' : 'fontFamily', header ? o.fontFamily || fontDefault : fontDefault)}
+        {numeric(header ? 'tableHeaderFontSize' : 'fontSize', '字体大小', 0.1)}
+        {select(
+          header ? 'tableHeaderFontWeight' : 'fontWeight',
+          '字体粗细',
+          { normal: '常规', bold: '加粗', lighter: '细体', '500': '500', '600': '600', '700': '700' },
+          header ? 'bold' : 'normal',
+        )}
+        {numeric(header ? 'tableHeaderRowHeight' : 'tableBodyRowHeight', header ? '表头行高' : '表格行高', 0.1)}
+        {numeric(header ? 'tableHeaderLineHeight' : 'lineHeight', '字体行高', 0.1)}
+        {select(
+          header ? 'tableHeaderAlign' : 'textAlign',
+          '左右对齐',
+          { left: '左对齐', center: '居中', right: '右对齐', justify: '两端对齐' },
+          header ? body.textAlign : 'left',
+        )}
+        {select(
+          header ? 'tableHeaderVerticalAlign' : 'textContentVerticalAlign',
+          '上下对齐',
+          { top: '顶端对齐', middle: '居中', bottom: '底端对齐' },
+          header ? body.verticalAlign : 'middle',
+        )}
+        {color(header ? 'tableHeaderColor' : 'color', '字体颜色', header ? body.color : '#000000')}
+        {color(header ? 'tableHeaderBackground' : 'backgroundColor', '背景颜色', header ? '#e8e8e8' : t('透明'))}
+        {select(
+          header ? 'tableHeaderFontStyle' : 'fontStyle',
+          '字体样式',
+          { normal: '常规', italic: '斜体' },
+          header ? body.fontStyle : 'normal',
+        )}
+        {!header && numeric('letterSpacing', '字间距')}
+        <span style={{ gridColumn: '1/-1', color: theme.textSecondary, fontSize: 12 }}>{t('Table.RowHint')}</span>
+      </div>
+    );
+  }
   const border = (
     <div style={fieldGrid}>
-      {toggle('borderLeft', '左边框')}
-      {toggle('borderTop', '上边框')}
-      {toggle('borderRight', '右边框')}
-      {toggle('borderBottom', '下边框')}
-      {numeric('borderWidth', '边框大小', 0)}
-      {color('borderColor', '边框颜色')}
-      {choose('borderStyle', '边框样式', { solid: '实线', dashed: '虚线', dotted: '点线', double: '双线', none: '无' })}
-      {numeric('borderRadius', '圆角', 0)}
+      <BorderEditor item={item} onChange={(borderEdges) => update('borderEdges', borderEdges)} />
+      {!table && numeric('borderRadius', '圆角', 0)}
       {numeric('paddingLeft', '左内边距', 0)}
       {numeric('paddingTop', '上内边距', 0)}
       {numeric('paddingRight', '右内边距', 0)}
@@ -382,41 +432,64 @@ export function Inspector({ fields, item, onUpdate, onDelete, onBack, layoutLock
               onChange={(value) => update('textType', value)}
             />
           </Field>
-          {choose('barcodeMode', '条形码格式', {
-            CODE128: 'CODE128',
-            CODE39: 'CODE39',
-            EAN13: 'EAN13',
-            EAN8: 'EAN8',
-            UPC: 'UPC',
-            ITF: 'ITF',
-            ITF14: 'ITF14',
-            codabar: 'Codabar',
-          })}
-          {choose('barTextMode', '条码文本模式', { svg: 'SVG', text: '文本' })}
-          {numeric('barWidth', '条码宽度', 0)}
-          {toggle('barAutoWidth', '条码自动增宽')}
-          {choose('qrCodeLevel', '二维码容错率', { 0: 'M', 1: 'L', 2: 'H', 3: 'Q' })}
+          {kind === 'barcode' && (
+            <>
+              {choose('barcodeMode', '条形码格式', {
+                CODE128: 'CODE128',
+                CODE39: 'CODE39',
+                EAN13: 'EAN13',
+                EAN8: 'EAN8',
+                UPC: 'UPC',
+                ITF: 'ITF',
+                ITF14: 'ITF14',
+                codabar: 'Codabar',
+              })}
+              {choose('barTextMode', '条码文本模式', { svg: 'SVG', text: '文本' })}
+              {numeric('barWidth', '条码宽度', 0)}
+              {toggle('barAutoWidth', '条码自动增宽')}
+            </>
+          )}
+          {kind === 'qrcode' && (
+            <>
+              {choose('qrcodeType', '二维码类型', matrixTypes)}
+              {o.qrcodeType !== 'datamatrix' &&
+                choose('qrCodeLevel', '二维码容错率', { 0: 'M', 1: 'L', 2: 'H', 3: 'Q' })}
+            </>
+          )}
         </>
       )}
       {toggle('pageBreak', '强制分页')}
       {choose('showInPage', '显示规则', { all: '全部', first: '首页', last: '末页', odd: '奇数页', even: '偶数页' })}
       {choose('unShowInPage', '隐藏规则', { '': '不隐藏', first: '首页', last: '末页' })}
       {choose('axis', '拖动方向', { '': '自由拖动', x: '水平', y: '垂直' })}
-      {choose('upperCase', '转大小写', { '': '保持原样', 1: '大写', 2: '小写' }, true)}
-      {text('formatter', '格式化函数', 5, signature(item, 'formatter'))}
-      {text('styler', '样式函数', 5, signature(item, 'styler'))}
+      {['text', 'customText', 'longText'].includes(kind) &&
+        choose('upperCase', '转大小写', { '': '保持原样', 1: '大写', 2: '小写' }, true)}
+      {table && (
+        <>
+          {numeric('transform', '旋转角度')}
+          {numeric('zIndex', '元素层级')}
+          <div style={{ gridColumn: '1/-1', color: theme.textSecondary, fontSize: 12 }}>{t('Table.HooksHint')}</div>
+        </>
+      )}
+      {text('formatter', table ? '整表格式化函数' : '格式化函数', 5, signature(item, 'formatter'))}
+      {text('styler', table ? '整表样式函数' : '样式函数', 5, signature(item, 'styler'))}
     </div>
   );
 
   return (
     <>
-      {holder}
       <div style={{ overflowY: 'auto', minHeight: 0, flex: 1, padding: '0 14px 14px' }}>
         <Tabs
           size="small"
+          tabBarGutter={table ? 19 : 28}
           items={[
             { key: 'basic', label: t('基础'), children: basic },
-            { key: 'style', label: t('样式'), children: style },
+            ...(table
+              ? [
+                  { key: 'head', label: t('表头'), children: tableStyle(true) },
+                  { key: 'body', label: t('表体'), children: tableStyle(false) },
+                ]
+              : [{ key: 'style', label: t('样式'), children: style }]),
             { key: 'border', label: t('边框'), children: border },
             { key: 'advanced', label: t('高级'), children: advanced },
           ]}

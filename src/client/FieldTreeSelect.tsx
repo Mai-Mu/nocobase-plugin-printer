@@ -165,7 +165,7 @@ export function FieldTreeSelect<T extends string | string[] = string>({
       value={value}
       onChange={(next) => {
         setSearch('');
-        if (kind === 'rule' && typeof next === 'string') onChange?.(next, index.get(next));
+        if ((kind === 'rule' || kind === 'value') && typeof next === 'string') onChange?.(next, index.get(next));
         else onChange?.(next);
       }}
     />

@@ -1,10 +1,20 @@
 import React, { useState } from 'react';
-import { Button, Checkbox, Collapse, Input, InputNumber, Modal, Select, Space } from 'antd';
+import { Button, Checkbox, Collapse, Input, InputNumber, Modal, Select, Space, Typography } from 'antd';
 import { RotateRightOutlined, UndoOutlined } from '@ant-design/icons';
 import { useT } from '../locale';
-import { Field, fieldGrid } from './Inspector';
+import { Field, fieldGrid, PresetInput } from './Controls';
 import { Panel, ptPerMm } from './designer-derive';
-import { pageBounds, panelOffset, resizeGuides, showGuides } from '../engine/page-derive';
+import {
+  defaultNumberTop,
+  defaultPageFormat,
+  pageBounds,
+  pageFormatError,
+  pageNumberText,
+  panelOffset,
+  paperSizeLabel,
+  resizeGuides,
+  showGuides,
+} from '../engine/page-derive';
 
 const presets = [
   [100, 70],
@@ -18,16 +28,19 @@ const presets = [
   [100, 100],
   [100, 150],
   [210, 297],
+  [297, 210],
 ];
 
 export function PaperSettings({
   panel,
   documentMode,
+  canContinue,
   onCancel,
   onApply,
 }: {
   panel: Panel;
   documentMode: boolean;
+  canContinue: boolean;
   onCancel: () => void;
   onApply: (panel: Panel) => void;
 }) {
@@ -65,19 +78,24 @@ export function PaperSettings({
       />
     </Field>
   );
-  const number = (key: string, name: string, mm = false) => (
-    <Field label={t(name)}>
-      <InputNumber
-        aria-label={t(name)}
-        style={{ width: '100%' }}
-        step={mm ? 1 : 0.1}
-        min={mm ? 0.01 : undefined}
-        max={mm ? 2000 : undefined}
-        value={draft[key] == null ? null : Number(draft[key])}
-        onChange={(n) => set(key, n ?? undefined)}
-      />
-    </Field>
-  );
+  const number = (key: string, name: string, placeholder?: string) => {
+    const mm = key === 'width' || key === 'height';
+    return (
+      <Field label={t(name)}>
+        <InputNumber
+          aria-label={t(name)}
+          style={{ width: '100%' }}
+          step={mm ? 1 : 0.1}
+          min={mm ? 0.01 : 0}
+          max={mm ? 2000 : undefined}
+          placeholder={placeholder}
+          suffix={mm ? undefined : 'pt'}
+          value={draft[key] == null ? null : Number(draft[key])}
+          onChange={(n) => set(key, n ?? undefined)}
+        />
+      </Field>
+    );
+  };
   const { x, y } = panelOffset(draft);
   // 相反方向共用一个有符号的值，向左输入后自动清空向右输入，旧模板也能直接回显。
   const offsetInput = (name: string, key: 'leftOffset' | 'topOffset', sign: 1 | -1, gridArea: string) => {
@@ -99,6 +117,15 @@ export function PaperSettings({
     );
   };
   const dimensions = width + ' × ' + height + ' mm';
+  const formatError = pageFormatError(draft.paperNumberFormat);
+  const patterns = [
+    defaultPageFormat,
+    '${paperNo} / ${paperCount}',
+    '${paperNo}',
+    '— ${paperNo} —',
+    t('Paper.Page'),
+    t('Paper.PageOf'),
+  ];
   function apply() {
     const next = guides ? { ...draft, paperHeader, paperFooter } : draft;
     if (Number(panel.width) === width && Number(panel.height) === height) return onApply(next);
@@ -120,15 +147,21 @@ export function PaperSettings({
       onOk={apply}
       okText={t('应用')}
       cancelText={t('取消')}
-      okButtonProps={{ disabled: !(width > 0 && height > 0 && width <= 2000 && height <= 2000) }}
+      okButtonProps={{ disabled: !!formatError || !(width > 0 && height > 0 && width <= 2000 && height <= 2000) }}
     >
       <div style={{ ...fieldGrid, maxHeight: '64vh', overflowY: 'auto', padding: 2 }}>
         <Field wide label={t('纸张规格')}>
           <Space.Compact block>
             <Select
               style={{ flex: 1 }}
+              aria-label={t('纸张规格')}
               value={dimensions}
-              options={presets.map(([w, h]) => ({ value: w + ' × ' + h + ' mm', w, h }))}
+              options={presets.map(([w, h]) => ({
+                value: w + ' × ' + h + ' mm',
+                label: paperSizeLabel(w, h, t),
+                w,
+                h,
+              }))}
               onChange={(_, choice: any) => resize(choice.w, choice.h)}
             />
             <Button icon={<RotateRightOutlined />} onClick={() => resize(height, width)}>
@@ -136,8 +169,8 @@ export function PaperSettings({
             </Button>
           </Space.Compact>
         </Field>
-        {number('width', '宽度（mm）', true)}
-        {number('height', '高度（mm）', true)}
+        {number('width', '宽度（mm）')}
+        {number('height', '高度（mm）')}
         <Field wide label={t('画板偏移') + '（pt）'}>
           <div
             style={{
@@ -182,6 +215,7 @@ export function PaperSettings({
         )}
         <Collapse
           ghost
+          defaultActiveKey={formatError ? ['pagination'] : []}
           style={{ gridColumn: '1 / -1' }}
           items={[
             {
@@ -190,25 +224,39 @@ export function PaperSettings({
               children: (
                 <div style={fieldGrid}>
                   <Checkbox
+                    style={{ gridColumn: documentMode ? undefined : '1 / -1' }}
                     checked={!draft.paperNumberDisabled}
                     onChange={(e) => set('paperNumberDisabled', !e.target.checked)}
                   >
                     {t('显示页码')}
                   </Checkbox>
-                  <Checkbox
-                    checked={!!draft.paperNumberContinue}
-                    onChange={(e) => set('paperNumberContinue', e.target.checked)}
-                  >
-                    {t('连续页码')}
-                  </Checkbox>
-                  {number('paperNumberLeft', '横坐标')}
-                  {number('paperNumberTop', '纵坐标')}
+                  {documentMode && (
+                    <>
+                      <Checkbox
+                        disabled={!canContinue}
+                        checked={canContinue && draft.paperNumberContinue === true}
+                        onChange={(e) => set('paperNumberContinue', e.target.checked)}
+                      >
+                        {t('连续页码')}
+                      </Checkbox>
+                      <Typography.Text type="secondary" style={{ gridColumn: '1 / -1', fontSize: 12 }}>
+                        {t('Paper.ContinueHint')}
+                      </Typography.Text>
+                    </>
+                  )}
+                  {number('paperNumberLeft', '横坐标', t('Paper.AutoRight'))}
+                  {number('paperNumberTop', '纵坐标', String(defaultNumberTop(height)))}
                   <Field wide label={t('页码格式')}>
-                    <Input
+                    <PresetInput
+                      label={t('页码格式')}
                       value={draft.paperNumberFormat}
-                      placeholder={'${paperNo}-${paperCount}'}
-                      onChange={(e) => set('paperNumberFormat', e.target.value)}
+                      placeholder={defaultPageFormat}
+                      options={patterns.map((value) => ({ value, label: pageNumberText(value, 1, 10) }))}
+                      onChange={(value) => set('paperNumberFormat', value)}
                     />
+                    <Typography.Text type={formatError ? 'danger' : 'secondary'} style={{ fontSize: 12 }}>
+                      {formatError ? t(formatError) : t('Paper.NumberHint')}
+                    </Typography.Text>
                   </Field>
                 </div>
               ),

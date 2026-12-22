@@ -1,7 +1,7 @@
 import type { PrintGroup } from '../../common/contracts';
 import { parseTemplate } from '../engine/template';
 import { defaults, loadLayout, planSheet, printJob, Translate } from './layout-derive';
-import { drawSheets, labelRenderer, paginate } from './sheets';
+import { businessRenderers, drawSheets, paginate } from './sheets';
 
 export function unwrapPrintGroup(group: PrintGroup, t: Translate) {
   const source = typeof group.template === 'string' ? group.template : JSON.stringify(group.template);
@@ -14,18 +14,28 @@ export function printRuns(group: PrintGroup, t: Translate) {
   const documentMode = group.category === 'DOCUMENT';
   if (!group.data.length) throw new Error(t('Print.NoData'));
   const chunks = documentMode && panels.length > 1 ? group.data.map((row) => [row]) : [group.data];
-  return chunks.flatMap((rows) =>
-    panels.map((panel: any) => {
+  const renderers = businessRenderers(panels, t, documentMode);
+  return chunks.flatMap((rows, index) =>
+    panels.map((panel: any, panelIndex: number) => {
       const label = { width: Number(panel.width), height: Number(panel.height) };
       if (!panel.printElements.length) throw new Error(t('Print.NoContent'));
       const layout = documentMode ? defaults(label) : loadLayout(label, group.layout);
       const job = printJob(planSheet(label, layout, t), 'batch', rows, 1, t);
-      return { label, job, render: labelRenderer(panel, t, { documentMode, business: true }) };
+      return {
+        label,
+        job,
+        ids: chunks.length === 1 ? group.ids : group.ids?.slice(index, index + 1),
+        render: renderers[panelIndex],
+      };
     }),
   );
 }
 
-export async function printBusiness(groups: PrintGroup[], t: Translate): Promise<void> {
+export async function printBusiness(
+  groups: PrintGroup[],
+  t: Translate,
+  beforePrint: () => Promise<void>,
+): Promise<void> {
   if (!groups.length) throw new Error(t('Print.NoData'));
   const frame = document.createElement('iframe');
   frame.title = t('Print.Document');
@@ -42,9 +52,13 @@ export async function printBusiness(groups: PrintGroup[], t: Translate): Promise
     for (const group of groups) {
       try {
         for (const run of printRuns(group, t)) {
-          const job = group.category === 'DOCUMENT' ? await paginate(run.job, run.render, controller.signal) : run.job;
+          const job =
+            group.category === 'DOCUMENT'
+              ? await paginate(run.job, run.render, controller.signal, run.ids, t)
+              : run.job;
           const { error } = await drawSheets(frame, job, run.label, run.render, {
             signal: controller.signal,
+            ids: run.ids,
             t,
             groupIndex: groupIndex++,
             colors: { accent: 'Highlight', danger: 'Mark', border: 'CanvasText', shadow: 'none' },
@@ -56,7 +70,9 @@ export async function printBusiness(groups: PrintGroup[], t: Translate): Promise
       }
     }
     const win = frame.contentWindow;
-    if (!win) throw new Error(t('Print.Unavailable'));
+    if (!win || typeof win.print !== 'function') throw new Error(t('Print.Unavailable'));
+    // 全部纸页和资源就绪后才提交计次。继续使用这份文档，不再执行模板脚本。
+    await beforePrint();
     win.addEventListener('afterprint', cleanup, { once: true });
     win.print();
   } catch (error) {

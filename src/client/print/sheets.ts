@@ -1,6 +1,7 @@
 import printCss from '../engine/print-css';
+import type { Id } from '../../common/contracts';
 import { preparePreview } from '../engine/template';
-import { renderPanel } from '../engine/page-derive';
+import { pageNumberStyle, pageNumberText, renderPanel } from '../engine/page-derive';
 import { renderLabel } from '../engine/render-label';
 import { Box, Job, Paper, Plan, Row, Translate, overflow, overlaps, pageRange } from './layout-derive';
 
@@ -13,6 +14,7 @@ export interface Notice {
 }
 interface RenderOptions {
   signal: AbortSignal;
+  ids?: Id[];
   page?: number;
   groupIndex?: number;
   t: Translate;
@@ -33,12 +35,12 @@ function initialize(doc: Document, plan: Plan, colors: RenderOptions['colors']) 
     .sheet + .sheet { break-before: page; }
     .sheet .hiprint-printPaper { position: absolute; overflow: visible;
       page-break-after: auto; margin: 0; padding: 0; border: none; }
-    .hiqrcode_imgcode > svg { display: block; }
+    /* Chrome 打印时会把 SVG 视口边界分别取整，部分列会少近一个像素。预览和打印都只按整张纸裁切。 */
+    .hiqrcode_imgcode > svg { display: block; overflow: visible; }
     @media screen {
       body.preview { height: 100vh; display: grid; place-content: center; overflow: hidden; }
       .preview .sheet { box-shadow: 0 0 0 var(--line) ${colors.border}, ${colors.shadow}; }
-      /* 避免根 SVG 的像素取整裁掉最外层码点。整张纸仍由 .sheet 裁切。 */
-      .preview .hiqrcode_imgcode > svg { overflow: visible; shape-rendering: crispEdges; }
+      .preview .hiqrcode_imgcode > svg { shape-rendering: crispEdges; }
       .guide { position: absolute; pointer-events: none; box-sizing: border-box;
         outline: 1px dashed ${colors.accent}; outline-offset: -1px; opacity: .65; }
       .guide.risk { outline: 2px solid ${colors.danger}; outline-offset: -2px; opacity: 1; }
@@ -95,13 +97,22 @@ export function labelRenderer(panel: any, t: Translate, { documentMode = false, 
       for (const { options } of codes) {
         if (!String(prepared.data[options.field] ?? '').trim()) throw new Error(t('Print.MissingCode'));
       }
-      const nodes: HTMLElement[] = await renderLabel(prepared.template, prepared.data);
+      const nodes: HTMLElement[] = await renderLabel(prepared.template, prepared.data, t);
       const papers = nodes.flatMap((node) => Array.from(node.querySelectorAll<HTMLElement>('.hiprint-printPaper')));
       if (!papers.length || (!documentMode && papers.length !== 1)) throw new Error(t('Print.MultiplePages'));
       if (codes.length > papers.reduce((n, paper) => n + paper.querySelectorAll('svg,canvas').length, 0)) {
         throw new Error(t('Print.BadCode'));
       }
-      for (const paper of papers) {
+      for (const [index, paper] of papers.entries()) {
+        // HiPrint 把坐标 0 当成空值，长页码还会在纸张边缘换行。与画布共用以纸张为基准的定位。
+        if (!prepared.template.panels[0].paperNumberDisabled) {
+          const number =
+            paper.querySelector<HTMLElement>('.hiprint-paperNumber') || paper.ownerDocument.createElement('span');
+          number.className = 'hiprint-paperNumber';
+          number.textContent = pageNumberText(panel.paperNumberFormat, index + 1, papers.length);
+          Object.assign(number.style, pageNumberStyle(panel));
+          paper.append(number);
+        }
         // cloneNode 不复制 canvas 像素，先固化码图。
         for (const canvas of Array.from(paper.querySelectorAll('canvas'))) {
           const image = document.createElement('img');
@@ -136,12 +147,60 @@ export function labelRenderer(panel: any, t: Translate, { documentMode = false, 
   return Object.assign(render, { pages });
 }
 
+// 只串联同一条记录中明确勾选了接续的相邻画板。预览与打印复用每块画板的实际分页数，
+// 包括隐藏了页码的纸页，但不提前排版其他记录，也不跨份数或模板计数。
+export function businessRenderers(panels: any[], t: Translate, documentMode: boolean) {
+  const renderers = panels.map((panel) => labelRenderer(panel, t, { documentMode, business: true }));
+  if (!documentMode || !panels.some((panel, i) => i > 0 && panel.paperNumberContinue === true)) return renderers;
+  let group: typeof renderers = [];
+  return renderers.map((render, index) => {
+    if (panels[index].paperNumberContinue !== true) group = [];
+    const sequence = group;
+    const position = sequence.push(render) - 1;
+    const counts = new WeakMap<Row, { offset: number; total: number }>();
+    async function numbered(row: Row, i: number, groupIndex = 0, subpage = 0) {
+      const paper = await render(row, i, groupIndex, subpage);
+      if (sequence.length === 1) return paper;
+      const mark = paper.querySelector<HTMLElement>('.hiprint-paperNumber');
+      if (!mark || mark.style.display === 'none') return paper;
+      if (!counts.has(row)) {
+        let total = 0;
+        let offset = 0;
+        for (const [n, part] of sequence.entries()) {
+          if (n === position) offset = total;
+          total += (await part.pages(row)).length;
+        }
+        counts.set(row, { offset, total });
+      }
+      const { offset, total } = counts.get(row);
+      mark.textContent = pageNumberText(panels[index].paperNumberFormat, offset + subpage + 1, total);
+      return paper;
+    }
+    return Object.assign(numbered, { pages: render.pages });
+  });
+}
+
+function recordLabel(id: Id | undefined, index: number, t: Translate) {
+  return id != null ? t('数据 ID') + ' ' + id : t('Print.RenderError') + ' #' + (index + 1);
+}
+
 // 单据按实际排版得到的纸页数展开。copies 只重复纸页序列，不重复执行用户函数。
-export async function paginate(job: Job, render: ReturnType<typeof labelRenderer>, signal: AbortSignal) {
+export async function paginate(
+  job: Job,
+  render: ReturnType<typeof labelRenderer>,
+  signal: AbortSignal,
+  ids?: Id[],
+  t: Translate = (key) => key,
+) {
   const pages: { row: Row; subpage: number }[] = [];
-  for (const row of job.rows) {
+  for (const [index, row] of job.rows.entries()) {
     signal.throwIfAborted();
-    const papers = await render.pages(row);
+    let papers: HTMLElement[];
+    try {
+      papers = await render.pages(row);
+    } catch (error) {
+      throw new Error(recordLabel(ids?.[index], index, t) + ' · ' + error.message);
+    }
     papers.forEach((_, subpage) => pages.push({ row, subpage }));
   }
   const count = pages.length * (job.count / job.rows.length);
@@ -163,6 +222,13 @@ function inspectSheet(sheet: HTMLElement, plan: Plan, label: Paper, t: Translate
     };
     const check = (node: Element, code: boolean) => {
       const rect = node.getBoundingClientRect();
+      if (
+        !code &&
+        node.hasAttribute('data-layout-limit') &&
+        rect.height * 0.75 > Number(node.getAttribute('data-layout-limit')) + 0.1
+      ) {
+        issue('error', t('Print.LayoutChanged'));
+      }
       const box = {
         left: pos.left + (rect.left - paperRect.left) / pxPerMm,
         top: pos.top + (rect.top - paperRect.top) / pxPerMm,
@@ -181,7 +247,9 @@ function inspectSheet(sheet: HTMLElement, plan: Plan, label: Paper, t: Translate
         issue(code ? 'error' : 'warning', `${detail} · ${t(edge)} ${distance.toFixed(2)} mm`);
       }
     };
-    paper.querySelectorAll('.hiprint-printElement').forEach((el) => check(el, false));
+    paper.querySelectorAll<HTMLElement>('.hiprint-printElement, .hiprint-paperNumber').forEach((el) => {
+      if (el.style.display !== 'none') check(el, false);
+    });
     paper.querySelectorAll('svg, img[data-code]').forEach((el) => check(el, true));
     if (overflow({ ...label, ...pos }, plan, rounding).length) notice.warning ||= t('Print.Edge');
     if (paper.querySelector('img:not([data-code]), [style*="rotate"]')) notice.warning ||= t('Print.Complex');
@@ -235,7 +303,7 @@ export async function drawSheets(
   job: Job,
   label: Paper,
   render: ReturnType<typeof labelRenderer>,
-  { page, signal, t, colors, groupIndex = 0 }: RenderOptions,
+  { page, signal, t, colors, groupIndex = 0, ids }: RenderOptions,
 ): Promise<Notice> {
   const { plan, rows } = job;
   const doc = frame.contentDocument;
@@ -260,11 +328,12 @@ export async function drawSheets(
       signal.throwIfAborted();
       const { left, top } = plan.position(i);
       let paper: HTMLElement;
+      const entry = job.documents?.[i % job.documents.length];
       try {
-        const entry = job.documents?.[i % job.documents.length];
         paper = await render(entry?.row ?? rows[i % rows.length], i, groupIndex, entry?.subpage);
       } catch (error) {
-        throw new Error(`${t('Print.RenderError')} #${i + 1} · ${error.message}`);
+        const index = entry ? rows.indexOf(entry.row) : i % rows.length;
+        throw new Error(recordLabel(ids?.[index], i, t) + ' · ' + error.message);
       }
       signal.throwIfAborted();
       paper.dataset.index = String(i);

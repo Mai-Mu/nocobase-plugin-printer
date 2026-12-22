@@ -80,8 +80,8 @@ export function newItem(panel: Panel, kind: Kind, title: string, position?: { le
   if (table) {
     options.columns = [
       [
-        { field: 'id', title: 'ID' },
-        { field: 'name', title },
+        { field: 'id', title: 'ID', autoTitle: 'ID' },
+        { field: 'name', title, autoTitle: title },
       ],
     ];
     options.testData = '[{"id":1,"name":"Demo"}]';
@@ -94,7 +94,24 @@ export function newItem(panel: Panel, kind: Kind, title: string, position?: { le
 export function patchItem(item: Item, patch: Item['options']): Item {
   const options = { ...item.options, ...patch };
   for (const key of Object.keys(patch)) if (patch[key] === undefined) delete options[key];
+  // 普通文本通常只有一行高，切换成码图时沿用新建码图的隐藏码值设置。
+  // 仅撤销自动设置的隐藏标记，用户明确选择的显示方式不受影响。
+  if ('hideTitle' in patch) delete options.autoHideCodeTitle;
+  else if ('textType' in patch) {
+    if (['barcode', 'qrcode'].includes(patch.textType)) {
+      if (options.hideTitle == null && !['barcode', 'qrcode'].includes(kindOf(item))) {
+        options.hideTitle = true;
+        options.autoHideCodeTitle = true;
+      }
+    } else if (options.autoHideCodeTitle) {
+      delete options.hideTitle;
+      delete options.autoHideCodeTitle;
+    }
+  }
   const descriptor = item.printElementType;
+  if ('textType' in patch && !descriptor?.type && /^defaultModule\.(barcode|qrcode)$/.test(item.tid || '')) {
+    return { ...item, tid: 'defaultModule.text', options };
+  }
   if (descriptor && (('field' in patch && 'field' in descriptor) || 'textType' in patch)) {
     const next = { ...descriptor };
     if ('field' in patch) delete next.field;

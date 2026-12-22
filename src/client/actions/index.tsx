@@ -33,7 +33,7 @@ const Preview = React.lazy(() => loadPreview().then((m) => ({ default: m.Preview
 const ChooseTemplate = React.lazy(() => loadPreview().then((m) => ({ default: m.ChooseTemplate })));
 const settingsName = 'actionSettings:printer';
 type Request = ReturnType<typeof printRequest>;
-type Job = { groups: PrintGroup[] };
+type Job = { groups: PrintGroup[]; snapshot: { at: string; digest: string } };
 
 function Initializer({ rowAction = false }: { rowAction?: boolean }) {
   const { insert } = useSchemaInitializer();
@@ -71,7 +71,7 @@ const PrinterAction = withDynamicSchemaProps(
     const t = useT();
     const [editing, setEditing] = useState(false);
     const [manual, setManual] = useState<{ ids: Id[]; matches: Match[] }>();
-    const [preview, setPreview] = useState<{ request: Request; items: ReturnType<typeof previewPages> }>();
+    const [preview, setPreview] = useState<{ request: Request; items: ReturnType<typeof previewPages>; job: Job }>();
     const [busy, setBusy] = useState(false);
     const lock = useRef(false);
     const Component = rowAction ? Action.Link : Action;
@@ -103,28 +103,31 @@ const PrinterAction = withDynamicSchemaProps(
       }
     }
 
-    async function issue(request: Request) {
-      // 打印器加载成功后才提交。服务端已记账时即关闭预览，避免渲染失败后误发第二个批次。
+    async function issue(request: Request, job: Job) {
       const { printBusiness } = await import('../print');
-      const { groups } = await api.post<Job>('issue', request);
-      setPreview(undefined);
-      setManual(undefined);
-      // 下发已提交，刷新当前表的打印次数。刷新失败不能再发一次任务。
-      service?.refresh?.();
+      let recorded = false;
       try {
-        await printBusiness(groups, t);
-      } catch (e) {
-        throw new Error(t('已生成打印记录，请从记录中补打') + ' · ' + errorText(e));
+        await printBusiness(job.groups, t, async () => {
+          await api.post('issue', { ...request, snapshot: job.snapshot });
+          recorded = true;
+          setPreview(undefined);
+          setManual(undefined);
+        });
+      } catch (error) {
+        if (recorded) throw new Error(t('已生成打印记录，请从记录中补打') + ' · ' + errorText(error));
+        throw error;
+      } finally {
+        if (recorded) service?.refresh?.();
       }
     }
 
     async function prepare(ids: Id[], choice?: string) {
       const request = printRequest(config, ids, choice);
-      if (!config.previewBeforePrint) return issue(request);
+      if (!config.previewBeforePrint) return issue(request, await api.post<Job>('prepare', request));
       const [result] = await Promise.all([api.post<Job>('prepare', request), loadPreview()]);
       const items = previewPages(result.groups, request.previewFields);
       if (!items.length) throw new Error(t('没有可打印的数据'));
-      setPreview({ items, request });
+      setPreview({ items, request, job: result });
     }
 
     async function start() {
@@ -179,7 +182,7 @@ const PrinterAction = withDynamicSchemaProps(
                 collectionName={preview.request.collectionName}
                 busy={busy}
                 onClose={() => setPreview(undefined)}
-                onPrint={() => run(() => issue(preview.request))}
+                onPrint={() => run(() => issue(preview.request, preview.job))}
               />
             )}
           </Suspense>

@@ -15,7 +15,11 @@ async function beforeBuild() {
         const lib = module.default?.hiprint ? module.default : module;
         lib.disAutoConnect();
         lib.hiprint.init({providers: [new lib.defaultElementTypeProvider()]});
-        window.createLabel = (template, data) => new lib.hiprint.PrintTemplate({template}).getHtml(data).get();
+        window.createLabel = (template, data, configure) => {
+          const job = new lib.hiprint.PrintTemplate({template});
+          configure?.(job.getPanel(0));
+          return job.getHtml(data).get();
+        };
       `,
       resolveDir: __dirname,
     },

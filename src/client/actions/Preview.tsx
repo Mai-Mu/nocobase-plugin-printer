@@ -92,6 +92,10 @@ export function Preview({ items, collectionName, initialPage = 0, history, busy,
   const [jump, setJump] = useState<string>();
   const [ready, setReady] = useState(false);
   const { group: item, rows, page, records } = useMemo(() => items.at(index), [items, index]);
+  const ids = useMemo(
+    () => (item.category === 'DOCUMENT' || history ? records.map((record) => record.sourceId) : item.ids),
+    [item, records, history],
+  );
   const layout = item.category === 'LABEL' && item.layout?.enabled === true ? item.layout : undefined;
   const unit = items.joined ? t('Print.Page') : t('记录');
   const parsed = useMemo(() => {
@@ -236,6 +240,7 @@ export function Preview({ items, collectionName, initialPage = 0, history, busy,
             key={index}
             template={parsed.template}
             data={rows}
+            ids={ids}
             sheet={page}
             layout={layout}
             category={item.category}
