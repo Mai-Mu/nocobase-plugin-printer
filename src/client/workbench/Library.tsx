@@ -29,18 +29,27 @@ import { exampleData } from '../samples/example-data';
 type DesignSession = { Editor: typeof import('./Editor').default; draft: Draft };
 const TemplateOptions = React.lazy(() => import('./TemplateOptions').then((m) => ({ default: m.TemplateOptions })));
 
+function savedDraft(record: Saved, t: ReturnType<typeof useT>): Draft {
+  const { source, template } = parseTemplate(JSON.stringify(record.template), t);
+  return { record, source, parsedTemplate: template, name: record.name, data: exampleData(template) };
+}
+
 export function Library({
   api,
   settings,
   collections,
   refresh,
   revision,
+  linkedCode,
+  onLinked,
 }: {
   api: LibraryAPI;
   settings: Settings;
   collections: PrinterCollection[];
   refresh: () => void;
   revision: number;
+  linkedCode?: string;
+  onLinked?: () => void;
 }) {
   const t = useT();
   const ut = useKitTheme();
@@ -98,31 +107,44 @@ export function Library({
     return () => controller.abort();
   }, [api, query, filters, revision]);
 
-  async function perform(fn: () => Promise<void>) {
-    setBusy(true);
-    try {
-      await fn();
-    } catch (e) {
-      toast.error(errorText(e));
-    } finally {
-      setBusy(false);
-    }
-  }
+  const perform = React.useCallback(
+    async (fn: () => Promise<void>, signal?: AbortSignal) => {
+      setBusy(true);
+      try {
+        await fn();
+      } catch (e) {
+        if (!signal?.aborted) toast.error(errorText(e));
+      } finally {
+        if (!signal?.aborted) setBusy(false);
+      }
+    },
+    [toast],
+  );
 
-  function design(prepare: () => Draft | Promise<Draft>) {
-    return perform(async () => {
-      // 编辑器代码与模板详情并行加载，失败留在列表，重试时重新取最新记录。
-      const [{ default: Editor }, draft] = await Promise.all([import('./Editor'), prepare()]);
-      setSession({ Editor, draft });
+  const design = React.useCallback(
+    (prepare: () => Draft | Promise<Draft>, signal?: AbortSignal) => {
+      return perform(async () => {
+        // 编辑器代码与模板详情并行加载，失败留在列表，重试时重新取最新记录。
+        const [{ default: Editor }, draft] = await Promise.all([import('./Editor'), prepare()]);
+        if (!signal?.aborted) setSession({ Editor, draft });
+      }, signal);
+    },
+    [perform],
+  );
+
+  // 链接只消费一次，按编码从服务端取详情，避免依赖列表当前页或重复打开已关闭的编辑器。
+  useEffect(() => {
+    if (!linkedCode) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    void design(async () => savedDraft(await api.get({ code: linkedCode }, signal), t), signal).then(() => {
+      if (!signal.aborted) onLinked?.();
     });
-  }
+    return () => controller.abort();
+  }, [linkedCode, api, onLinked, design, t]);
 
   function edit(row: Summary) {
-    return design(async () => {
-      const record = await api.get(row.id);
-      const { source, template } = parseTemplate(JSON.stringify(record.template), t);
-      return { record, source, parsedTemplate: template, name: record.name, data: exampleData(template) };
-    });
+    return design(async () => savedDraft(await api.get(row.id), t));
   }
 
   function remove(row: Summary) {

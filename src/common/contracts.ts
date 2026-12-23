@@ -42,6 +42,7 @@ export interface Mapping extends Entity {
   details: MappingDetail[];
 }
 export interface Settings {
+  canManageMcp?: boolean;
   types: PrintType[];
   models: PrintModel[];
   mappings: Mapping[];

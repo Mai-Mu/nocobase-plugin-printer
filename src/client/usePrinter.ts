@@ -18,7 +18,9 @@ export function usePrinterAPI(uid?: string) {
       post: async (action, values = {}) => (await resource[action]({ ...scope, values })).data.data,
       list: async (page, search, signal, filters) =>
         (await resource.list({ ...scope, page, pageSize, search, ...filters }, { signal })).data,
-      get: async (id) => (await resource.get({ ...scope, id })).data.data,
+      get: async (target, signal) =>
+        (await resource.get({ ...scope, ...(typeof target === 'object' ? target : { id: target }) }, { signal })).data
+          .data,
       write: async (action, values) =>
         (
           await resource[action]({

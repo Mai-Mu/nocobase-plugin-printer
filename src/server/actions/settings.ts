@@ -43,7 +43,7 @@ const settings = withTransaction(async (ctx, next) => {
       .filter((d) => String(d.mappingId) === String(mapping.id))
       .map(({ modelField, collectionField }) => ({ modelField, collectionField }));
   const templates = await list(tables.template, ['id', 'code', 'name', 'typeCode', 'enabled']);
-  ctx.body = { types, models, mappings, templates };
+  ctx.body = { types, models, mappings, templates, canManageMcp: ctx.state.currentRoles?.includes('root') === true };
   await next();
 });
 

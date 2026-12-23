@@ -3,7 +3,7 @@ import { Context, DEFAULT_PAGE, DEFAULT_PER_PAGE, Next } from '@nocobase/actions
 import { withTransaction } from '@orchisky/core';
 import { extractFields } from '../../common/resolve';
 import { legacyFields } from '../dependencies';
-import { tables } from '../tables';
+import { mcpTables, tables } from '../tables';
 import { lookup } from './settings';
 import {
   body,
@@ -113,8 +113,14 @@ const get = withTransaction(async (ctx, next) => {
   await next();
 });
 
-async function insert(ctx: Context, name: string, template: unknown, layout?: unknown, source?: any) {
-  const input = body(ctx);
+async function insert(
+  ctx: Context,
+  input: Record<string, unknown>,
+  name: string,
+  template: unknown,
+  layout?: unknown,
+  source?: any,
+) {
   const code = input.code ? readName(ctx, input.code) : 'TPL-' + randomBytes(8).toString('hex').toUpperCase();
   const meta = await metadata(ctx, template, input, source);
   if (await ctx.db.getRepository(templates).count({ ...options(ctx), filter: { code } })) duplicate(ctx);
@@ -131,11 +137,17 @@ async function insert(ctx: Context, name: string, template: unknown, layout?: un
   return { ...row.toJSON(), layout: layout ?? null };
 }
 
+export function insertLabelDraft(ctx: Context, name: string, template: unknown) {
+  readPanels(ctx, template);
+  return insert(ctx, { category: 'LABEL', enabled: false, typeCode: null }, name, template);
+}
+
 const create = withTransaction(async (ctx, next) => {
-  const { name, template, layout } = body(ctx);
+  const input = body(ctx);
+  const { name, template, layout } = input;
   readPanels(ctx, template);
   const config = layout == null ? null : readLayout(ctx, layout, template);
-  ctx.body = await insert(ctx, readName(ctx, name), template, config);
+  ctx.body = await insert(ctx, input, readName(ctx, name), template, config);
   await next();
 });
 
@@ -144,7 +156,7 @@ const copy = withTransaction(async (ctx, next) => {
   const row = await loadTemplate(ctx, { id: positiveInt(ctx, values.id) }, true);
   const source = await details(ctx, row);
   const name = readName(ctx, values.name ?? source.name.slice(0, 113) + ' (' + ctx.t('Copy') + ')');
-  ctx.body = await insert(ctx, name, source.template, source.layout, source);
+  ctx.body = await insert(ctx, values, name, source.template, source.layout, source);
   await next();
 });
 
@@ -204,6 +216,7 @@ const saveLayout = withTransaction(async (ctx, next) => {
 const destroy = withTransaction(async (ctx, next) => {
   const { id } = await checkVersion(ctx, body(ctx));
   await ctx.db.getRepository(layouts).destroy({ ...options(ctx), filter: { templateId: id } });
+  await ctx.db.getRepository(mcpTables.drafts).destroy({ ...options(ctx), filter: { templateId: id } });
   await ctx.db.getRepository(templates).destroy({ ...options(ctx), filterByTk: id });
   ctx.body = { id };
   await next();

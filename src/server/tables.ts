@@ -10,3 +10,10 @@ export const tables = {
   reprintLog: 'o_printer_reprint_log',
   layout: 'o_printer_layout',
 } as const;
+
+// 服务内部表不通过 db2cm 登记，不向业务表选择器提供字段。
+export const mcpTables = {
+  settings: 'o_printer_mcp_settings',
+  keys: 'o_printer_mcp_keys',
+  drafts: 'o_printer_mcp_drafts',
+} as const;

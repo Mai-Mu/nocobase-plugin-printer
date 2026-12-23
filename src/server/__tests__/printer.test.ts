@@ -11,10 +11,11 @@ delete process.env.DB_SCHEMA;
 delete process.env.DB_TEST_PREFIX;
 
 import { mockServer, MockServer, ExtendedAgent } from '@nocobase/test';
+import type { BelongsToManyRepository } from '@nocobase/database';
 import { registerPrinterCollections } from '../catalog';
 import UpgradePrinter from '../migrations/20261216000001-print-settings';
-import { tables } from '../tables';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { mcpTables, tables } from '../tables';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 const page = { pageUid: 'printPage', blockUid: 'printBlock' };
 const template = {
@@ -211,7 +212,7 @@ describe('打印工作台接口', () => {
   });
 
   it('底表的普通读写和隐式写入接口不可绕过页面', async () => {
-    for (const name of Object.values(tables)) {
+    for (const name of [...Object.values(tables), ...Object.values(mcpTables)]) {
       expect((await root.resource(name).list()).status).toBe(403);
       expect((await root.resource(name).firstOrCreate()).status).toBe(403);
       expect((await member.resource(name).list()).status).toBe(403);
@@ -590,5 +591,289 @@ describe('打印工作台接口', () => {
     } finally {
       detail.removeHook('beforeCreate', 'printer-test-failure');
     }
+  });
+
+  describe('远程标签草稿', () => {
+    const origin = 'http://localhost:13000';
+    const pageUrl = origin + '/admin/printPage';
+    const identity = {
+      customerCode: 'demoa',
+      customerName: '示例甲厂',
+      environmentCode: 'test',
+      environmentName: '测试环境',
+      production: false,
+    };
+    const target = 'orchisky_printer_demoa_test';
+    const uri = (action = 'mcp', connection = target) => {
+      const base = (app.resourceManager.options.prefix || '').replace(/\/+$/, '') + '/printer:' + action;
+      return action === 'mcp' && connection ? base + '?printerTarget=' + connection : base;
+    };
+    const manage = (actor: ExtendedAgent, action: string, values = {}) =>
+      actor.post(uri(action)).set('Origin', origin).query(page).send(values);
+    const issue = async (actor: ExtendedAgent, name: string) => {
+      const res = await manage(actor, 'mcpCreateKey', { name, pageUrl });
+      expect(res.status, JSON.stringify(res.body.errors)).toBe(200);
+      return res.body.data;
+    };
+    const rpc = (token: string, method: string, params = {}, connection = target) =>
+      app
+        .agent()
+        .post(uri('mcp', connection))
+        .set('Accept', 'application/json, text/event-stream')
+        .set('Authorization', 'Bearer ' + token)
+        .send({ jsonrpc: '2.0', id: 1, method, params });
+    const args = {
+      name: '标签导入用例',
+      widthMm: 50,
+      heightMm: 30,
+      elements: [
+        { kind: 'text', text: '物料示例', xMm: 1, yMm: 1, widthMm: 30, heightMm: 6 },
+        { kind: 'qrcode', xMm: 2, yMm: 9, widthMm: 15, heightMm: 15 },
+      ],
+    };
+    const invoke = (token: string, input: any, connection = target) =>
+      rpc(token, 'tools/call', { name: 'create_label_draft', arguments: input }, connection);
+    const call = (token: string, input: any, connection = target) =>
+      invoke(token, { operation: 'create', target: connection, ...input }, connection);
+    afterEach(async () => {
+      // 独立内存库中还原每个实例的初始状态，包含已失去 root 权限的测试用户。
+      await app.db.getRepository(mcpTables.keys).destroy({ filter: { id: { $gt: 0 } } });
+      await app.db.getRepository(mcpTables.settings).destroy({ filterByTk: 'labelDraft' });
+    });
+
+    it('总开关默认关闭，普通角色和业务按钮不能管理密钥', async () => {
+      const settings = await post('mcpSettings', {});
+      expect(settings.body.data).toEqual({ enabled: false, keys: [], identity: null });
+      expect((await post('mcpToggle', { enabled: true })).status).toBe(400);
+      expect((await post('settings', {})).body.data.canManageMcp).toBe(true);
+      expect((await member.resource('printer').settings(page)).body.data.canManageMcp).toBe(false);
+      expect((await manage(root, 'mcpCreateKey', { name: '未启用', pageUrl })).status).toBe(403);
+      for (const action of ['mcpSettings', 'mcpSaveIdentity', 'mcpToggle', 'mcpCreateKey', 'mcpRevokeKey']) {
+        expect((await manage(member, action, { enabled: true })).status).toBe(403);
+      }
+      expect(
+        (await root.resource('printer').mcpToggle({ ...page, blockUid: 'printAction', values: { enabled: true } }))
+          .status,
+      ).toBe(403);
+      expect((await app.agent().post(uri()).send({})).status).toBe(401);
+      expect((await root.post(uri()).send({})).status).toBe(401);
+    });
+
+    it('本机 Umi 代理改写 Origin 和 Host 时核对原始页面来源，草稿链接仍使用前端地址', async () => {
+      await post('mcpSaveIdentity', identity);
+      await post('mcpToggle', { enabled: true });
+      const host = '127.0.0.1:13001';
+      const proxied = (url = pageUrl) =>
+        manage(root, 'mcpCreateKey', { name: '本机代理', pageUrl: url })
+          .set('Host', host)
+          .set('Origin', 'http://' + host)
+          .set('Sec-Fetch-Site', 'same-origin');
+      try {
+        vi.stubEnv('IS_DEV_CMD', 'false');
+        expect((await proxied().set('Referer', pageUrl)).status).toBe(400);
+        vi.stubEnv('IS_DEV_CMD', 'true');
+        expect((await proxied()).status).toBe(400);
+        expect((await proxied().set('Referer', 'http://localhost:13002/admin')).status).toBe(400);
+        expect((await proxied().set('Referer', pageUrl).set('Origin', 'null')).status).toBe(400);
+        expect((await proxied().set('Referer', pageUrl).set('Host', 'other.example')).status).toBe(400);
+        expect((await proxied().set('Referer', pageUrl).set('Sec-Fetch-Site', 'cross-site')).status).toBe(400);
+        const external = 'https://other.example/admin';
+        expect((await proxied(external).set('Referer', external)).status).toBe(400);
+        expect((await post('mcpSettings', {})).body.data.keys).toEqual([]);
+        const key = await proxied().set('Referer', pageUrl + '?tab=mcp');
+        expect(key.status).toBe(200);
+        const res = await call(key.body.data.token, { ...args, name: '本机代理回链' });
+        const link = new URL(res.body.result.structuredContent.previewUrl);
+        expect(link.origin + link.pathname).toBe(pageUrl);
+        expect([...link.searchParams.keys()]).toEqual(['printerDraft']);
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
+    it('旧实例先补身份，保留开关和密钥。显示名可改，变更目标前必须停用并撤销密钥', async () => {
+      await app.db.getRepository(mcpTables.settings).create({ values: { name: 'labelDraft', enabled: true } });
+      expect((await post('mcpSettings', {})).body.data).toMatchObject({ enabled: true, identity: null });
+      expect((await manage(root, 'mcpCreateKey', { name: '无目标', pageUrl })).status).toBe(403);
+      for (const invalid of [{ customerCode: 'a_b' }, { environmentCode: '123' }, { production: 'false' }]) {
+        expect((await post('mcpSaveIdentity', { ...identity, ...invalid })).status).toBe(400);
+      }
+      expect((await post('mcpSaveIdentity', { ...identity, customerCode: ' DEMOA ' })).body.data.identity).toEqual(
+        identity,
+      );
+      const key = await issue(root, '旧密钥');
+      const settings = await app.db.getRepository(mcpTables.settings).findOne({ filterByTk: 'labelDraft' });
+      await settings.update({ identity: null });
+      expect((await rpc(key.token, 'tools/list')).status).toBe(401);
+      expect((await post('mcpSaveIdentity', identity)).status).toBe(200);
+      expect((await rpc(key.token, 'tools/list')).status).toBe(200);
+      expect((await post('mcpSaveIdentity', { ...identity, customerName: '新名称' })).status).toBe(200);
+      const other = { ...identity, customerCode: 'demob' };
+      expect((await post('mcpSaveIdentity', other)).status).toBe(409);
+      expect((await post('mcpSaveIdentity', { ...identity, production: true })).status).toBe(409);
+      await post('mcpToggle', { enabled: false });
+      expect((await post('mcpSaveIdentity', other)).status).toBe(409);
+      await post('mcpRevokeKey', { id: key.id });
+      expect((await post('mcpSaveIdentity', other)).status).toBe(200);
+    });
+
+    it('核对身份不写库。拒绝空目标、跨客户、跨环境和旧配置，不改用其他连接', async () => {
+      await post('mcpSaveIdentity', identity);
+      await post('mcpToggle', { enabled: true });
+      const { token } = await issue(root, 'Agent');
+      const count = () => app.db.getRepository(tables.template).count();
+      const before = await count();
+      const check = { operation: 'identify', target };
+      expect((await rpc(token, 'tools/list')).body.result.tools[0].title).toContain('示例甲厂 / 测试环境');
+      expect((await invoke(token, check)).body.result.structuredContent).toEqual({ identity, target });
+      expect((await invoke(token, { ...check, ...args })).body.result.isError).toBe(true);
+      expect((await invoke(token, args)).body.result.isError).toBe(true);
+      for (const other of ['', 'orchisky_printer_demoa_prod', 'orchisky_printer_demob_test']) {
+        expect((await rpc(token, 'tools/list', {}, other)).status).toBe(403);
+        expect((await call(token, { ...args, target: other })).body.result.isError).toBe(true);
+        expect((await invoke(token, { ...check, target: other })).body.result.isError).toBe(true);
+      }
+      expect((await call(token, { ...args, productionConfirmation: 'yes' })).body.result.isError).toBe(true);
+      expect(await count()).toBe(before);
+    });
+
+    it('生产实例要求同一密钥的本次确认，切换客户后同名同布局不复用另一客户的模板', async () => {
+      const production = { ...identity, environmentCode: 'prod', environmentName: '线上' };
+      const connection = 'orchisky_printer_demoa_prod';
+      await post('mcpSaveIdentity', production);
+      await post('mcpToggle', { enabled: true });
+      const one = await issue(root, '电脑甲');
+      const two = await issue(root, '电脑乙');
+      const check = { operation: 'identify', target: connection };
+      const result = (await invoke(one.token, check, connection)).body.result.structuredContent;
+      expect(result.identity).toEqual({ ...production, production: true });
+      const approved = { ...args, productionConfirmation: result.productionChallenge };
+      const before = await app.db.getRepository(tables.template).count();
+      expect((await call(one.token, args, connection)).body.result.isError).toBe(true);
+      expect((await call(two.token, approved, connection)).body.result.isError).toBe(true);
+      expect(await app.db.getRepository(tables.template).count()).toBe(before);
+      const saved = (await call(one.token, approved, connection)).body.result.structuredContent;
+      expect(saved.target).toBe(connection);
+      await post('mcpToggle', { enabled: false });
+      for (const { id } of [one, two]) await post('mcpRevokeKey', { id });
+      await post('mcpSaveIdentity', { ...identity, customerCode: 'other' });
+      await post('mcpToggle', { enabled: true });
+      const next = await issue(root, '新目标');
+      const second = (await call(next.token, args, 'orchisky_printer_other_test')).body.result.structuredContent;
+      expect(second.code).not.toBe(saved.code);
+    });
+
+    it('验证请求与工具白名单，重复导入只生成一条停用标签，保留后续手动修改', async () => {
+      expect((await post('mcpSaveIdentity', identity)).status).toBe(200);
+      expect((await post('mcpToggle', { enabled: true })).status).toBe(200);
+      expect((await manage(root, 'mcpCreateKey', { name: '错误地址', pageUrl: 'https://other.example/' })).status).toBe(
+        400,
+      );
+      const key = await issue(root, '设计端');
+      const { token } = key;
+      expect((await post('mcpSettings', {})).body.data.keys).toEqual([
+        { id: key.id, name: '设计端', createdAt: expect.any(String) },
+      ]);
+      expect(
+        (
+          await app
+            .agent()
+            .get(uri())
+            .set('Authorization', 'Bearer ' + token)
+        ).status,
+      ).toBe(405);
+      expect((await rpc(token, 'tools/list').set('Origin', 'https://other.example')).status).toBe(403);
+      const version = '2026-07-28';
+      const modern = (method: string) =>
+        rpc(token, method, { _meta: { 'io.modelcontextprotocol/protocolVersion': version } })
+          .set('Mcp-Method', method)
+          .set('MCP-Protocol-Version', version);
+      expect((await modern('server/discover')).body.result).toMatchObject({
+        supportedVersions: expect.arrayContaining([version]),
+        resultType: 'complete',
+      });
+      expect((await modern('tools/list')).body.result).toMatchObject({
+        resultType: 'complete',
+        cacheScope: 'private',
+        ttlMs: 0,
+      });
+      expect((await modern('tools/list').set('Mcp-Method', 'ping')).status).toBe(400);
+      expect((await rpc(token, 'tools/list', { data: 'x'.repeat(1024 * 1024) })).status).toBe(413);
+      const invalid = await app
+        .agent()
+        .post(uri())
+        .set('Authorization', 'Bearer ' + token)
+        .set('Content-Type', 'application/json')
+        .send('{');
+      expect(invalid.body.error.code).toBe(-32700);
+      expect((await rpc(token, 'initialize', { protocolVersion: '2025-11-25' })).body.result).toMatchObject({
+        protocolVersion: '2025-11-25',
+        serverInfo: { name: target },
+        capabilities: { tools: {} },
+      });
+      expect(
+        (
+          await app
+            .agent()
+            .post(uri())
+            .set('Authorization', 'Bearer ' + token)
+            .send({ jsonrpc: '2.0', method: 'notifications/initialized' })
+        ).status,
+      ).toBe(202);
+      expect((await rpc(token, 'tools/list')).body.result.tools.map((t) => t.name)).toEqual(['create_label_draft']);
+      expect((await rpc(token, 'tools/call', { name: 'update_template' })).body.error.code).toBe(-32602);
+      expect((await call(token, { ...args, typeCode: 'T' })).body.result.isError).toBe(true);
+      expect(
+        (await call(token, { ...args, elements: [{ ...args.elements[0], formatter: 'function(){}' }] })).body.result
+          .isError,
+      ).toBe(true);
+      const res = await call(token, args);
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      const draft = res.body.result.structuredContent;
+      expect(draft).toMatchObject({ identity, target });
+      expect(draft.elementCount).toBe(2);
+      const link = new URL(draft.previewUrl);
+      expect(link.origin + link.pathname).toBe(pageUrl);
+      expect(JSON.parse(link.searchParams.get('printerDraft'))).toEqual(['printBlock', draft.code]);
+      expect(draft.warnings).toHaveLength(1);
+      const saved = (await root.resource('printer').get({ ...page, code: draft.code })).body.data;
+      expect(saved).toMatchObject({
+        name: args.name,
+        category: 'LABEL',
+        enabled: false,
+        typeCode: null,
+        templateFields: [],
+        requiredFields: [],
+      });
+      expect(saved.template.panels[0].printElements[0].options.textContentVerticalAlign).toBe('middle');
+      expect(saved.template.panels[0].printElements[1].options.testData).toBe('DEMO-QR');
+      expect((await post('update', { id: saved.id, name: '人工改名', version: 1 })).status).toBe(200);
+      const again = (await call(token, { ...args, notes: ['换备注'] })).body.result.structuredContent;
+      expect(again).toMatchObject({ id: saved.id, code: saved.code, name: '人工改名' });
+      expect((await post('destroy', { id: saved.id, version: 2 })).status).toBe(200);
+      const hashKey = await manage(root, 'mcpCreateKey', { name: 'Hash 路由', pageUrl: origin + '/#/admin/printPage' });
+      const next = (await call(hashKey.body.data.token, args)).body.result.structuredContent;
+      expect(next.code).not.toBe(saved.code);
+      expect(next.previewUrl).toContain('/#/admin/printPage?printerDraft=');
+    });
+
+    it('每把密钥独立撤销，跨用户隔离，关停和失去 root 后原密钥立即失效', async () => {
+      await post('mcpSaveIdentity', identity);
+      await post('mcpToggle', { enabled: true });
+      const user = await app.db.getRepository('users').create({ values: { roles: ['root'] } });
+      const admin = await app.agent().login(user);
+      const first = await issue(admin, '电脑一');
+      const second = await issue(admin, '电脑二');
+      expect((await post('mcpRevokeKey', { id: first.id })).status).toBe(403);
+      expect((await manage(admin, 'mcpRevokeKey', { id: first.id })).status).toBe(200);
+      expect((await rpc(first.token, 'tools/list')).status).toBe(401);
+      expect((await rpc(second.token, 'tools/list')).status).toBe(200);
+      await post('mcpToggle', { enabled: false });
+      expect((await call(second.token, args)).status).toBe(401);
+      await post('mcpToggle', { enabled: true });
+      expect((await rpc(second.token, 'ping')).status).toBe(200);
+      await app.db.getRepository<BelongsToManyRepository>('users.roles', user.get('id')).set(['member']);
+      expect((await call(second.token, args)).status).toBe(401);
+    });
   });
 });

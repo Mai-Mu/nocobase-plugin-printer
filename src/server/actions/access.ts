@@ -1,7 +1,10 @@
 import type { Context, Next } from '@nocobase/actions';
 
 export function denyAccess(ctx: Context): never {
-  return ctx.throw(403, ctx.t('Printer access denied', { ns: '@orchisky/plugin-printer' }));
+  return ctx.throw(
+    403,
+    ctx.t?.('Printer access denied', { ns: '@orchisky/plugin-printer' }) || 'Printer access denied',
+  );
 }
 
 const isUid = (uid: unknown): uid is string => typeof uid === 'string' && /^[\w-]{1,255}$/.test(uid);
@@ -39,6 +42,33 @@ export async function assertPageAccess(ctx: Context, next: Next) {
     }
   } else if (component !== 'PrinterBlock') denyAccess(ctx);
 
+  const ids = await checkPage(ctx, pageUid, blockUid);
+  // 与 desktopRoutes:listAccessible 一致，合并当前有效角色，页面与页签都需要授权。
+  if (!roles.includes('root')) {
+    const grants = await ctx.db.getRepository('rolesDesktopRoutes').find({
+      filter: { roleName: { $in: roles }, desktopRouteId: { $in: ids } },
+      fields: ['desktopRouteId'],
+      ...query,
+    });
+    const accessible = new Set(grants.map((grant) => String(grant.get('desktopRouteId'))));
+    if (!ids.every((id) => accessible.has(String(id)))) denyAccess(ctx);
+  }
+  await next();
+}
+
+// 密钥已单独核对归属用户及实时 root 角色，仍需确认生成密钥时的打印工作台存在。
+export async function checkMcpPage(ctx: Context, pageUid: string, blockUid: string) {
+  const block = await ctx.db.getRepository('uiSchemas').findOne({
+    filterByTk: blockUid,
+    context: ctx,
+    transaction: ctx.transaction,
+  });
+  if (block?.get('x-component') !== 'PrinterBlock') denyAccess(ctx);
+  await checkPage(ctx, pageUid, blockUid);
+}
+
+async function checkPage(ctx: Context, pageUid: string, blockUid: string) {
+  const query = { context: ctx, transaction: ctx.transaction };
   // 只采信服务端保存的祖先路径。当前路由可能是菜单页，也可能是其默认隐藏页签。
   const path = await ctx.db.getRepository('uiSchemaTreePath').find({
     filter: { descendant: blockUid, depth: { $gt: 0 } },
@@ -60,16 +90,5 @@ export async function assertPageAccess(ctx: Context, next: Next) {
   if (tab && String(tab.get('parentId')) !== String(page.get('id'))) denyAccess(ctx);
   if (page.get('schemaUid') !== pageUid && tab?.get('schemaUid') !== pageUid) denyAccess(ctx);
 
-  // 与 desktopRoutes:listAccessible 一致，合并当前有效角色，页面与页签都需要授权。
-  if (!roles.includes('root')) {
-    const ids = [page, ...tabs].map((route) => route.get('id'));
-    const grants = await ctx.db.getRepository('rolesDesktopRoutes').find({
-      filter: { roleName: { $in: roles }, desktopRouteId: { $in: ids } },
-      fields: ['desktopRouteId'],
-      ...query,
-    });
-    const accessible = new Set(grants.map((grant) => String(grant.get('desktopRouteId'))));
-    if (!ids.every((id) => accessible.has(String(id)))) denyAccess(ctx);
-  }
-  await next();
+  return [page, ...tabs].map((route) => route.get('id'));
 }

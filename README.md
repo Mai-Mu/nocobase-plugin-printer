@@ -2,14 +2,15 @@
 
 **打印管理**是面向定制版 NocoBase 1.7.20 的桌面端插件，包名为 `@orchisky/plugin-printer`。用户可以在平台里设计 HiPrint 标签和单据，在业务表格中选中记录发起打印，之后按当时的快照补打。模板、拼版参数和历史保存在应用主库。
 
-[近期优化](#近期优化) · [运行条件](#运行条件) · [安装与升级](#安装与升级) · [第一次试打印](#第一次试打印) · [业务接入](#业务接入) · [设计器](#设计器) · [标签拼版](#标签拼版) · [记录和权限](#记录和权限) · [开发与测试](#开发与测试) · [常见问题](#常见问题)
+[近期优化](#近期优化) · [运行条件](#运行条件) · [安装与升级](#安装与升级) · [通过 MCP 导入标签](#通过-mcp-导入标签) · [第一次试打印](#第一次试打印) · [业务接入](#业务接入) · [设计器](#设计器) · [标签拼版](#标签拼版) · [记录和权限](#记录和权限) · [目录导航](#目录导航) · [开发与测试](#开发与测试) · [常见问题](#常见问题)
 
 ## 近期优化
 
-**2026-12-22** · 客户端和服务端需一起升级。本次没有新增表，已有模板和业务表映射可以继续使用。
+**2026-12-23** · MCP 支持多个客户和环境。客户端和服务端需一起升级，同步主库结构后，在每个应用中登记本实例的身份。旧连接需要重新复制配置，模板和业务表映射不受影响。
 
 | 场景 | 使用变化 |
 | --- | --- |
+| [图片转标签](#通过-mcp-导入标签) | 管理员可通过本地 Agent 将标签版式直接导入插件模板库。MCP 默认关闭，草稿默认停用 |
 | [数据模型](#跨业务表复用版式) | 原「模型映射」入口移到「数据模型 → 业务表映射」。从模型列表点击映射数量即可维护该模型的各张业务表 |
 | [纸张和页码](#纸张和页码) | 标明 A4 横向和纵向尺寸，修复页码不显示和旋转纸张后超出纸面的问题。提供六种页码格式，支持自定义与跨画板接续 |
 | [明细表和分页](#明细表和分页) | 明细可按列升降序排列，长文本换行后按实际行高整行换页，给页脚留出空间。支持每页小计和末页合计 |
@@ -28,7 +29,7 @@
 
 ## 运行条件
 
-> 本仓库只提供打印插件源码。构建和运行依赖宿主提供的 `@orchisky` 包及定制客户端接口。尚未验证在原版 NocoBase 社区版上直接安装。仅克隆本仓库无法启动独立应用。
+> 本仓库提供打印插件源码和配套的图片转标签技能。构建和运行依赖宿主提供的 `@orchisky` 包及定制客户端接口。尚未验证在原版 NocoBase 社区版上直接安装。仅克隆本仓库无法启动独立应用。
 
 | 组件 | 第一阶段使用范围 |
 | --- | --- |
@@ -39,7 +40,7 @@
 | 设计与渲染 | React 18、TypeScript、Ant Design 5、`vue-plugin-hiprint@0.0.62`、JsBarcode、`bwip-js@4.6.0`（Data Matrix，按需加载）、QuickJS |
 | 输出 | 桌面浏览器的系统打印对话框，纸型、分辨率和走纸校准由浏览器与驱动管理 |
 
-运行时无需另起 QHiPrint 服务。第一阶段没有接入 MCP、静默打印、自动选择打印机或驱动参数控制。
+打印和远程 MCP 都无需另起 QHiPrint 服务。打印机选择与驱动配置仍由浏览器打印对话框处理。
 
 ## 安装与升级
 
@@ -68,6 +69,19 @@ yarn build @orchisky/plugin-printer --tar
 ### 从旧版升级
 
 先备份应用数据库和现用插件包，在测试环境验证升级。部署后按宿主标准升级流程同步集合并运行 [afterSync 迁移](src/server/migrations)。旧模板保留原版式、版本和拼版设置，升级时补齐字段依赖并登记打印集合。未分类的旧模板按标签处理，可先试印再绑定打印类型。不要通过重装应用或手工删除打印表来执行升级。
+
+## 通过 MCP 导入标签
+
+本地 Agent 识别标签图片，打印插件把布局编译成 HiPrint JSON，直接在指定应用的模板库创建停用草稿。标签中的文字和边线可以分别编辑。字段默认上下居中，保留原图的左右对齐。条码与二维码使用预览示例值，需手动配置生产码值。
+
+1. 用 `root` 在「打印管理 → MCP 设置」中登记本应用的客户和环境，开启服务并创建个人密钥。
+2. 按[配置与调用指南](docs/mcp.md)连接 Agent，安装 [orchisky-printer-label](skills/orchisky-printer-label) 技能。每个客户与环境组合使用独立连接，同一份技能可用于多个目标。
+3. 手动选择技能，附上标签图片，说明客户、环境和整张纸的实际宽高。Agent 先核对实例身份，生产环境还需要再次确认。
+4. 打开返回的设计器链接，核对文字、尺寸和码值。试印无误后再按需绑定打印类型和业务字段、启用模板。
+
+> `$orchisky-printer-label` 将附图导入 demoa 的 test 环境，宽 70 mm，高 100 mm，模板名「收货标签」。
+
+从单连接版升级，请先[同步主库集合并更新连接配置](docs/mcp.md#权限与升级)。本地工作台的 `hiprint` 连接保持独立。
 
 ## 第一次试打印
 
@@ -351,6 +365,14 @@ function (value, options, target, templateData) {
 | `o_printer_record_detail` | 每条记录的模板、拼版及数据快照 |
 | `o_printer_reprint_log` | 补打人、时间和补打范围 |
 
+MCP 另有三个隐藏的内部集合，不出现在业务表选择器中。升级后通过宿主集合同步创建，无需手工建表。
+
+| 内部集合 | 用途 |
+| --- | --- |
+| `o_printer_mcp_settings` | 当前应用的 MCP 总开关、客户和环境身份、生产标记 |
+| `o_printer_mcp_keys` | 个人密钥摘要、所属用户和绑定的打印管理页面 |
+| `o_printer_mcp_drafts` | 首次导入的内容摘要与模板 ID，用于重试去重 |
+
 ## 开发与测试
 
 ### 目录导航
@@ -361,6 +383,7 @@ function (value, options, target, templateData) {
 | `client.js`、`server.js` 及同名 `.d.ts` | 宿主加载入口及类型入口 |
 | [src/client/index.tsx](src/client/index.tsx) | 注册工作台区块、设置及打印按钮 |
 | [src/client/workbench](src/client/workbench) | 模板库、编辑器外壳、模板设置、业务选数和配置管理 |
+| [src/client/workbench/mcp](src/client/workbench/mcp) | 实例身份设置、个人密钥管理、Agent 连接示例和设计器链接 |
 | [src/client/FieldTreeSelect.tsx](src/client/FieldTreeSelect.tsx) | 多级字段按需展开、搜索和路径回显 |
 | [src/client/designer](src/client/designer) | 画布、标尺、元素属性、字段拼接和分页线 |
 | [src/client/engine](src/client/engine) | 模板解析、文本处理、受限函数、离屏渲染和单据分页 |
@@ -368,7 +391,11 @@ function (value, options, target, templateData) {
 | [src/client/actions](src/client/actions) | 高性能表格按钮、业务预览、历史与补打 |
 | [src/client/samples](src/client/samples) | 脱敏模板和演示数据 |
 | [src/common](src/common) | 前后端共享的数据结构、字段解析、匹配和映射规则 |
+| [src/common/mcp-identity.ts](src/common/mcp-identity.ts) | 客户与环境编码校验、生产标记和连接命名 |
 | [src/server](src/server) | 插件生命周期、资源、权限检查、集合和升级迁移 |
+| [src/server/mcp](src/server/mcp) | Streamable HTTP、专用密钥、标签编译和草稿去重 |
+| [docs/mcp.md](docs/mcp.md) | 多客户连接配置、导入示例、升级和排错 |
+| [插件版技能](skills/orchisky-printer-label/SKILL.md) | 手动触发的图片转标签流程，独立于本地工作台 |
 | [src/locale](src/locale) | 简体中文和英文资源 |
 | [tests/qr-preview.cjs](tests/qr-preview.cjs) | Chrome 微型 QR Code 与 Data Matrix 的预览、拼版和打印裁切 |
 | [tests/document-print.cjs](tests/document-print.cjs) | Chrome 单据页脚、明细排序及换页、合计与小计、时区、打印提交顺序 |
@@ -380,7 +407,7 @@ function (value, options, target, templateData) {
 
 ```sh
 yarn test:client packages/plugins/@orchisky/plugin-printer/src/client
-yarn test:server packages/plugins/@orchisky/plugin-printer/src/server/__tests__/printer.test.ts
+yarn test:server packages/plugins/@orchisky/plugin-printer/src/server
 yarn eslint packages/plugins/@orchisky/plugin-printer/src --ext .ts,.tsx
 yarn build @orchisky/plugin-printer --tar
 ```
@@ -395,7 +422,7 @@ node --test packages/plugins/@orchisky/plugin-printer/tests/qr-preview.cjs
 
 浏览器测试使用模拟数据，不连接业务库或打印机。微型标签用例在 125% 显示缩放下比对 5 mm 试打印截图与二维码 SVG。五列拼版用例使用 10,003 条模拟数据检查首尾页按需读取，并将整批输出的 8 个示例码与原始码图逐点比较。
 
-前端用例覆盖模板解析、字段绑定、设计器、拼版及多画板输出。服务端用例覆盖集合登记、升级、权限、模板版本、业务取数、打印计数和补打。交付前还应在目标环境用低权限账号核对业务按钮，并用实际打印机验证尺寸和扫码率。
+前端用例覆盖模板解析、字段绑定、设计器、拼版及多画板输出。服务端用例覆盖集合登记、升级、权限、模板版本、业务取数、打印计数和补打。MCP 用例覆盖多实例配置、目标核对、生产确认、权限撤销、草稿去重、文字对齐和设计器链接。交付前还应在目标环境用低权限账号核对业务按钮，并用实际打印机验证尺寸和扫码率。
 
 源码仓库忽略 `node_modules/`、`dist/`、生成的运行时、环境文件和本机数据库。修改打印引擎依赖后重新构建，让 `beforeBuild` 刷新运行时。不要手工编辑生成文件。
 

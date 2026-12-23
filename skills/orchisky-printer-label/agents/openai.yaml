@@ -1,0 +1,7 @@
+interface:
+  display_name: "打印插件 · 图片转标签"
+  short_description: "按客户和环境核对目标，将标签图片导入打印插件，生产环境需二次确认"
+  default_prompt: "使用 $orchisky-printer-label 核对客户、环境和实际尺寸，将附图导入指定打印插件，返回设计器链接。"
+
+policy:
+  allow_implicit_invocation: false

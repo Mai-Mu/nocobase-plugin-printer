@@ -1,25 +1,51 @@
 import React, { useEffect, useState } from 'react';
+import { useFieldSchema } from '@formily/react';
+import { useApp } from '@nocobase/client';
 import {
   AppstoreOutlined,
   ApartmentOutlined,
   DatabaseOutlined,
   HistoryOutlined,
+  ApiOutlined,
   ReloadOutlined,
 } from '@ant-design/icons';
 import { SegmentedProvider, useKitTheme } from '@orchisky/client-kit/client';
 import { Alert, Button, Segmented, Spin, Tooltip } from 'antd';
 import { Library } from './Library';
 import { Catalog } from './Catalog';
+import { consumeDraftLink, linkedTemplate } from './mcp/connection';
 import { History } from '../actions';
 import { errorText } from '../library-derive';
 import { usePrinterAPI, usePrinterCollections } from '../usePrinter';
 import { useT } from '../locale';
 import type { Settings } from '../../common/contracts';
 
+const McpSettings = React.lazy(() => import('./mcp/McpSettings'));
+
 export function PrinterBlock() {
   const t = useT();
   const ut = useKitTheme();
   const api = usePrinterAPI();
+  const blockUid = useFieldSchema()?.['x-uid'];
+  const router = useApp().router?.router;
+  const [linkedCode, setLinkedCode] = useState(() => linkedTemplate(window.location.href, blockUid));
+  const clearLink = React.useCallback(() => {
+    if (!linkedCode || !blockUid) return;
+    setLinkedCode(undefined);
+    // 异步加载期间用户可能已离开当前页面，仅清理当前区块消费过的链接。
+    const link = consumeDraftLink(window.location.href, blockUid, linkedCode);
+    if (!link) return;
+    const current = router?.state?.location;
+    if (current?.pathname === link.pathname && current.search === link.search && current.hash === link.hash) {
+      // 同步更新平台缓存的页签地址，保留历史状态、其他搜索条件与锚点。
+      void router.navigate(
+        { search: link.nextSearch, hash: link.hash },
+        { replace: true, state: current.state, preventScrollReset: true },
+      );
+    } else {
+      window.history.replaceState(window.history.state, '', link.href);
+    }
+  }, [linkedCode, blockUid, router]);
   const collections = usePrinterCollections();
   const [settings, setSettings] = useState<Settings>();
   const [error, setError] = useState('');
@@ -27,6 +53,8 @@ export function PrinterBlock() {
   const [revision, setRevision] = useState(0);
   const refresh = () => setRevision((v) => v + 1);
   const [tab, setTab] = useState('library');
+  const canManageMcp = settings?.canManageMcp === true;
+  const activeTab = tab === 'mcp' && !canManageMcp ? 'library' : tab;
   useEffect(() => {
     let active = true;
     setLoading(true);
@@ -51,11 +79,18 @@ export function PrinterBlock() {
     { value: 'type', title: t('打印类型'), Icon: ApartmentOutlined },
     { value: 'model', title: t('数据模型'), Icon: DatabaseOutlined },
     { value: 'history', title: t('打印记录'), Icon: HistoryOutlined },
+    ...(canManageMcp ? [{ value: 'mcp', title: t('MCP.Settings'), Icon: ApiOutlined }] : []),
   ].map(({ value, title, Icon }) => ({
     value,
     label: (
       <span
-        style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 16, fontWeight: value === tab ? 600 : 500 }}
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 8,
+          fontSize: 16,
+          fontWeight: value === activeTab ? 600 : 500,
+        }}
       >
         <Icon style={{ fontSize: 18 }} />
         {title}
@@ -87,8 +122,9 @@ export function PrinterBlock() {
           <div style={{ overflowX: 'auto', minWidth: 0, flex: 1 }}>
             <Segmented
               size="large"
-              value={tab}
+              value={activeTab}
               onChange={(value) => {
+                clearLink();
                 setTab(String(value));
                 refresh();
               }}
@@ -104,12 +140,16 @@ export function PrinterBlock() {
             <Alert message={error} showIcon type="error" action={<Button onClick={refresh}>{t('Retry')}</Button>} />
           )}
           {settings ? (
-            tab === 'library' ? (
-              <Library {...props} revision={revision} />
-            ) : tab === 'history' ? (
+            activeTab === 'library' ? (
+              <Library {...props} revision={revision} linkedCode={linkedCode} onLinked={clearLink} />
+            ) : activeTab === 'history' ? (
               <History api={api} revision={revision} collections={collections} />
+            ) : activeTab === 'mcp' ? (
+              <React.Suspense fallback={<Spin />}>
+                <McpSettings api={api} revision={revision} />
+              </React.Suspense>
             ) : (
-              <Catalog {...props} key={tab} kind={tab as 'type' | 'model'} />
+              <Catalog {...props} key={activeTab} kind={activeTab as 'type' | 'model'} />
             )
           ) : (
             !error && <Spin />

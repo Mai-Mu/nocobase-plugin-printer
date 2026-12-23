@@ -43,7 +43,7 @@ export interface LibraryAPI extends PrinterAPI {
     signal: AbortSignal,
     filters?: TemplateConfig,
   ) => Promise<{ data: Summary[]; meta: { count: number } }>;
-  get: (id: Summary['id']) => Promise<Saved>;
+  get: (target: Summary['id'] | { code: string }, signal?: AbortSignal) => Promise<Saved>;
   write: (action: 'create' | 'update' | 'copy' | 'saveLayout', values: Record<string, unknown>) => Promise<Saved>;
   remove: (row: Summary) => Promise<void>;
 }
