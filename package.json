@@ -7,7 +7,10 @@
   },
   "files": [
     "dist",
+    "docs/designer.md",
+    "docs/development.md",
     "docs/mcp.md",
+    "docs/roadmap.md",
     "skills/orchisky-printer-label",
     "build.config.js",
     "client.js",
