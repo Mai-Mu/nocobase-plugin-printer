@@ -179,6 +179,11 @@ const PrinterAction = withDynamicSchemaProps(
             {preview && (
               <Preview
                 items={preview.items}
+                exportSource={() => ({
+                  download: api.download,
+                  name: preview.job.groups.length === 1 ? preview.job.groups[0].name : t('Export.BusinessName'),
+                  values: () => ({ ...preview.request, kind: 'business', snapshot: preview.job.snapshot }),
+                })}
                 collectionName={preview.request.collectionName}
                 busy={busy}
                 onClose={() => setPreview(undefined)}

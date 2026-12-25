@@ -191,6 +191,7 @@ export async function paginate(
   signal: AbortSignal,
   ids?: Id[],
   t: Translate = (key) => key,
+  maxPages = Infinity,
 ) {
   const pages: { row: Row; subpage: number }[] = [];
   for (const [index, row] of job.rows.entries()) {
@@ -201,6 +202,8 @@ export async function paginate(
     } catch (error) {
       throw new Error(recordLabel(ids?.[index], index, t) + ' · ' + error.message);
     }
+    if ((pages.length + papers.length) * (job.count / job.rows.length) > maxPages)
+      throw new Error(t('Export.PageLimit'));
     papers.forEach((_, subpage) => pages.push({ row, subpage }));
   }
   const count = pages.length * (job.count / job.rows.length);

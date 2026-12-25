@@ -82,7 +82,7 @@ describe('版本历史', () => {
     expect(screen.queryByText('Version.Restore')).toBeNull();
     fireEvent.click(screen.getByText('说明-1'));
     await screen.findByText(/预览 DOCUMENT 10 mm 原稿/);
-    fireEvent.click(screen.getByText('Print.Trial'));
+    fireEvent.click(screen.getByText('Export.Trial'));
     expect(screen.getByText('试打印 10 mm 原稿')).toBeTruthy();
     fireEvent.click(screen.getByText('载入样例'));
     fireEvent.change(screen.getByLabelText('Sample data'), { target: { value: '{"code":"ABC"}' } });

@@ -15,6 +15,17 @@ export function usePrinterAPI(uid?: string) {
     const resource = client.resource('printer');
     const scope = { pageUid, blockUid };
     return {
+      download: (data, signal) =>
+        client.request<Blob>({
+          url: 'printer:render',
+          method: 'post',
+          params: scope,
+          data,
+          responseType: 'blob',
+          signal,
+          timeout: 105000,
+          skipNotify: true,
+        }),
       post: async (action, values = {}) => (await resource[action]({ ...scope, values })).data.data,
       list: async (page, search, signal, filters) =>
         (await resource.list({ ...scope, page, pageSize, search, ...filters }, { signal })).data,

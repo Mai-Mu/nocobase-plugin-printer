@@ -9,6 +9,7 @@
     "dist",
     "docs/designer.md",
     "docs/development.md",
+    "docs/export.md",
     "docs/mcp.md",
     "docs/roadmap.md",
     "skills/orchisky-printer-label",
@@ -27,7 +28,8 @@
     "postinstall": "node build.config.js"
   },
   "dependencies": {
-    "@orchisky/client-kit": "1.7.20"
+    "@orchisky/client-kit": "1.7.20",
+    "playwright-core": "1.60.0"
   },
   "devDependencies": {
     "@ant-design/icons": "5.x",
@@ -39,8 +41,11 @@
     "copy-to-clipboard": "^3.3.3",
     "decimal.js": "^10.4.3",
     "esbuild": "0.18.20",
+    "fflate": "^0.8.2",
     "jquery": "^3.7.1",
     "jsbarcode": "3.12.3",
+    "pdf-lib": "1.17.1",
+    "pngjs": "7.0.0",
     "quickjs-emscripten-core": "0.32.0",
     "react": "18.x",
     "react-dom": "18.x",
@@ -53,5 +58,12 @@
     "@nocobase/server": "1.x",
     "@nocobase/test": "1.x",
     "@orchisky/core": "1.x"
+  },
+  "nocobase": {
+    "build": {
+      "copyDependencies": [
+        "playwright-core"
+      ]
+    }
   }
 }

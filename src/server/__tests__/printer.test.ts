@@ -228,6 +228,18 @@ describe('打印工作台接口', () => {
                 },
               },
             },
+            exportAction: {
+              'x-component': 'PrinterAction',
+              'x-uid': 'exportAction',
+              'x-component-props': {
+                printConfig: {
+                  printMode: 'fixed',
+                  templateCode: 'PDF-TEST',
+                  collectionName: 'testOrders',
+                  previewBeforePrint: true,
+                },
+              },
+            },
             emptyAction: { 'x-component': 'PrinterAction', 'x-uid': 'emptyAction' },
             text: { 'x-uid': 'textBlock', 'x-component': 'Text' },
           },
@@ -814,6 +826,13 @@ describe('打印工作台接口', () => {
     expect(data.lines).toHaveLength(1);
     expect(data.lines[0].part).toBe('visible');
     expect(data.lines[0]).not.toHaveProperty('secret');
+    const output = { format: 'pdf' };
+    const templateCode = allowed.body.data.groups[0].code;
+    const exported = await member
+      .resource('printer')
+      .render({ ...page, values: { templateCode, recordIds: [b], output } });
+    expect(exported.status).toBe(403);
+    expect(await count(b)).toBeNull();
   });
 
   it('为旧版模板幂等回填依赖，保留版本、封装与手写函数', async () => {
@@ -1000,6 +1019,155 @@ describe('打印工作台接口', () => {
     } finally {
       detail.removeHook('beforeCreate', 'printer-test-failure');
     }
+  });
+
+  describe('平台文件导出', () => {
+    const source = {
+      width: 5,
+      height: 5,
+      paperNumberDisabled: true,
+      printElements: [
+        {
+          printElementType: { type: 'text' },
+          options: {
+            top: 0.93,
+            left: 0.95,
+            width: 12.04,
+            height: 11.94,
+            field: 'code',
+            textType: 'qrcode',
+            hideTitle: true,
+            required: true,
+          },
+        },
+      ],
+    };
+    const pdf = { format: 'pdf' };
+    const png = { format: 'png', dpi: 300, encoding: 'base64' };
+    const trial = { kind: 'trial', category: 'LABEL', panel: source, data: [{ code: 'T00001' }], layout, output: pdf };
+    const send = (actor: ExtendedAgent, input: object, scope = page) =>
+      actor
+        .post((app.resourceManager.options.prefix || '').replace(/\/+$/, '') + '/printer:render')
+        .query(scope)
+        .send(input);
+
+    it('校验页面、来源、输出格式、时区、记录数和纸型，不把试印或历史权限授予业务按钮', async () => {
+      expect([401, 403]).toContain((await send(app.agent(), trial)).status);
+      expect((await send(other, trial)).status).toBe(403);
+      expect((await send(root, trial, { ...page, pageUid: 'other' })).status).toBe(403);
+      const button = { ...page, blockUid: 'exportAction' };
+      for (const kind of ['trial', 'published', 'history']) {
+        expect(
+          (
+            await send(
+              root,
+              { ...trial, kind, collectionName: 'testOrders', printMode: 'fixed', templateCode: 'PDF-TEST' },
+              button,
+            )
+          ).status,
+        ).toBe(403);
+      }
+      for (const output of [
+        { format: 'html' },
+        { ...png, dpi: 1200 },
+        { ...pdf, scope: 'all' },
+        { ...pdf, encoding: 'link' },
+      ]) {
+        expect((await send(root, { ...trial, output })).status).toBe(400);
+      }
+      expect((await send(root, { ...trial, timeZone: 'invalid/zone' })).status).toBe(400);
+      expect((await send(root, { ...trial, category: 'DOCUMENT', output: { ...png, scope: 'label' } })).status).toBe(
+        400,
+      );
+      expect((await send(root, { ...trial, copies: 1001 })).status).toBe(413);
+      expect((await send(root, { ...trial, panel: { ...source, width: 2500 }, layout: null })).status).toBe(413);
+      expect((await send(root, { output: pdf, templateCode: 'T', recordIds: [1], data: {} })).status).toBe(400);
+      expect((await send(root, { output: pdf, templateCode: 'T' })).status).toBe(400);
+      const draft = await ok('create', { name: '导出仅草稿', template: { panels: [source] } });
+      expect((await send(root, { output: pdf, templateCode: draft.code, data: {} })).status).toBe(404);
+    });
+
+    it.runIf(process.env.PRINTER_TEST_CHROME === '1')(
+      '真实 HTTP 导出 PDF、PNG、ZIP、Base64，隔离正式版、草稿和原快照',
+      async () => {
+        const requestFile = async (input: any, scope = page) => {
+          const response = await send(root, input, scope);
+          expect(response.status, String(response.body?.errors?.[0]?.message)).toBe(200);
+          expect(response.headers['cache-control']).toContain('no-store');
+          expect(response.headers['x-printer-job']).toBeTruthy();
+          return response;
+        };
+        const trialPdf = await requestFile({ ...trial, copies: 7 });
+        expect(trialPdf.headers['content-type']).toContain('application/pdf');
+        expect(trialPdf.headers['x-printer-pages']).toBe('2');
+        const trialPng = await requestFile({ ...trial, output: { format: 'png' }, timeZone: 'Asia/Shanghai' });
+        expect(trialPng.body.subarray(1, 4).toString()).toBe('PNG');
+        expect(trialPng.body.readUInt32BE(16)).toBe(413);
+        const zip = await requestFile({ ...trial, copies: 7, output: { format: 'png', dpi: 600 } });
+        expect(zip.headers['content-type']).toContain('application/zip');
+        expect(zip.headers['x-printer-pages']).toBe('2');
+        expect(zip.headers['content-disposition']).toContain('.zip');
+
+        const { code: typeCode } = await addType('httpExport');
+        const first = await live({
+          name: '导出测试',
+          code: 'PDF-TEST',
+          typeCode,
+          template: { panels: [source] },
+          layout,
+        });
+        const code = first.code;
+        const data = Array.from({ length: 7 }, (_, i) => ({ code: 'T0000' + i }));
+        const modified = { panels: [{ ...source, width: 4 }] };
+        await ok('update', { ...ref(first), template: modified });
+        const multi = (await requestFile({ templateCode: code, data, output: png })).body.data;
+        expect(multi).toMatchObject({
+          pageCount: 2,
+          mimeType: 'image/png',
+          dpi: 300,
+          templates: [{ code, publishedVersion: 1 }],
+        });
+        expect(multi.files).toHaveLength(2);
+        for (const file of multi.files)
+          expect(Buffer.from(file.base64, 'base64').subarray(1, 4).toString()).toBe('PNG');
+        const single = (
+          await requestFile({ templateCode: code, data: data[0], output: { ...png, scope: 'label', dpi: 203 } })
+        ).body.data;
+        expect(single.pages).toEqual([{ width: 5, height: 5, widthPx: 40, heightPx: 40 }]);
+        expect((await send(root, { templateCode: code, data: {}, output: pdf })).status).toBe(400);
+
+        const id = await addOrder('HTTP-1');
+        const fromIds = { templateCode: code, recordIds: [id], output: { ...pdf, encoding: 'base64' } };
+        const saved = (await requestFile(fromIds)).body.data;
+        expect(Buffer.from(saved.files[0].base64, 'base64').subarray(0, 5).toString()).toBe('%PDF-');
+        expect(saved.pages).toEqual([{ width: 35, height: 5 }]);
+        const input = { ids: [id], printMode: 'fixed', templateCode: code, collectionName: 'testOrders' };
+        const button = { ...page, blockUid: 'exportAction' };
+        const { snapshot } = await ok('prepare', input);
+        const business = { ...input, snapshot, kind: 'business', output: pdf };
+        expect((await requestFile(business, button)).headers['x-printer-version']).toBe('1');
+        expect((await send(root, { ...business, templateCode: 'WRONG' }, button)).status).toBe(403);
+        expect((await send(root, { ...business, data }, button)).status).toBe(400);
+        expect((await send(root, { ...business, snapshot: { ...snapshot, digest: 'changed' } }, button)).status).toBe(
+          409,
+        );
+        expect(await count(id)).toBeNull();
+        const { batchId } = await ok('issue', input);
+        const { details } = await ok('record', { id: batchId });
+        const historical = { kind: 'history', recordId: batchId, detailIds: [details[0].id], output: png };
+        await app.db.getRepository('testOrders').update({ filterByTk: id, values: { code: 'CHANGED' } });
+        expect((await send(root, business, button)).status).toBe(409);
+        expect((await requestFile(historical)).body.data.pages[0].width).toBe(35);
+        expect((await ok('record', { id: batchId })).logs).toEqual([]);
+        expect(await count(id)).toBe(1);
+        const bad = {
+          ...source,
+          printElements: [{ printElementType: { type: 'image' }, options: { src: 'https://example.invalid/picture' } }],
+        };
+        expect((await send(root, { ...trial, panel: bad })).status).toBe(422);
+      },
+      120000,
+    );
   });
 
   describe('远程标签草稿', () => {

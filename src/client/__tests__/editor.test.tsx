@@ -86,8 +86,34 @@ describe('设计器操作栏', () => {
     } finally {
       vi.doUnmock('../print');
     }
-    fireEvent.click(screen.getByText('Print.Trial'));
+    fireEvent.click(screen.getByText('Export.Trial'));
     expect(await screen.findByTitle('Print.Preview')).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toBe('Unsaved');
+  });
+
+  it('导出使用当前未保存的画板，不保存草稿、不发布也不启动打印', async () => {
+    const post = vi.fn();
+    const download = vi.fn(() => new Promise<never>(() => {}));
+    const write = mount(true, undefined, 'LABEL', { api: { download, post } });
+    fireEvent.click(screen.getByText('调整画板'));
+    fireEvent.click(screen.getByText('Export.Trial'));
+    const button = (await screen.findByText('Export.PDF')).closest('button');
+    await waitFor(() => expect(button.disabled).toBe(false));
+    fireEvent.click(button);
+    expect(download).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: 'trial',
+        category: 'LABEL',
+        copies: 1,
+        data: [{}],
+        panel: expect.objectContaining({ width: 50, height: 70 }),
+        output: { format: 'pdf', encoding: 'binary', scope: 'sheet' },
+      }),
+      expect.any(AbortSignal),
+    );
+    expect(screen.getByText('Print.Submit').closest('button').disabled).toBe(true);
+    expect(post).not.toHaveBeenCalled();
+    expect(write).not.toHaveBeenCalled();
     expect(screen.getByRole('status').textContent).toBe('Unsaved');
   });
 
@@ -142,13 +168,13 @@ describe('设计器操作栏', () => {
     expect(screen.queryByRole('tab')).toBeNull();
     expect(screen.queryByText('Sample data')).toBeNull();
     expect(screen.queryByText('Load sample data')).toBeNull();
-    fireEvent.click(screen.getByText('Print.Trial'));
+    fireEvent.click(screen.getByText('Export.Trial'));
     expect(await screen.findByText('Load sample data')).toBeTruthy();
     expect(screen.getByTitle('Print.Preview')).toBeTruthy();
   });
   it('试打印应用样例后自动预览，保留张数，业务记录可直接载入', async () => {
     const write = mount();
-    fireEvent.click(screen.getByText('Print.Trial'));
+    fireEvent.click(screen.getByText('Export.Trial'));
     fireEvent.change(await screen.findByLabelText('Print.Quantity'), { target: { value: '3' } });
     fireEvent.click(screen.getByText('Load sample data'));
     const input = screen.getByRole('textbox', { name: 'Sample data' });

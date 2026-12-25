@@ -35,7 +35,8 @@ async function candidates(ctx: Context, request: Record<string, any>) {
   });
   const templates = rows.map((row) => row.toJSON()).filter((t) => !!t.typeCode);
   if (!templates.length) {
-    if (ctx.action.actionName === 'issue' && request.snapshot) fail(ctx, 409, 'Print.SnapshotChanged');
+    if (['issue', 'render'].includes(ctx.action.actionName) && request.snapshot)
+      fail(ctx, 409, 'Print.SnapshotChanged');
     fail(ctx, 404, 'Print template not found');
   }
   const type = await lookup(ctx, tables.templateType, { code: templates[0].typeCode });
@@ -77,8 +78,8 @@ async function increment(ctx: Context, collectionName: string, ids: Id[]) {
   }
 }
 
-const run = withTransaction(async (ctx, next) => {
-  const input = body(ctx);
+// 共用权限、取数、匹配和快照校验。导出只走到这里，不进入计次及归档分支。
+export async function resolvePrint(ctx: Context, input: Record<string, any>) {
   const { collectionName, printMode, source = '' } = input;
   const action = ctx.action.actionName;
   if (!['auto', 'manual', 'fixed'].includes(printMode) || (action === 'match' && printMode !== 'manual')) fail(ctx);
@@ -87,7 +88,7 @@ const run = withTransaction(async (ctx, next) => {
   const { templates, details, paths } = await candidates(ctx, input);
   const rows = await visibleRows(ctx, collectionName, ids, paths);
   const user = printedBy(ctx);
-  const prepared = action === 'issue' && input.snapshot !== undefined;
+  const prepared = ['issue', 'render'].includes(action) && input.snapshot !== undefined;
   const at = prepared ? input.snapshot?.at : new Date().toISOString();
   if (
     typeof at !== 'string' ||
@@ -112,11 +113,7 @@ const run = withTransaction(async (ctx, next) => {
       total: ids.length,
     }))
     .filter((t) => t.count);
-  if (action === 'match') {
-    ctx.body = hits;
-    await next();
-    return;
-  }
+  if (action === 'match') return { hits };
 
   // 手动模式允许将命中部分记录的模板用于整批，但必须来自本批次候选并集。
   let manual;
@@ -162,8 +159,15 @@ const run = withTransaction(async (ctx, next) => {
     if (display) group.display.push(display[i]);
   }
   const groups = [...byTemplate.values()];
-  if (action === 'issue') {
-    if (prepared && input.snapshot.digest !== snapshotOf(ctx, groups)) fail(ctx, 409, 'Print.SnapshotChanged');
+  if (prepared && input.snapshot.digest !== snapshotOf(ctx, groups)) fail(ctx, 409, 'Print.SnapshotChanged');
+  return { groups, ids, prepared, at, source, collectionName };
+}
+
+const run = withTransaction(async (ctx, next) => {
+  const { hits, groups, ids, prepared, at, source, collectionName } = await resolvePrint(ctx, body(ctx));
+  if (hits) {
+    ctx.body = hits;
+  } else if (ctx.action.actionName === 'issue') {
     await increment(ctx, collectionName, ids);
     const batchId = await archive(ctx, collectionName, source, groups);
     ctx.body = prepared ? { batchId } : { groups, batchId };

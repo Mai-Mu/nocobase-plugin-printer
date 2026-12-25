@@ -22,6 +22,7 @@ import { collectionOptions, selectProps } from '../fields-derive';
 import { errorText, pageSize as listPageSize } from '../library-derive';
 import { drawerForm, drawerGrid, DrawerSection, ManagementDrawer } from '../workbench/ManagementDrawer';
 import { useT } from '../locale';
+import { ExportButtons } from '../print/ExportButtons';
 import { historyPages, restoreBatch } from './actions-derive';
 
 const Preview = React.lazy(() => import('./Preview').then((m) => ({ default: m.Preview })));
@@ -208,7 +209,9 @@ function BatchDrawer({ api, batch, onClose }: { api: PrinterAPI; batch: Batch; o
   const [logPage, setLogPage] = useState(1);
   const [preview, setPreview] = useState<number>();
   const [published, setPublished] = useState<{ code: string; publishedVersion: number }>();
-  const [busy, setBusy] = useState(false);
+  const [printing, setBusy] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const busy = printing || exporting;
   const lock = useRef(false);
   const details = item?.details || [];
   const snapshots = useMemo(() => historyPages(item?.details || []), [item?.details]);
@@ -269,6 +272,12 @@ function BatchDrawer({ api, batch, onClose }: { api: PrinterAPI; batch: Batch; o
     });
   }
 
+  const historySource = (ids: Id[]) => ({
+    download: api.download,
+    name: t('历史快照') + '-' + batch.id + '-' + ids.length,
+    values: () => ({ kind: 'history', recordId: batch.id, detailIds: ids }),
+  });
+  const exportIds = details.filter((d) => !selected.length || selected.includes(d.id)).map((d) => d.id);
   const detailView = (
     <>
       <div style={{ ...bar, marginBottom: 12 }}>
@@ -280,9 +289,17 @@ function BatchDrawer({ api, batch, onClose }: { api: PrinterAPI; batch: Batch; o
         >
           {t('全选')} ({details.length})
         </Checkbox>
+        <span style={{ marginInlineStart: 'auto', color: ut.textSecondary }}>
+          {t(selected.length ? 'Export.Selection' : 'Export.All')} ({exportIds.length})
+        </span>
+        <ExportButtons
+          {...historySource(exportIds)}
+          description={t('Export.History')}
+          disabled={busy || !exportIds.length}
+          onBusy={setExporting}
+        />
         <Button
           disabled={busy || !selected.length}
-          style={{ marginInlineStart: 'auto' }}
           onClick={() => reprint(details.filter((d) => selected.includes(d.id)).map((d) => d.id))}
         >
           {t('补打选中')} ({selected.length})
@@ -427,6 +444,7 @@ function BatchDrawer({ api, batch, onClose }: { api: PrinterAPI; batch: Batch; o
             history
             busy={busy}
             items={snapshots}
+            exportSource={(index) => historySource([details[index].id])}
             initialPage={preview}
             onClose={() => setPreview(undefined)}
             onPrint={(index) => reprint([details[index].id])}

@@ -502,9 +502,9 @@ export default function Editor({ api, initial, onBack, settings, collections }: 
                 loading={printMode === 'trial' && !printer}
                 disabled={printMode === 'join' && !printer}
                 onClick={() => openPrint('trial')}
-                title={t('Print preview')}
+                title={t('Export.CurrentPanel')}
               >
-                {t('Print.Trial')}
+                {t('Export.Trial')}
               </Button>
               {published > 0 && (record.hasDraft || !unchanged) && (
                 <Tooltip title={t('Version.Discard')}>
@@ -650,6 +650,8 @@ export default function Editor({ api, initial, onBack, settings, collections }: 
         <PrintDialog
           key={printMode}
           mode={printMode}
+          download={api.download}
+          exportName={name + ' - ' + t('画板') + ' ' + (index + 1)}
           category={config.category}
           panel={panel}
           data={data}

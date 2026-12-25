@@ -99,20 +99,24 @@ const record = withTransaction(async (ctx, next) => {
   await next();
 });
 
-const reprint = withTransaction(async (ctx, next) => {
-  const input = body(ctx);
-  const id = positiveInt(ctx, input.id);
-  const detailIds = readIds(ctx, input.detailIds).map((value) => positiveInt(ctx, value));
+export async function historySnapshots(ctx: Context, id: number, detailIds: number[]) {
   await getBatch(ctx, id);
   const rows = await ctx.db
     .getRepository(tables.recordDetail)
     .find({ ...options(ctx), filter: { recordId: id, id: { $in: detailIds } } });
   if (rows.length !== detailIds.length) fail(ctx, 404, 'Print record not found');
   const details = new Map<string, StoredDetail>(rows.map((row) => [String(row.get('id')), row.toJSON()] as const));
-  const compact = await loadSnapshots(
+  return loadSnapshots(
     ctx,
     detailIds.map((id) => details.get(String(id))),
   );
+}
+
+const reprint = withTransaction(async (ctx, next) => {
+  const input = body(ctx);
+  const id = positiveInt(ctx, input.id);
+  const detailIds = readIds(ctx, input.detailIds).map((value) => positiveInt(ctx, value));
+  const compact = await historySnapshots(ctx, id, detailIds);
   await ctx.db.getRepository(tables.reprintLog).create({
     ...options(ctx),
     values: {

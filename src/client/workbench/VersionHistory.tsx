@@ -306,7 +306,7 @@ function VersionPreview({
           {t('Template JSON')}
         </Button>
         <Button disabled={!panel} icon={<PrinterOutlined />} onClick={() => setPrinting(true)}>
-          {t('Print.Trial')}
+          {t('Export.Trial')}
         </Button>
         {onRestore && (
           <Button type="primary" disabled={!panel} icon={<RollbackOutlined />} onClick={onRestore}>
@@ -319,6 +319,8 @@ function VersionPreview({
       {printing && (
         <PrintDialog
           mode="trial"
+          download={api.download}
+          exportName={code + ' - V' + publishedVersion + ' - ' + t('画板') + ' ' + (index + 1)}
           {...rendering}
           onClose={() => setPrinting(false)}
           onSaveLayout={async () => undefined}

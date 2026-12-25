@@ -10,6 +10,8 @@ export function denyAccess(ctx: Context): never {
 const isUid = (uid: unknown): uid is string => typeof uid === 'string' && /^[\w-]{1,255}$/.test(uid);
 
 export async function assertPageAccess(ctx: Context, next: Next) {
+  // 避免平台响应日志序列化并记录成品文件、Base64 或关联数据。
+  if (ctx.action.actionName === 'render') ctx.state.redactBody = true;
   const { pageUid, blockUid } = ctx.action.params;
   const roles = ctx.state.currentRoles;
   if (!ctx.state.currentUser || !Array.isArray(roles) || !roles.length || !isUid(pageUid) || !isUid(blockUid)) {
@@ -21,7 +23,7 @@ export async function assertPageAccess(ctx: Context, next: Next) {
   const component = block?.get('x-component');
   if (component === 'PrinterAction') {
     const action = ctx.action.actionName;
-    if (!['settings', 'match', 'prepare', 'issue'].includes(action)) denyAccess(ctx);
+    if (!['settings', 'match', 'prepare', 'issue', 'render'].includes(action)) denyAccess(ctx);
     if (action !== 'settings') {
       const config = block.get('x-component-props')?.printConfig;
       const values = ctx.action.params.values;
@@ -29,6 +31,8 @@ export async function assertPageAccess(ctx: Context, next: Next) {
       if (
         !config ||
         !values ||
+        // 业务按钮仅可导出本按钮的已预览批次，不能提交设计稿、外部数据或读取历史。
+        (action === 'render' && (!config.previewBeforePrint || values.kind !== 'business' || !values.snapshot)) ||
         values.printMode !== config.printMode ||
         values.collectionName !== config.collectionName ||
         (config.printMode === 'fixed'

@@ -26,12 +26,14 @@
 | [src/server](../src/server) | 插件生命周期、资源、权限检查、集合和升级迁移 |
 | [templates.ts](../src/server/actions/templates.ts)、[version-store.ts](../src/server/actions/version-store.ts) | 模板草稿、正式发布、乐观锁、历史恢复和归档校验 |
 | [snapshots.ts](../src/server/actions/snapshots.ts) | 打印快照去重、完整性检查和补打读取 |
+| [导出入口](../src/server/actions/render.ts)、[队列](../src/server/render-queue.ts)、[渲染进程](../renderer) | [平台权限、参数和返回类型](export.md)、取数、排队回收及文件生成 |
 | [src/server/mcp](../src/server/mcp) | Streamable HTTP、专用密钥、标签编译和草稿去重 |
 | [docs/designer.md](designer.md) | 编辑模板、分页、字段函数、标签拼版与实机校准 |
 | [docs/roadmap.md](roadmap.md) | 五期迭代方向、待评审事项和验证目标 |
 | [docs/mcp.md](mcp.md) | 多客户连接配置、导入示例、升级和排错 |
 | [插件版技能](../skills/orchisky-printer-label/SKILL.md) | 手动触发的图片转标签流程，独立于本地工作台 |
 | [src/locale](../src/locale) | 简体中文和英文资源 |
+| [tests/export.cjs](../tests/export.cjs) | 检查安装包独立携带的驱动、进程队列、五列拼版、PDF 尺寸和 PNG 分辨率 |
 | [tests/qr-preview.cjs](../tests/qr-preview.cjs) | Chrome 微型 QR Code 与 Data Matrix 的预览、拼版和打印裁切 |
 | [tests/document-print.cjs](../tests/document-print.cjs) | Chrome 单据页脚、明细排序及换页、合计与小计、时区、打印提交顺序 |
 | [tests/page-number.cjs](../tests/page-number.cjs) | Chrome 跨画板连续编号、按单据重置、旋转纸张后页码的位置 |
@@ -47,13 +49,20 @@ yarn eslint packages/plugins/@orchisky/plugin-printer/src --ext .ts,.tsx
 yarn build @orchisky/plugin-printer --tar
 ```
 
+若要运行带真实 Chrome 的 HTTP 导出测试，先在开发环境执行 `node packages/plugins/@orchisky/plugin-printer/build.config.js`，再设置 `PRINTER_TEST_CHROME=1` 并运行上方服务端测试。用例使用隔离内存库，覆盖登录及页面权限、业务数据权限、输入约束、草稿隔离、拼版、ZIP、Base64、快照变化与不计次。浏览器查找路径见[文件导出](export.md#运行条件和边界)。
+
+开发模式通过 `.cache/renderer/` 运行。修改 `renderer/`、打印排版、引擎、公共类型或翻译后，重新执行上述 `build.config.js` 命令，等空闲进程回收或重启开发进程。交付构建会生成 `dist/server/renderer/`，并携带与镜像匹配的 `playwright-core` 驱动。不要将本机浏览器或字体打进插件。
+
 在装有 Chrome 和 `@playwright/test` 的宿主开发环境中，构建后从宿主根目录执行浏览器回归。
 
 ```sh
+node --test packages/plugins/@orchisky/plugin-printer/tests/export.cjs
 node --test packages/plugins/@orchisky/plugin-printer/tests/document-print.cjs
 node --test packages/plugins/@orchisky/plugin-printer/tests/page-number.cjs
 node --test packages/plugins/@orchisky/plugin-printer/tests/qr-preview.cjs
 ```
+
+`tests/export.cjs` 默认验证本地构建的 `dist/`，也可以将 `PRINTER_RENDER_ROOT` 设为安装包解压后包含 `dist/` 和 `package.json` 的目录。设置 `PRINTER_TEST_BATCH=1` 可用 1,000 条记录测试两种码各 200 页的输出。
 
 浏览器测试使用模拟数据，不连接业务库或打印机。微型标签用例在 125% 显示缩放下比对 5 mm 试打印截图与二维码 SVG。五列拼版用例使用 10,003 条模拟数据检查首尾页按需读取，并将整批输出的 8 个示例码与原始码图逐点比较。
 

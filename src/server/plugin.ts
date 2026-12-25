@@ -3,6 +3,8 @@ import { assertPageAccess, denyAccess } from './actions/access';
 import { printerActions } from './actions/templates';
 import { settingActions } from './actions/settings';
 import { printActions } from './actions/print';
+import { renderAction } from './actions/render';
+import { RenderQueue } from './render-queue';
 import { recordActions } from './actions/history';
 import { registerPrinterCollections } from './catalog';
 import { mcpTables, tables } from './tables';
@@ -10,6 +12,12 @@ import { mcpKeyActions } from './mcp/keys';
 import { printerMcp } from './mcp/transport';
 
 export class PluginPrinterServer extends Plugin {
+  private readonly renderer = new RenderQueue();
+
+  async beforeDisable() {
+    this.renderer.close();
+  }
+
   async install() {
     await registerPrinterCollections(this.db);
   }
@@ -19,7 +27,15 @@ export class PluginPrinterServer extends Plugin {
     for (const name of [...Object.values(tables), ...Object.values(mcpTables)]) {
       this.app.resourceManager.define({ name, middleware: denyAccess });
     }
-    const actions = { ...printerActions, ...settingActions, ...printActions, ...recordActions, ...mcpKeyActions };
+    this.app.on('beforeStop', () => this.renderer.close());
+    const actions = {
+      ...printerActions,
+      ...settingActions,
+      ...printActions,
+      ...recordActions,
+      ...mcpKeyActions,
+      render: renderAction(this.renderer),
+    };
     const only = Object.keys(actions);
     this.app.resourceManager.define({ name: 'printer', only, middleware: assertPageAccess, actions });
     this.app.acl.allow('printer', only, 'loggedIn');

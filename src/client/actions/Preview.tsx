@@ -5,6 +5,8 @@ import { useKitTheme } from '@orchisky/client-kit/client';
 import { errorText, unpack } from '../library-derive';
 import { useT } from '../locale';
 import { BusinessPreview } from '../print';
+import { ExportButtons } from '../print/ExportButtons';
+import type { ExportSource } from '../print/export-derive';
 import { displayTitle, Match, previewPages } from './actions-derive';
 import { usePrinterCollections } from '../usePrinter';
 
@@ -82,10 +84,22 @@ interface PreviewProps extends DialogProps {
   collectionName?: string;
   initialPage?: number;
   history?: boolean;
+  exportSource?: (index: number) => ExportSource;
   onPrint: (index: number) => void;
 }
 
-export function Preview({ items, collectionName, initialPage = 0, history, busy, onClose, onPrint }: PreviewProps) {
+export function Preview({
+  items,
+  collectionName,
+  initialPage = 0,
+  history,
+  busy: printing,
+  onClose,
+  onPrint,
+  exportSource,
+}: PreviewProps) {
+  const [exporting, setExporting] = useState(false);
+  const busy = printing || exporting;
   const ut = useKitTheme();
   const t = useT();
   const [index, setIndex] = useState(initialPage);
@@ -167,11 +181,19 @@ export function Preview({ items, collectionName, initialPage = 0, history, busy,
             <Button disabled={busy} onClick={onClose}>
               {t('关闭')}
             </Button>
+            {exportSource && (
+              <ExportButtons
+                {...exportSource(index)}
+                description={t(history ? 'Export.SingleHistory' : 'Export.Batch')}
+                disabled={!ready || !!parsed.error || busy}
+                onBusy={setExporting}
+              />
+            )}
             <Button
               type="primary"
               icon={<PrinterOutlined />}
-              disabled={!ready || !!parsed.error}
-              loading={busy}
+              disabled={!ready || !!parsed.error || exporting}
+              loading={printing}
               onClick={() => onPrint(index)}
             >
               {history ? t('补打此条') : t('打印全部') + ' (' + items.total + ')'}
@@ -247,7 +269,10 @@ export function Preview({ items, collectionName, initialPage = 0, history, busy,
             onReady={setReady}
           />
         )}
-        <Typography.Text type="secondary">{t('提交后将记录打印次数，取消浏览器打印不会撤销记录。')}</Typography.Text>
+        <Typography.Text type="secondary">
+          {exportSource && t(history ? 'Export.SingleHistory' : 'Export.Batch') + ' '}
+          {t('提交后将记录打印次数，取消浏览器打印不会撤销记录。')}
+        </Typography.Text>
       </div>
     </Modal>
   );

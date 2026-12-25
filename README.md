@@ -1,29 +1,32 @@
 # nocobase-plugin-printer
 
-**打印管理**是面向定制版 NocoBase 1.7.20 的桌面端插件，包名为 `@orchisky/plugin-printer`。用户可以在平台里设计 HiPrint 标签和单据，在业务表格中选中记录发起打印，之后按当时的快照补打。模板、拼版参数和历史保存在应用主库。
+**打印管理**是面向定制版 NocoBase 1.7.20 的桌面端插件，包名为 `@orchisky/plugin-printer`。用户可以在平台里设计 HiPrint 标签和单据，导出 PDF 或 PNG，在业务表格中选中记录发起打印，之后按当时的快照补打。模板、拼版参数和历史保存在应用主库。
 
 | 任务 | 入口 |
 | --- | --- |
 | 安装与升级 | [运行条件](#运行条件) · [安装与升级](#安装与升级) · [常见问题](#常见问题) |
 | 维护正式模板 | [保存草稿和发布](docs/designer.md#保存草稿和发布) · [查看和恢复历史版本](docs/designer.md#查看和恢复历史版本) · [复制和归档模板](docs/designer.md#复制和归档模板) |
 | 设计与试印 | [第一次试打印](#第一次试打印) · [设计器](docs/designer.md) · [标签拼版](docs/designer.md#标签拼版) |
+| 导出文件 | [下载 PDF 和 PNG](docs/export.md#从页面下载) · [平台导出接口](docs/export.md#平台导出接口) · [导出限制](docs/export.md#运行条件和边界) |
 | 接入业务 | [打印类型和适用规则](#业务接入) · [跨业务表复用版式](#跨业务表复用版式) · [打印按钮](#配置业务按钮) · [记录和权限](#记录和权限) |
 | 图片转标签 | [MCP 快速上手](#通过-mcp-导入标签) · [多客户、多环境配置](docs/mcp.md) |
 | 维护项目 | [近期优化](#近期优化) · [目录导航](docs/development.md#目录导航) · [开发与测试](docs/development.md) · [五期迭代计划](docs/roadmap.md) |
 
 ## 迭代计划
 
-本版加入第一期模板版本管理。**业务打印只使用已发布、已启用且未归档的模板**。设计器可以保存和试印草稿，业务仍使用当前正式版。模板设置和拼版由各版本共用，保存后立即生效。第二至第五期仍在规划中，方案里的 API 示例暂不可调用。
+**业务打印只使用已发布、已启用且未归档的模板**。设计器可以保存和试印草稿，业务仍使用当前正式版。模板设置和拼版由各版本共用，保存后立即生效。第二期可通过页面或平台鉴权的 [`printer:render`](docs/export.md#平台导出接口) 生成文件。第三期的应用级授权接口仍为方案草案。
 
 | 阶段 | 计划范围 |
 | --- | --- |
 | [第一期](docs/roadmap.md#第一期模板版本管理) | 本版支持单份草稿、发布历史、恢复为草稿和归档 |
-| [第二期](docs/roadmap.md#第二期验证服务端渲染) | 验证服务端复用 HiPrint 生成 PDF 和 PNG |
-| [第三期](docs/roadmap.md#第三期文件导出和第三方-api) | 网页 PDF 下载、第三方 API 和应用授权 |
+| [第二期](docs/roadmap.md#第二期服务端渲染与下载) | 复用 HiPrint 生成 PDF 和 PNG，提供网页下载及平台鉴权接口 |
+| [第三期](docs/roadmap.md#第三期第三方-api-和应用授权) | 第三方应用接入、独立授权与调用审计 |
 | [第四期](docs/roadmap.md#第四期pda-实机对接) | PDA 扫码、取数、出纸和结果追踪 |
 | [第五期](docs/roadmap.md#第五期批量任务与远程打印) | 批量任务、远程打印和设备回执 |
 
 ## 近期优化
+
+**2026-12-25** · 在试打印、批量打印、业务预览和打印记录中[导出 PDF 或 PNG](docs/export.md)。下载不计次，保留原浏览器打印流程。这次导出功能没有新增数据库表或字段。
 
 **2026-12-24** · 模板库和设计器显示发布版本，支持[恢复旧版、试印后重新发布](docs/designer.md#查看和恢复历史版本)。[打印记录](#记录和权限)可追溯打印时的发布版本，支持跨批次复用模板和拼版快照。每条业务数据仍单独保存，可按原流水号补打。打开历史明细时相同快照只传一次，补打后只刷新履历。
 
@@ -59,7 +62,8 @@
 | 业务按钮 | `@orchisky/plugin-high-performance-table` 高性能表格，支持工具栏和行操作列 |
 | 开发环境 | Node.js 18 及以上，Yarn Classic 1.x，优先沿用宿主锁定的版本和依赖源 |
 | 设计与渲染 | React 18、TypeScript、Ant Design 5、`vue-plugin-hiprint@0.0.62`、JsBarcode、`bwip-js@4.6.0`（Data Matrix，按需加载）、QuickJS |
-| 输出 | 桌面浏览器的系统打印对话框，纸型、分辨率和走纸校准由浏览器与驱动管理 |
+| 文件导出 | 同一安装包在 Windows 复用服务端 Chrome，在项目 Linux 镜像复用 Chromium 和已有字体。详见[运行条件和边界](docs/export.md#运行条件和边界) |
+| 实物打印 | 桌面浏览器的系统打印对话框，纸型、分辨率和走纸校准由浏览器与驱动管理 |
 
 打印和远程 MCP 都无需另起 QHiPrint 服务。打印机选择与驱动配置仍由浏览器打印对话框处理。
 
@@ -77,7 +81,7 @@ yarn build @orchisky/plugin-printer --tar
 ```
 
 - 首次加入工作区时检查宿主 `yarn.lock` 的变更。锁文件已包含所需依赖时可用 `yarn install --frozen-lockfile`。若宿主已生成匹配的核心包，可跳过核心包构建。
-- 源码安装和插件构建会生成 `src/client/engine/runtime.generated.js`。跳过安装脚本且缺少运行时时，在宿主根目录执行 `node packages/plugins/@orchisky/plugin-printer/build.config.js`。
+- 源码安装和插件构建会生成 `src/client/engine/runtime.generated.js` 和 `.cache/renderer/`。跳过安装脚本、更新排版代码或缺少运行时时，在宿主根目录执行 `node packages/plugins/@orchisky/plugin-printer/build.config.js`。
 - 构建产物在插件的 `dist/` 下，安装包在宿主 `storage/tar/@orchisky/` 下。开发调试可在核对本地数据库配置后运行 `yarn dev`。交付其他环境时使用构建出的 `.tgz`，GitHub 下载的源码压缩包无法直接替代安装包。
 
 ### 启用工作台

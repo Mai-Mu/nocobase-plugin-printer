@@ -94,6 +94,15 @@ export type CompactBatch = Omit<Batch, 'details'> & {
   snapshots: { template: any; layout?: any }[];
   details: (Omit<RecordDetail, 'template' | 'layout'> & { snapshotIndex: number })[];
 };
+export type DownloadFile = (
+  values: Record<string, unknown>,
+  signal: AbortSignal,
+) => Promise<{
+  data: Blob;
+  headers: Record<string, any>;
+}>;
+
 export interface PrinterAPI {
+  download?: DownloadFile;
   post<T = any>(action: string, values?: any): Promise<T>;
 }

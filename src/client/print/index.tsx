@@ -5,7 +5,8 @@ import { useKitTheme } from '@orchisky/client-kit/client';
 import { useT } from '../locale';
 import { parsePrintRows } from '../engine/template';
 import { defaults, Job, Layout, loadLayout, mm, planSheet, printJob, PrintMode, Row, Translate } from './layout-derive';
-import type { Category, Id } from '../../common/contracts';
+import type { Category, DownloadFile, Id } from '../../common/contracts';
+import { ExportButtons } from './ExportButtons';
 export { printBusiness } from './business';
 export type { Translate } from './layout-derive';
 import { businessRenderers, drawSheets, labelRenderer, Notice, paginate } from './sheets';
@@ -22,6 +23,8 @@ interface PreviewProps {
 
 export interface PrintDialogProps extends PreviewProps {
   mode: PrintMode;
+  download?: DownloadFile;
+  exportName?: string;
   layout?: Partial<Layout> & { offset?: number };
   onSaveLayout: (layout: Layout) => Promise<void>;
   onLoadData: () => void;
@@ -291,7 +294,9 @@ export function PrintDialog(props: PrintDialogProps) {
   const [copies, setCopies] = useState(!batch && !setup && initial.enabled ? initial.x : 1);
   const [wide, setWide] = useState(false);
   const [page, setPage] = useState(0);
-  const [busy, setBusy] = useState(false);
+  const [printing, setBusy] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const busy = printing || exporting;
   const [failure, setFailure] = useState('');
   const output = useRef<AbortController>();
   const { job, label, render, view, pending, current, notice, colors } = usePreview(
@@ -517,9 +522,26 @@ export function PrintDialog(props: PrintDialogProps) {
               {t(props.saveWithTemplate ? 'Save template and layout' : 'Print.Save')}
             </Button>
           ) : (
-            <Button type="primary" icon={<PrinterOutlined />} onClick={print} disabled={disabled} loading={busy}>
-              {t(batch ? 'Print.All' : 'Print.Submit')}
-            </Button>
+            <Space wrap>
+              <ExportButtons
+                download={props.download}
+                name={props.exportName || t('Print.Trial')}
+                description={t('Export.CurrentPanel')}
+                disabled={disabled}
+                onBusy={setExporting}
+                values={() => ({
+                  kind: 'trial',
+                  panel,
+                  category: props.category ?? 'LABEL',
+                  data: job.rows,
+                  layout: props.category === 'DOCUMENT' ? undefined : layout,
+                  copies,
+                })}
+              />
+              <Button type="primary" icon={<PrinterOutlined />} onClick={print} disabled={disabled} loading={printing}>
+                {t(batch ? 'Print.All' : 'Print.Submit')}
+              </Button>
+            </Space>
           )}
         </div>
       }
