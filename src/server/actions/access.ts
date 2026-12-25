@@ -27,12 +27,13 @@ export async function assertPageAccess(ctx: Context, next: Next) {
     if (action !== 'settings') {
       const config = block.get('x-component-props')?.printConfig;
       const values = ctx.action.params.values;
-      // 只采信按钮所在页面持久化的来源、模式与模板。手动选择由匹配结果二次限定。
+      // 只采信按钮所在页面持久化的来源、模式与模板。预览里的临时选择仍须通过本批次规则。
       if (
         !config ||
         !values ||
         // 业务按钮仅可导出本按钮的已预览批次，不能提交设计稿、外部数据或读取历史。
         (action === 'render' && (!config.previewBeforePrint || values.kind !== 'business' || !values.snapshot)) ||
+        (config.printMode === 'auto' && values.templateCode != null && !config.previewBeforePrint) ||
         values.printMode !== config.printMode ||
         values.collectionName !== config.collectionName ||
         (config.printMode === 'fixed'
@@ -42,6 +43,7 @@ export async function assertPageAccess(ctx: Context, next: Next) {
       )
         denyAccess(ctx);
       values.source = config.source ?? '';
+      values.previewBeforePrint = !!config.previewBeforePrint;
       values.previewFields = config.previewBeforePrint ? (config.previewFields ?? []) : [];
     }
   } else if (component !== 'PrinterBlock') denyAccess(ctx);

@@ -1,6 +1,6 @@
 import Decimal from 'decimal.js';
 import type { MatrixGraphic } from './matrix-derive';
-import { cleanEdges, isColor, safeFont } from './paper-style';
+import { cleanEdges, defaultElementFont, isColor, safeFont } from './paper-style';
 import { formatDateValue } from './date-derive';
 import { sortDetailRows } from './detail-sort-derive';
 import { readFormatParts } from '../../common/resolve';
@@ -729,8 +729,13 @@ function engine(t: Translate, business = false) {
       for (const [index, element] of panel.printElements.entries()) {
         try {
           const prepared = await prepareElement(element, data, printData, `preview_${panelIndex}_${index}`, samples);
-          if (prepared.printElementType.type === 'table' && !prepared.options.fontFamily && safeFont(panel.fontFamily))
-            prepared.options.fontFamily = panel.fontFamily;
+          const { options, printElementType } = prepared;
+          if (!options.fontFamily) {
+            if (options.textType === 'text')
+              options.fontFamily = defaultElementFont(printElementType.type, panel.fontFamily);
+            else if (printElementType.type === 'table' && safeFont(panel.fontFamily))
+              options.fontFamily = panel.fontFamily;
+          }
           printElements.push(prepared);
         } catch (error) {
           throw new Error(`${t('Panel')} ${panelIndex + 1} · ${t('Element')} ${index + 1} · ${error.message}`);

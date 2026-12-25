@@ -228,6 +228,18 @@ describe('打印工作台接口', () => {
                 },
               },
             },
+            switchAction: {
+              'x-component': 'PrinterAction',
+              'x-uid': 'switchAction',
+              'x-component-props': {
+                printConfig: {
+                  printMode: 'auto',
+                  typeCode: 'switchTest',
+                  collectionName: 'testOrders',
+                  previewBeforePrint: true,
+                },
+              },
+            },
             exportAction: {
               'x-component': 'PrinterAction',
               'x-uid': 'exportAction',
@@ -693,6 +705,47 @@ describe('打印工作台接口', () => {
     expect((await post('records', { collectionName: { $ne: '' } })).status).toBe(400);
   });
 
+  it('自动预览改选只允许整批适用的模板，拒绝过期快照，归档所选版本及拼版', async () => {
+    const { code: typeCode } = await addType('switchTest');
+    const a = await addOrder('switch-a');
+    const b = await addOrder('switch-b');
+    const common = await live({ typeCode, name: '常规', template, priority: 2 });
+    const joined = await live({ typeCode, name: '拼版', template, layout, priority: 1 });
+    const special = await live({ typeCode, name: '特选', template, priority: 3, rules: { code: { $eq: 'switch-a' } } });
+    const disabled = await live({ typeCode, name: '停用', template, priority: 4, enabled: false });
+    const button = { ...page, blockUid: 'switchAction' };
+    const send = (action: string, values: any) => root.resource('printer')[action]({ ...button, values });
+    const input = { typeCode, ids: [a, b], collectionName: 'testOrders', printMode: 'auto' };
+    const preview = (await send('prepare', input)).body.data;
+    expect(preview.groups.map((g) => g.code)).toEqual([special.code, common.code]);
+    expect(preview.matches.map((m) => m.code)).toEqual([common.code, joined.code]);
+    const single = (await send('prepare', { ...input, ids: [a] })).body.data;
+    expect(single.matches.map((m) => m.code)).toEqual([special.code, common.code, joined.code]);
+    for (const templateCode of [special.code, disabled.code, 'missing']) {
+      expect((await send('prepare', { ...input, templateCode })).status).toBe(400);
+    }
+    const selected = { ...input, templateCode: joined.code };
+    const next = (await send('prepare', selected)).body.data;
+    expect(next.groups).toHaveLength(1);
+    expect(next.groups[0]).toMatchObject({ code: joined.code, ids: [a, b], layout });
+    expect((await send('issue', selected)).status).toBe(400);
+    expect((await send('issue', { ...selected, snapshot: preview.snapshot })).status).toBe(409);
+    expect((await send('issue', { ...input, snapshot: next.snapshot })).status).toBe(409);
+    expect(await count(a)).toBeNull();
+    expect(await count(b)).toBeNull();
+    const printed = await send('issue', { ...selected, snapshot: next.snapshot });
+    expect(printed.status).toBe(200);
+    const { details } = await ok('record', { id: printed.body.data.batchId });
+    expect(details.map((row) => row.code)).toEqual([joined.code, joined.code]);
+    expect(details[0]).toMatchObject({ layout, publishedVersion: 1 });
+    expect(await count(a)).toBe(1);
+    expect(await count(b)).toBe(1);
+    const stale = (await send('prepare', selected)).body.data;
+    await archiveTemplate(joined);
+    expect((await send('issue', { ...selected, snapshot: stale.snapshot })).status).toBe(409);
+    expect(await count(a)).toBe(1);
+  });
+
   it('自动按优先级分组，手动允许部分命中，固定跳过规则，预览不留痕，正式打印归档后可独立补打', async () => {
     const { code: typeCode } = await addType('auto');
     const buyer = await app.db.getRepository('testBuyers').create({ values: { title: '预览专用' } });
@@ -828,6 +881,8 @@ describe('打印工作台接口', () => {
     expect(data.lines[0]).not.toHaveProperty('secret');
     const output = { format: 'pdf' };
     const templateCode = allowed.body.data.groups[0].code;
+    expect(allowed.body.data.matches).toBeUndefined();
+    expect((await action('prepare', { ...input, previewBeforePrint: true, templateCode })).status).toBe(403);
     const exported = await member
       .resource('printer')
       .render({ ...page, values: { templateCode, recordIds: [b], output } });
@@ -1117,6 +1172,7 @@ describe('打印工作台接口', () => {
           layout,
         });
         const code = first.code;
+        const plain = await live({ name: '改选单张', typeCode, template: { panels: [source] }, priority: 50 });
         const data = Array.from({ length: 7 }, (_, i) => ({ code: 'T0000' + i }));
         const modified = { panels: [{ ...source, width: 4 }] };
         await ok('update', { ...ref(first), template: modified });
@@ -1151,6 +1207,17 @@ describe('打印工作台接口', () => {
         expect((await send(root, { ...business, snapshot: { ...snapshot, digest: 'changed' } }, button)).status).toBe(
           409,
         );
+        expect(await count(id)).toBeNull();
+        const auto = { ids: [id], printMode: 'auto', previewBeforePrint: true, typeCode, collectionName: 'testOrders' };
+        const original = await ok('prepare', auto);
+        expect(original.groups[0].code).toBe(plain.code);
+        const selected = { ...auto, templateCode: code };
+        const next = await ok('prepare', selected);
+        const changed = { ...selected, snapshot: next.snapshot, kind: 'business', output: png };
+        const chosenFile = (await requestFile(changed)).body.data;
+        expect(chosenFile.templates).toEqual([{ code, publishedVersion: 1 }]);
+        expect(chosenFile.pages[0].width).toBe(35);
+        expect((await send(root, { ...changed, snapshot: original.snapshot })).status).toBe(409);
         expect(await count(id)).toBeNull();
         const { batchId } = await ok('issue', input);
         const { details } = await ok('record', { id: batchId });

@@ -138,7 +138,7 @@ describe('打印执行范围', () => {
     );
     await expect(resolveIds([{ id: 1 }, { id: 3 }], lookup, load, t)).rejects.toThrow('关联路径');
   });
-  it('手动选中模板仅作用于当前请求，固定模式不受临时选择影响', () => {
+  it('预览改选仅作用于当前请求，固定模板和自动直打不受临时选择影响', () => {
     const manual = { ...config, printMode: 'manual' as const };
     expect(printRequest(manual, [1, 2]).templateCode).toBeUndefined();
     expect(printRequest(manual, [1, 2], 'B')).toMatchObject({
@@ -149,7 +149,9 @@ describe('打印执行范围', () => {
     expect(
       printRequest({ ...config, printMode: 'fixed', templateCode: 'A', previewBeforePrint: false }, [1], 'B'),
     ).toMatchObject({ templateCode: 'A', previewFields: [] });
-    expect(printRequest(config, [1], 'B').templateCode).toBeUndefined();
+    expect(printRequest(config, [1], 'B')).toMatchObject({ printMode: 'auto', templateCode: 'B' });
+    expect(printRequest(config, [1]).templateCode).toBeUndefined();
+    expect(printRequest({ ...config, previewBeforePrint: false }, [1], 'B').templateCode).toBeUndefined();
   });
   it('分页预览为每个模板保留对应记录和展示值', () => {
     const group = {

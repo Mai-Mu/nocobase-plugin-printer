@@ -82,7 +82,12 @@ async function increment(ctx: Context, collectionName: string, ids: Id[]) {
 export async function resolvePrint(ctx: Context, input: Record<string, any>) {
   const { collectionName, printMode, source = '' } = input;
   const action = ctx.action.actionName;
-  if (!['auto', 'manual', 'fixed'].includes(printMode) || (action === 'match' && printMode !== 'manual')) fail(ctx);
+  const autoPreview = printMode === 'auto' && input.previewBeforePrint === true;
+  if (
+    !['auto', 'manual', 'fixed'].includes(printMode) ||
+    (action === 'match' && printMode !== 'manual' && !autoPreview)
+  )
+    fail(ctx);
   if (typeof source !== 'string' || source.length > 255) fail(ctx);
   const ids = readIds(ctx, input.ids);
   const { templates, details, paths } = await candidates(ctx, input);
@@ -113,18 +118,20 @@ export async function resolvePrint(ctx: Context, input: Record<string, any>) {
       total: ids.length,
     }))
     .filter((t) => t.count);
-  if (action === 'match') return { hits };
+  // 手动模式沿用候选并集。自动模式保留逐条匹配，整批改选只允许每条记录都命中的模板。
+  const choices = autoPreview ? hits.filter((t) => t.count === t.total) : hits;
+  if (action === 'match') return { hits: choices };
 
-  // 手动模式允许将命中部分记录的模板用于整批，但必须来自本批次候选并集。
-  let manual;
-  if (printMode === 'manual') {
-    if (!hits.some((t) => t.code === input.templateCode)) {
+  let chosen;
+  if (printMode === 'manual' || (printMode === 'auto' && input.templateCode != null)) {
+    if (printMode === 'auto' && (!autoPreview || (action === 'issue' && !prepared))) fail(ctx);
+    if (!choices.some((t) => t.code === input.templateCode)) {
       if (prepared) fail(ctx, 409, 'Print.SnapshotChanged');
       invalidSource(ctx);
     }
-    manual = templates.find((t) => t.code === input.templateCode);
+    chosen = templates.find((t) => t.code === input.templateCode);
   }
-  const selected = eligible.map((list) => manual ?? list[0]);
+  const selected = eligible.map((list) => chosen ?? list[0]);
   const missing = data.flatMap((row, i) =>
     missingFields(row, selected[i].requiredFields).map((field) => String(ids[i]) + ' / ' + field),
   );
@@ -160,11 +167,11 @@ export async function resolvePrint(ctx: Context, input: Record<string, any>) {
   }
   const groups = [...byTemplate.values()];
   if (prepared && input.snapshot.digest !== snapshotOf(ctx, groups)) fail(ctx, 409, 'Print.SnapshotChanged');
-  return { groups, ids, prepared, at, source, collectionName };
+  return { groups, ids, prepared, at, source, collectionName, choices: autoPreview ? choices : undefined };
 }
 
 const run = withTransaction(async (ctx, next) => {
-  const { hits, groups, ids, prepared, at, source, collectionName } = await resolvePrint(ctx, body(ctx));
+  const { hits, groups, ids, prepared, at, source, collectionName, choices } = await resolvePrint(ctx, body(ctx));
   if (hits) {
     ctx.body = hits;
   } else if (ctx.action.actionName === 'issue') {
@@ -172,7 +179,7 @@ const run = withTransaction(async (ctx, next) => {
     const batchId = await archive(ctx, collectionName, source, groups);
     ctx.body = prepared ? { batchId } : { groups, batchId };
   } else {
-    ctx.body = { groups, snapshot: { at, digest: snapshotOf(ctx, groups) } };
+    ctx.body = { groups, snapshot: { at, digest: snapshotOf(ctx, groups) }, ...(choices && { matches: choices }) };
   }
   await next();
 });

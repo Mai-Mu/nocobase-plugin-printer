@@ -30,6 +30,13 @@ export interface Match {
   total: number;
 }
 
+export type PrintRequest = ReturnType<typeof printRequest>;
+export interface PreparedJob {
+  groups: PrintGroup[];
+  snapshot: { at: string; digest: string };
+  matches?: Match[];
+}
+
 export function targetCollections(
   settings: Settings,
   typeCode: string,
@@ -99,7 +106,11 @@ export function printRequest(config: PrintConfig, ids: Id[], choice?: string) {
     printMode: config.printMode,
     typeCode: config.typeCode,
     templateCode:
-      config.printMode === 'fixed' ? config.templateCode : config.printMode === 'manual' ? choice : undefined,
+      config.printMode === 'fixed'
+        ? config.templateCode
+        : config.printMode === 'manual' || config.previewBeforePrint
+          ? choice
+          : undefined,
     source: config.source,
     previewFields: config.previewBeforePrint ? config.previewFields : [],
   };

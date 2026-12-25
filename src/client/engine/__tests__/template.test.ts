@@ -11,6 +11,25 @@ const field = (field: string, opts = {}) => ({ type: 'field', field, ...opts });
 const text = (value: string) => ({ type: 'string', value });
 
 describe('文本设计和试印', () => {
+  it.each(['text', 'longText', 'customText'])(
+    '%s 试印和业务排版固定默认字体顺序，优先使用元素和画板字体',
+    async (type) => {
+      const options = { field: 'code', title: '物料编码', width: 86, height: 14, fontSize: 9 };
+      const template = templateOf(options, type);
+      const font = async (business: boolean) => {
+        const result = await preparePreview(template, { code: '10000001' }, undefined, business);
+        return result.template.panels[0].printElements[0].options.fontFamily;
+      };
+      expect(await font(true)).toMatch(/^Noto Sans CJK SC, Noto Sans SC, Arial,/);
+      expect(await font(false)).toBe(await font(true));
+      expect(options).not.toHaveProperty('fontFamily');
+      Object.assign(template.panels[0], { fontFamily: 'SimSun' });
+      expect(await font(true)).toBe('SimSun');
+      Object.assign(options, { fontFamily: 'Microsoft YaHei' });
+      expect(await font(true)).toBe('Microsoft YaHei');
+    },
+  );
+
   it('试印通过内嵌 QuickJS 执行格式化和样式函数', async () => {
     const template = templateOf({
       field: 'code',

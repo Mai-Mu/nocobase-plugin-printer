@@ -393,6 +393,8 @@
   "未找到匹配的批次": "No matching batches",
   "下一条": "Next record",
   "选择打印类型": "Select a print type",
+  "当前模板": "Current template",
+  "逐条自动匹配": "Automatic per record",
   "选择打印模板": "Select a print template",
   "选择打印数据表": "Select a print collection",
   "选择关联路径": "Select a relation path",

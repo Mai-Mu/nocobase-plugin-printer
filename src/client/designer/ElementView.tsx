@@ -1,4 +1,4 @@
-import { cellBorders, cellStyle, effectiveEdges, outerBorders } from '../engine/paper-style';
+import { cellBorders, cellStyle, defaultElementFont, effectiveEdges, outerBorders } from '../engine/paper-style';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { QRCode, theme } from 'antd';
 import { PictureOutlined } from '@ant-design/icons';
@@ -63,8 +63,11 @@ const pt = (n: unknown) => (Number.isFinite(Number(n)) ? Number(n) + 'pt' : unde
 // 设计模式只展示文本和静态测试值；函数执行与数据绑定由预览器负责。
 export const ElementView = React.memo(function ElementView({ item, panelFont }: { item: Item; panelFont?: string }) {
   const t = useT();
-  const o = { ...item.options, fontFamily: item.options.fontFamily || panelFont || 'SimSun' } as Item['options'];
   const kind = kindOf(item);
+  const o = {
+    ...item.options,
+    fontFamily: item.options.fontFamily || defaultElementFont(kind, panelFont),
+  } as Item['options'];
   const color = o.color || paperTokens.colorTextBase;
   const table = kind === 'table' || kind === 'emptyTable';
   const edges = effectiveEdges(o, kind);

@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { LeftOutlined, PrinterOutlined, RightOutlined } from '@ant-design/icons';
-import { Alert, Button, Input, Modal, Select, Space, Tag, Typography } from 'antd';
+import { Alert, Button, Input, Modal, Select, Space, Spin, Tag, Typography } from 'antd';
 import { useKitTheme } from '@orchisky/client-kit/client';
 import { errorText, unpack } from '../library-derive';
 import { useT } from '../locale';
@@ -15,15 +15,43 @@ interface DialogProps {
   onClose: () => void;
 }
 
+interface Selection {
+  matches: Match[];
+  code?: string;
+  mixed?: boolean;
+  onSelect: (code: string) => void;
+}
+
+function TemplateSelect({ selection, disabled }: { selection: Selection; disabled: boolean }) {
+  const t = useT();
+  const { matches, mixed, code, onSelect } = selection;
+  const options = matches.map((item) => ({
+    value: item.code,
+    label: item.name + ' · ' + item.code + (item.total > 1 ? '  (' + item.count + '/' + item.total + ')' : ''),
+  }));
+  if (mixed) options.unshift({ value: '', label: t('逐条自动匹配') });
+  return (
+    <Select
+      aria-label={t('当前模板')}
+      showSearch
+      optionFilterProp="label"
+      style={{ width: '100%', minWidth: 0 }}
+      placeholder={t('选择打印模板')}
+      value={code}
+      onChange={onSelect}
+      disabled={disabled}
+      options={options}
+    />
+  );
+}
+
 export function ChooseTemplate({
   matches,
-  preview,
   busy,
   onClose,
   onSelect,
 }: DialogProps & {
   matches: Match[];
-  preview: boolean;
   onSelect: (code: string) => void;
 }) {
   const t = useT();
@@ -41,25 +69,13 @@ export function ChooseTemplate({
       keyboard={!busy}
       cancelButtonProps={{ disabled: busy }}
       cancelText={t('取消')}
-      okText={preview ? t('查看预览') : t('打印整批')}
+      okText={t('打印整批')}
       okButtonProps={{ disabled: !selected, loading: busy }}
       onOk={() => onSelect(choice)}
     >
       <Space direction="vertical" size={14} style={{ width: '100%', marginBlock: 12 }}>
         <Typography.Text type="secondary">{t('匹配数按模板统计，选择的模板将用于整批记录。')}</Typography.Text>
-        <Select
-          showSearch
-          optionFilterProp="label"
-          style={{ width: '100%' }}
-          placeholder={t('选择打印模板')}
-          value={choice}
-          onChange={setChoice}
-          disabled={busy}
-          options={matches.map((item) => ({
-            value: item.code,
-            label: item.name + ' · ' + item.code + '  (' + item.count + '/' + item.total + ')',
-          }))}
-        />
+        <TemplateSelect selection={{ matches, code: choice, onSelect: setChoice }} disabled={busy} />
         {selected && (
           <Alert
             type={partial ? 'warning' : 'success'}
@@ -80,7 +96,10 @@ function valueText(value: unknown) {
 }
 
 interface PreviewProps extends DialogProps {
-  items: ReturnType<typeof previewPages>;
+  items?: ReturnType<typeof previewPages>;
+  selection?: Selection;
+  error?: string;
+  onRetry?: () => void;
   collectionName?: string;
   initialPage?: number;
   history?: boolean;
@@ -90,6 +109,9 @@ interface PreviewProps extends DialogProps {
 
 export function Preview({
   items,
+  selection,
+  error,
+  onRetry,
   collectionName,
   initialPage = 0,
   history,
@@ -105,14 +127,18 @@ export function Preview({
   const [index, setIndex] = useState(initialPage);
   const [jump, setJump] = useState<string>();
   const [ready, setReady] = useState(false);
-  const { group: item, rows, page, records } = useMemo(() => items.at(index), [items, index]);
+  const current = useMemo(() => items?.at(index), [items, index]);
+  const { group: item, rows, page, records } = current ?? {};
+  const match = selection?.matches.find((m) => m.code === selection.code);
+  const canChoose = selection && (selection.mixed || selection.matches.length > 1);
   const ids = useMemo(
-    () => (item.category === 'DOCUMENT' || history ? records.map((record) => record.sourceId) : item.ids),
+    () => item && (item.category === 'DOCUMENT' || history ? records.map((record) => record.sourceId) : item.ids),
     [item, records, history],
   );
-  const layout = item.category === 'LABEL' && item.layout?.enabled === true ? item.layout : undefined;
-  const unit = items.joined ? t('Print.Page') : t('记录');
+  const layout = item?.category === 'LABEL' && item.layout?.enabled === true ? item.layout : undefined;
+  const unit = items?.joined ? t('Print.Page') : t('记录');
   const parsed = useMemo(() => {
+    if (!item) return {};
     try {
       const source = typeof item.template === 'string' ? JSON.parse(item.template) : item.template;
       return { template: unpack(source, t) };
@@ -121,8 +147,15 @@ export function Preview({
     }
   }, [item, t]);
   const collection = usePrinterCollections().find((c) => c.name === collectionName);
-  const multiple = records.length > 1;
-  const showRecords = multiple || Object.keys(records[0].display).length > 0;
+  const multiple = records?.length > 1;
+  const showRecords = records && (multiple || Object.keys(records[0].display).length > 0);
+  function select(code: string) {
+    if (busy || code === selection.code) return;
+    setReady(false);
+    setIndex(0);
+    setJump(undefined);
+    selection.onSelect(code);
+  }
   function change(next: number) {
     if (busy || !Number.isInteger(next) || next < 0 || next >= items.length || next === index) return;
     setReady(false);
@@ -139,84 +172,142 @@ export function Preview({
       keyboard={!busy}
       closable={!busy}
       footer={
-        <div
-          style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}
-        >
-          <Space>
-            <Button
-              icon={<LeftOutlined />}
-              aria-label={items.joined ? t('Print.Previous') : t('上一条')}
-              disabled={busy || !index}
-              onClick={() => change(index - 1)}
-            />
-            {unit}
-            {items.length > 10 ? (
-              <Input
-                aria-label={unit}
-                size="small"
-                inputMode="numeric"
-                disabled={busy}
-                value={jump ?? String(index + 1)}
-                style={{ width: 74, textAlign: 'center' }}
-                onFocus={(event) => event.target.select()}
-                onChange={(event) => setJump(event.target.value.replace(/\D/g, ''))}
-                onPressEnter={(event) => event.currentTarget.blur()}
-                onBlur={(event) => {
-                  setJump(undefined);
-                  change(Number(event.target.value) - 1);
-                }}
+        items ? (
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: 12,
+            }}
+          >
+            <Space>
+              <Button
+                icon={<LeftOutlined />}
+                aria-label={items.joined ? t('Print.Previous') : t('上一条')}
+                disabled={busy || !index}
+                onClick={() => change(index - 1)}
               />
-            ) : (
-              index + 1
-            )}
-            / {items.length}
-            <Button
-              icon={<RightOutlined />}
-              aria-label={items.joined ? t('Print.Next') : t('下一条')}
-              disabled={busy || index === items.length - 1}
-              onClick={() => change(index + 1)}
-            />
-          </Space>
-          <Space>
-            <Button disabled={busy} onClick={onClose}>
-              {t('关闭')}
-            </Button>
-            {exportSource && (
-              <ExportButtons
-                {...exportSource(index)}
-                description={t(history ? 'Export.SingleHistory' : 'Export.Batch')}
-                disabled={!ready || !!parsed.error || busy}
-                onBusy={setExporting}
+              {unit}
+              {items.length > 10 ? (
+                <Input
+                  aria-label={unit}
+                  size="small"
+                  inputMode="numeric"
+                  disabled={busy}
+                  value={jump ?? String(index + 1)}
+                  style={{ width: 74, textAlign: 'center' }}
+                  onFocus={(event) => event.target.select()}
+                  onChange={(event) => setJump(event.target.value.replace(/\D/g, ''))}
+                  onPressEnter={(event) => event.currentTarget.blur()}
+                  onBlur={(event) => {
+                    setJump(undefined);
+                    change(Number(event.target.value) - 1);
+                  }}
+                />
+              ) : (
+                index + 1
+              )}
+              / {items.length}
+              <Button
+                icon={<RightOutlined />}
+                aria-label={items.joined ? t('Print.Next') : t('下一条')}
+                disabled={busy || index === items.length - 1}
+                onClick={() => change(index + 1)}
               />
-            )}
-            <Button
-              type="primary"
-              icon={<PrinterOutlined />}
-              disabled={!ready || !!parsed.error || exporting}
-              loading={printing}
-              onClick={() => onPrint(index)}
-            >
-              {history ? t('补打此条') : t('打印全部') + ' (' + items.total + ')'}
-            </Button>
-          </Space>
-        </div>
+            </Space>
+            <Space>
+              <Button disabled={busy} onClick={onClose}>
+                {t('关闭')}
+              </Button>
+              {exportSource && (
+                <ExportButtons
+                  {...exportSource(index)}
+                  description={t(history ? 'Export.SingleHistory' : 'Export.Batch')}
+                  disabled={!ready || !!parsed.error || busy}
+                  onBusy={setExporting}
+                />
+              )}
+              <Button
+                type="primary"
+                icon={<PrinterOutlined />}
+                disabled={!ready || !!parsed.error || exporting}
+                loading={printing}
+                onClick={() => onPrint(index)}
+              >
+                {history ? t('补打此条') : t('打印全部') + ' (' + items.total + ')'}
+              </Button>
+            </Space>
+          </div>
+        ) : null
       }
     >
       <div style={{ display: 'flex', flexDirection: 'column', height: '62vh', gap: 12, paddingBlock: 8 }}>
-        <Space wrap>
-          <Typography.Text strong>{item.name}</Typography.Text>
-          <Tag>{item.code}</Tag>
-          {layout && (
-            <Tag color="success">
-              {t('Print.Join')} {layout.x} × {layout.y} · {layout.width} × {layout.height} mm
-            </Tag>
+        <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+          {item && (
+            <Space wrap>
+              <Typography.Text strong>{item.name}</Typography.Text>
+              <Tag>{item.code}</Tag>
+              {layout && (
+                <Tag color="success">
+                  {t('Print.Join')} {layout.x} × {layout.y} · {layout.width} × {layout.height} mm
+                </Tag>
+              )}
+              {!multiple && records[0].sourceId != null && (
+                <Typography.Text type="secondary">
+                  {t('数据 ID')} · {records[0].sourceId}
+                </Typography.Text>
+              )}
+            </Space>
           )}
-          {!multiple && records[0].sourceId != null && (
-            <Typography.Text type="secondary">
-              {t('数据 ID')} · {records[0].sourceId}
-            </Typography.Text>
+          {canChoose && (
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+                marginInlineStart: 'auto',
+                width: 'min(100%, 380px)',
+              }}
+            >
+              <Typography.Text style={{ whiteSpace: 'nowrap' }}>{t('当前模板')}</Typography.Text>
+              <TemplateSelect selection={{ ...selection, onSelect: select }} disabled={busy} />
+            </div>
           )}
-        </Space>
+        </div>
+        {match && match.count < match.total && (
+          <Alert
+            type="warning"
+            showIcon
+            message={
+              t('匹配记录') +
+              ' ' +
+              match.count +
+              ' / ' +
+              match.total +
+              ' · ' +
+              t('部分记录不匹配此模板。继续后，未匹配的记录也将按此模板打印。')
+            }
+          />
+        )}
+        {!items &&
+          (error ? (
+            <Alert
+              type="error"
+              showIcon
+              message={error}
+              action={
+                <Button size="small" onClick={onRetry}>
+                  {t('重试')}
+                </Button>
+              }
+            />
+          ) : (
+            <div style={{ flex: 1, display: 'grid', placeItems: 'center' }}>
+              <Spin />
+            </div>
+          ))}
         {showRecords && (
           <div
             key={'records-' + index}
@@ -255,24 +346,27 @@ export function Preview({
             ))}
           </div>
         )}
-        {parsed.error ? (
-          <Alert type="error" showIcon message={parsed.error} />
-        ) : (
-          <BusinessPreview
-            key={index}
-            template={parsed.template}
-            data={rows}
-            ids={ids}
-            sheet={page}
-            layout={layout}
-            category={item.category}
-            onReady={setReady}
-          />
+        {items &&
+          (parsed.error ? (
+            <Alert type="error" showIcon message={parsed.error} />
+          ) : (
+            <BusinessPreview
+              key={index}
+              template={parsed.template}
+              data={rows}
+              ids={ids}
+              sheet={page}
+              layout={layout}
+              category={item.category}
+              onReady={setReady}
+            />
+          ))}
+        {items && (
+          <Typography.Text type="secondary">
+            {exportSource && t(history ? 'Export.SingleHistory' : 'Export.Batch') + ' '}
+            {t('提交后将记录打印次数，取消浏览器打印不会撤销记录。')}
+          </Typography.Text>
         )}
-        <Typography.Text type="secondary">
-          {exportSource && t(history ? 'Export.SingleHistory' : 'Export.Batch') + ' '}
-          {t('提交后将记录打印次数，取消浏览器打印不会撤销记录。')}
-        </Typography.Text>
       </div>
     </Modal>
   );

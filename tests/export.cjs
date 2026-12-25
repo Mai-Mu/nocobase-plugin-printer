@@ -109,3 +109,107 @@ test('安装包独立携带驱动，五列拼版 PDF 和 PNG 都保留末页与�
   const next = await run(job(single, 'pdf'));
   assert.equal(next.files[0].subarray(0, 5).toString(), '%PDF-');
 });
+
+test('中数混排在业务预览、打印文档和安装包 PDF / PNG 页面中的断行一致', async (t) => {
+  const { chromium } = require('@playwright/test');
+  const { build } = require('esbuild');
+  const { outputFiles } = await build({
+    stdin: {
+      resolveDir: path.resolve(__dirname, '../src/client'),
+      contents: `
+        import {printRuns, printBusiness} from './print/business';
+        import {drawSheets} from './print/sheets';
+        window.preview = async (group, measure) => {
+          const t = key => key;
+          const run = printRuns(group, t)[0];
+          const frame = document.querySelector('iframe');
+          await drawSheets(frame,run.job,run.label,run.render,{
+            t, colors:{}, page:0, signal:new AbortController().signal
+          });
+          const preview = measure(frame.contentDocument);
+          let printed;
+          await printBusiness([group], t, async () => {
+            const win = document.querySelector('iframe[title="Print.Document"]').contentWindow;
+            win.print = () => {
+              printed = measure(win.document);
+              win.dispatchEvent(new Event('afterprint'));
+            };
+          });
+          return [preview,printed];
+        };
+      `,
+    },
+    bundle: true,
+    write: false,
+  });
+  const browser = await chromium.launch({ channel: 'chrome' });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ locale: 'zh-CN', deviceScaleFactor: 1.25 });
+  await page.route('**/*', (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<!doctype html><iframe width="900" height="400"></iframe>' }),
+  );
+  await page.goto('http://printer.test/');
+  await page.addScriptTag({ content: outputFiles[0].text });
+  await page.addScriptTag({ path: path.join(server, 'renderer/page.js') });
+  const group = {
+    name: '测试',
+    code: 'TEXT',
+    category: 'LABEL',
+    data: [{ code: '10000001' }],
+    template: {
+      panels: [
+        {
+          width: 50,
+          height: 50,
+          paperNumberDisabled: true,
+          printElements: [86, 50].map((width, i) => ({
+            printElementType: { type: 'text' },
+            options: {
+              field: 'code',
+              title: '物料编码',
+              fontSize: 9,
+              top: 23 + i * 26,
+              left: 11,
+              width,
+              height: i ? 42 : 14,
+              textContentVerticalAlign: 'middle',
+            },
+          })),
+        },
+      ],
+    },
+  };
+  const layouts = await page.evaluate(
+    async (jobs) => {
+      function measure(doc) {
+        return Array.from(doc.querySelectorAll('.sheet .hiprint-printElement-text-content'), (el) => {
+          const range = doc.createRange();
+          range.selectNodeContents(el);
+          const lines = Array.from(range.getClientRects());
+          const box = el.getBoundingClientRect();
+          return {
+            text: el.textContent,
+            font: getComputedStyle(el).fontFamily,
+            lines: new Set(lines.map((rect) => Math.round(rect.top))).size,
+            inside: lines.every((rect) => rect.left >= box.left - 0.1 && rect.right <= box.right + 0.1),
+          };
+        });
+      }
+      const results = await window.preview(jobs[0].groups[0], measure);
+      for (const job of jobs) {
+        const layout = await window.layout(job);
+        if (layout.error) throw Error(layout.error);
+        results.push(measure(document));
+      }
+      return results;
+    },
+    [job(group, 'pdf'), job(group, 'png', 600)],
+  );
+  const [preview, ...others] = layouts;
+  assert.equal(preview[0].text, '物料编码：10000001');
+  assert.match(preview[0].font, /Noto Sans/);
+  assert.equal(preview[0].lines, 1);
+  assert.equal(preview[0].inside, true);
+  assert.ok(preview[1].lines > 1, '允许正常换行的窄文本框应保留多行');
+  for (const other of others) assert.deepEqual(other, preview);
+});

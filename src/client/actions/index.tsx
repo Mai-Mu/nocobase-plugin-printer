@@ -22,18 +22,16 @@ import { message, Spin } from 'antd';
 import { useT } from '../locale';
 import { usePrinterAPI } from '../usePrinter';
 import { errorText } from '../library-derive';
-import { Match, previewPages, PrintConfig, printRequest, resolveIds } from './actions-derive';
-import type { Id, PrintGroup } from '../../common/contracts';
+import { Match, PreparedJob, PrintConfig, PrintRequest, printRequest, resolveIds } from './actions-derive';
+import type { Id } from '../../common/contracts';
 
 export { History } from './History';
 
 const Configure = React.lazy(() => import('./Configure'));
 const loadPreview = () => import('./Preview');
-const Preview = React.lazy(() => loadPreview().then((m) => ({ default: m.Preview })));
+const BusinessDialog = React.lazy(() => import('./BusinessDialog'));
 const ChooseTemplate = React.lazy(() => loadPreview().then((m) => ({ default: m.ChooseTemplate })));
 const settingsName = 'actionSettings:printer';
-type Request = ReturnType<typeof printRequest>;
-type Job = { groups: PrintGroup[]; snapshot: { at: string; digest: string } };
 
 function Initializer({ rowAction = false }: { rowAction?: boolean }) {
   const { insert } = useSchemaInitializer();
@@ -71,7 +69,7 @@ const PrinterAction = withDynamicSchemaProps(
     const t = useT();
     const [editing, setEditing] = useState(false);
     const [manual, setManual] = useState<{ ids: Id[]; matches: Match[] }>();
-    const [preview, setPreview] = useState<{ request: Request; items: ReturnType<typeof previewPages>; job: Job }>();
+    const [preview, setPreview] = useState<{ request: PrintRequest; matches?: Match[] }>();
     const [busy, setBusy] = useState(false);
     const lock = useRef(false);
     const Component = rowAction ? Action.Link : Action;
@@ -103,7 +101,7 @@ const PrinterAction = withDynamicSchemaProps(
       }
     }
 
-    async function issue(request: Request, job: Job) {
+    async function issue(request: PrintRequest, job: PreparedJob) {
       const { printBusiness } = await import('../print');
       let recorded = false;
       try {
@@ -121,13 +119,9 @@ const PrinterAction = withDynamicSchemaProps(
       }
     }
 
-    async function prepare(ids: Id[], choice?: string) {
+    async function printDirect(ids: Id[], choice?: string) {
       const request = printRequest(config, ids, choice);
-      if (!config.previewBeforePrint) return issue(request, await api.post<Job>('prepare', request));
-      const [result] = await Promise.all([api.post<Job>('prepare', request), loadPreview()]);
-      const items = previewPages(result.groups, request.previewFields);
-      if (!items.length) throw new Error(t('没有可打印的数据'));
-      setPreview({ items, request, job: result });
+      return issue(request, await api.post<PreparedJob>('prepare', request));
     }
 
     async function start() {
@@ -147,10 +141,16 @@ const PrinterAction = withDynamicSchemaProps(
         },
         t,
       );
-      if (config.printMode !== 'manual') return prepare(ids);
-      const matches = await api.post<Match[]>('match', printRequest(config, ids));
-      if (!matches.length) throw new Error(t('没有匹配的打印模板'));
-      setManual({ ids, matches });
+      let matches: Match[] | undefined;
+      if (config.printMode === 'manual') {
+        matches = await api.post<Match[]>('match', printRequest(config, ids));
+        if (!matches.length) throw new Error(t('没有匹配的打印模板'));
+        if (!config.previewBeforePrint) return setManual({ ids, matches });
+      }
+      if (!config.previewBeforePrint) return printDirect(ids);
+      // 手动预览优先展示整批通用模板，同级沿用服务端顺序。自动模式由服务端按记录分组。
+      const initial = matches?.find((item) => item.count === item.total) ?? matches?.[0];
+      setPreview({ request: printRequest(config, ids, initial?.code), matches });
     }
 
     return (
@@ -167,27 +167,21 @@ const PrinterAction = withDynamicSchemaProps(
                 onClose={() => setEditing(false)}
               />
             )}
-            {manual && !preview && (
+            {manual && (
               <ChooseTemplate
                 busy={busy}
                 matches={manual.matches}
-                preview={config.previewBeforePrint}
                 onClose={() => setManual(undefined)}
-                onSelect={(code) => run(() => prepare(manual.ids, code))}
+                onSelect={(code) => run(() => printDirect(manual.ids, code))}
               />
             )}
             {preview && (
-              <Preview
-                items={preview.items}
-                exportSource={() => ({
-                  download: api.download,
-                  name: preview.job.groups.length === 1 ? preview.job.groups[0].name : t('Export.BusinessName'),
-                  values: () => ({ ...preview.request, kind: 'business', snapshot: preview.job.snapshot }),
-                })}
-                collectionName={preview.request.collectionName}
+              <BusinessDialog
+                api={api}
+                initial={preview}
                 busy={busy}
                 onClose={() => setPreview(undefined)}
-                onPrint={() => run(() => issue(preview.request, preview.job))}
+                onPrint={(request, job) => run(() => issue(request, job))}
               />
             )}
           </Suspense>

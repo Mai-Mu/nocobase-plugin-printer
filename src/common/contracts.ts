@@ -104,5 +104,5 @@ export type DownloadFile = (
 
 export interface PrinterAPI {
   download?: DownloadFile;
-  post<T = any>(action: string, values?: any): Promise<T>;
+  post<T = any>(action: string, values?: any, signal?: AbortSignal): Promise<T>;
 }

@@ -12,6 +12,12 @@ export function isColor(value: unknown): value is string {
 export function safeFont(value: unknown) {
   return typeof value === 'string' && /^[\p{L}\p{N}, '"-]+$/u.test(value) ? value : undefined;
 }
+// 浏览器默认字体取决于语言、用户配置和操作系统。中数混排行在临界宽度会因此多换一行。
+// Linux 与 Windows 的 Noto 简体字库名称不同。缺失时先固定数字字宽，再回退到系统中文字体。
+export const textFontStack = 'Noto Sans CJK SC, Noto Sans SC, Arial, Liberation Sans, Microsoft YaHei, sans-serif';
+export function defaultElementFont(kind: string, panelFont?: string) {
+  return safeFont(panelFont) || (['text', 'customText', 'longText'].includes(kind) ? textFontStack : 'SimSun');
+}
 export function validPen(input: any): Pen | null {
   if (
     !input ||

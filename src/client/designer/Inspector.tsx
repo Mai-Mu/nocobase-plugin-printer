@@ -13,7 +13,7 @@ import { functionPrompt, signature } from './function-prompt';
 import { BorderEditor } from './BorderEditor';
 import { DateFormat } from './DateFormat';
 import { ColorInput, FontInput, CopyPrompt, Field, fieldGrid, PropertySelect } from './Controls';
-import { tableSection } from '../engine/paper-style';
+import { defaultElementFont, tableSection } from '../engine/paper-style';
 
 interface InspectorProps {
   layoutLocked: boolean;
@@ -101,7 +101,7 @@ export function Inspector({ fields, item, onUpdate, onDelete, onBack, layoutLock
       </Field>
     );
   };
-  const fontDefault = panelFont || 'SimSun';
+  const fontDefault = defaultElementFont(kind, panelFont);
   const defaults: Record<string, string | number> = {
     fontSize: 9,
     lineHeight: table ? tableSection(o, false).lineHeight : 9.75,

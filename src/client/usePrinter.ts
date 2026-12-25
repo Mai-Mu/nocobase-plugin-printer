@@ -26,7 +26,8 @@ export function usePrinterAPI(uid?: string) {
           timeout: 105000,
           skipNotify: true,
         }),
-      post: async (action, values = {}) => (await resource[action]({ ...scope, values })).data.data,
+      post: async (action, values = {}, signal) =>
+        (await resource[action]({ ...scope, values }, signal ? { signal, skipNotify: true } : undefined)).data.data,
       list: async (page, search, signal, filters) =>
         (await resource.list({ ...scope, page, pageSize, search, ...filters }, { signal })).data,
       get: async (target, signal) =>
