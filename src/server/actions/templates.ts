@@ -2,7 +2,17 @@ import { randomBytes } from 'node:crypto';
 import { Context, DEFAULT_PAGE, DEFAULT_PER_PAGE, Next } from '@nocobase/actions';
 import { withTransaction } from '@orchisky/core';
 import { extractFields } from '../../common/resolve';
-import { legacyFields } from '../dependencies';
+import { sameDesign } from '../../common/versioning';
+import {
+  checkVersion,
+  loadTemplate,
+  normalized,
+  details,
+  versionActions,
+  currentLayout,
+  change,
+  editor,
+} from './version-store';
 import { mcpTables, tables } from '../tables';
 import { lookup } from './settings';
 import {
@@ -44,17 +54,6 @@ async function metadata(ctx: Context, template: unknown, input: any, previous: a
   }
 }
 
-function normalized(row: any) {
-  const item = row.toJSON();
-  if (!item.templateFields || !item.requiredFields)
-    Object.assign(
-      item,
-      legacyFields(item.template, item.extraFields ?? []) ?? { templateFields: [], requiredFields: [] },
-    );
-  item.extraFields ??= [];
-  return item;
-}
-
 async function list(ctx: Context, next: Next) {
   const params = ctx.action.params;
   const page = positiveInt(ctx, params.page ?? DEFAULT_PAGE);
@@ -67,7 +66,12 @@ async function list(ctx: Context, next: Next) {
   const filter: Record<string, any> = search.trim() ? { $or: [{ name: like }, { code: like }] } : {};
   if (params.typeCode) filter.typeCode = readName(ctx, params.typeCode);
   if (params.category) filter.category = readName(ctx, params.category);
-  if (params.enabled != null && params.enabled !== '') filter.enabled = String(params.enabled) === 'true';
+  filter.archived = String(params.archived) === 'true';
+  if (String(params.unpublished) === 'true') filter.publishedVersion = 0;
+  else if (params.enabled != null && params.enabled !== '') {
+    filter.enabled = String(params.enabled) === 'true';
+    filter.publishedVersion = { $gt: 0 };
+  }
   const [rows, count] = await ctx.db.getRepository(templates).findAndCount({
     ...options(ctx),
     filter,
@@ -91,20 +95,6 @@ async function list(ctx: Context, next: Next) {
   await next();
 }
 
-async function loadTemplate(ctx: Context, filter: { id: number } | { code: string }, lock = false) {
-  const row = await ctx.db.getRepository(templates).findOne({ ...options(ctx), filter, lock });
-  if (!row) fail(ctx, 404, 'Print template not found');
-  return row;
-}
-
-async function details(ctx: Context, row) {
-  const item = await ctx.db.getRepository(layouts).findOne({
-    ...options(ctx),
-    filter: { templateId: row.get('id') },
-  });
-  return { ...normalized(row), layout: item?.get('layout') ?? null };
-}
-
 const get = withTransaction(async (ctx, next) => {
   const { id, code } = ctx.action.params;
   if (id == null && (typeof code !== 'string' || !code.trim())) fail(ctx);
@@ -119,14 +109,26 @@ async function insert(
   name: string,
   template: unknown,
   layout?: unknown,
-  source?: any,
+  publishNow = false,
 ) {
   const code = input.code ? readName(ctx, input.code) : 'TPL-' + randomBytes(8).toString('hex').toUpperCase();
-  const meta = await metadata(ctx, template, input, source);
+  const meta = await metadata(ctx, template, input);
+  const enabled = publishNow && input.enableOnPublish === true;
+  const publishedVersion = publishNow ? 1 : 0;
   if (await ctx.db.getRepository(templates).count({ ...options(ctx), filter: { code } })) duplicate(ctx);
   const row = await ctx.db.getRepository(templates).create({
     ...options(ctx),
-    values: { code, name, template, version: 1, ...meta },
+    values: {
+      code,
+      name,
+      template,
+      version: 1,
+      ...meta,
+      enabled,
+      publishedVersion,
+      archived: false,
+      editedBy: editor(ctx),
+    },
   });
   if (layout) {
     await ctx.db.getRepository(layouts).create({
@@ -134,7 +136,8 @@ async function insert(
       values: { templateId: row.get('id'), layout },
     });
   }
-  return { ...row.toJSON(), layout: layout ?? null };
+  if (publishNow) await saveVersion(ctx, row.get('id'), 1, template, input.note);
+  return { ...normalized(row), layout: layout ?? null };
 }
 
 export function insertLabelDraft(ctx: Context, name: string, template: unknown) {
@@ -151,26 +154,64 @@ const create = withTransaction(async (ctx, next) => {
   await next();
 });
 
+// 旧工作台将拼版保存在 HiPrint 外层的 options。仅删拼版键，保留业务扩展和原始 template 类型。
+function withoutEmbeddedLayout(source: any) {
+  const options = source.options;
+  if (Array.isArray(source.panels) || !options || typeof options !== 'object' || Array.isArray(options)) return source;
+  if (!('enabled' in options || 'layoutVersion' in options || ('x' in options && 'y' in options))) return source;
+  const rest = { ...options };
+  for (const key of [
+    'layoutVersion',
+    'enabled',
+    'x',
+    'y',
+    'width',
+    'height',
+    'leftMargin',
+    'horizontalGap',
+    'offset',
+    'offsetX',
+    'offsetY',
+  ]) {
+    delete rest[key];
+  }
+  return { ...source, options: rest };
+}
+
 const copy = withTransaction(async (ctx, next) => {
-  const values = body(ctx);
-  const row = await loadTemplate(ctx, { id: positiveInt(ctx, values.id) }, true);
-  const source = await details(ctx, row);
-  const name = readName(ctx, values.name ?? source.name.slice(0, 113) + ' (' + ctx.t('Copy') + ')');
-  ctx.body = await insert(ctx, values, name, source.template, source.layout, source);
+  const input = body(ctx);
+  for (const key of ['copyType', 'copyRules', 'copyLayout']) {
+    if (input[key] !== undefined && typeof input[key] !== 'boolean') fail(ctx);
+  }
+  const row =
+    input.version == null
+      ? await loadTemplate(ctx, { id: positiveInt(ctx, input.id) }, true)
+      : (await checkVersion(ctx, input)).row;
+  if (row.get('archived')) fail(ctx, 409, 'Release.Archived');
+  const item = row.toJSON();
+  const mode = input.source ?? (item.publishedVersion ? 'published' : 'draft');
+  if (mode !== 'published' && mode !== 'draft') fail(ctx);
+  if (mode === 'published' ? !item.publishedVersion : item.publishedVersion && !item.draftTemplate) fail(ctx);
+  const template = mode === 'published' ? item.template : (item.draftTemplate ?? item.template);
+  const name = readName(ctx, input.name ?? item.name.slice(0, 113) + ' (' + ctx.t('Copy') + ')');
+  const copyType = input.copyType !== false;
+  const copyRules = copyType && input.copyRules !== false;
+  const layout = input.copyLayout === false ? null : await currentLayout(ctx, item.id);
+  ctx.body = await insert(
+    ctx,
+    {
+      category: item.category,
+      typeCode: copyType ? item.typeCode : null,
+      extraFields: copyType ? item.extraFields : [],
+      rules: copyRules ? item.rules : null,
+      priority: copyRules ? item.priority : 0,
+    },
+    name,
+    input.copyLayout === false ? withoutEmbeddedLayout(template) : template,
+    layout,
+  );
   await next();
 });
-
-// 模板和拼版共用版本。始终先锁模板行再读写拼版，防止不同节点同时覆盖或删除。
-async function checkVersion(ctx: Context, values) {
-  const id = positiveInt(ctx, values.id);
-  if (['update', 'destroy'].includes(ctx.action.actionName) && positiveInt(ctx, ctx.action.params.filterByTk) !== id) {
-    fail(ctx);
-  }
-  const version = positiveInt(ctx, values.version);
-  const row = await loadTemplate(ctx, { id }, true);
-  if (row.get('version') !== version) fail(ctx, 409, 'Print template changed, please reload');
-  return { id, version, row };
-}
 
 async function storeLayout(ctx: Context, id: number, layout: ReturnType<typeof readLayout>) {
   await ctx.db.getRepository(layouts).updateOrCreate({
@@ -180,41 +221,111 @@ async function storeLayout(ctx: Context, id: number, layout: ReturnType<typeof r
   });
 }
 
-const update = withTransaction(async (ctx, next) => {
-  const values = body(ctx);
-  const { id, version, row } = await checkVersion(ctx, values);
-  const name = readName(ctx, values.name ?? row.get('name'));
-  const template = values.template === undefined ? row.get('template') : values.template;
-  readPanels(ctx, template);
-  if (values.code !== undefined && values.code !== row.get('code')) fail(ctx);
-  const meta = await metadata(ctx, template, values, row.toJSON());
-  // 编辑了画板尺寸后，可以将新尺寸与对应拼版在同一事务内提交。
-  if (values.layout !== undefined) await storeLayout(ctx, id, readLayout(ctx, values.layout, template));
-  await ctx.db.getRepository(templates).update({
+// 初次发布与后续发布都在模板写入事务中登记。草稿不单独留史。
+async function saveVersion(ctx: Context, templateId, publishedVersion: number, template: any, note: unknown) {
+  if (note != null && typeof note !== 'string') fail(ctx);
+  const text =
+    (typeof note === 'string' && note.trim()) ||
+    (publishedVersion === 1 ? ctx.t('Release.First', { ns: '@orchisky/plugin-printer' }) : '');
+  if (!text || text.length > 500) fail(ctx, 400, 'Release.NoteRequired');
+  await ctx.db.getRepository(tables.templateVersion).create({
     ...options(ctx),
-    filterByTk: id,
-    values: { name, template, ...meta, version: version + 1 },
+    values: { templateId, publishedVersion, note: text, template, publishedBy: editor(ctx) },
   });
-  ctx.body = await details(ctx, await loadTemplate(ctx, { id }));
+}
+
+function checkPublish(ctx: Context, template: unknown, layout: any, category: string) {
+  const panels = readPanels(ctx, template);
+  if (panels.some((panel) => !panel.printElements.length)) fail(ctx, 400, 'Print.NoContent');
+  if (category !== 'DOCUMENT' && layout?.enabled) readLayout(ctx, layout, template, true);
+}
+
+async function modify(ctx: Context, input: any, publishing: boolean) {
+  const { id, row } = await checkVersion(ctx, input);
+  const item = row.toJSON();
+  const name = readName(ctx, input.name ?? item.name);
+  if (input.code !== undefined && input.code !== item.code) fail(ctx);
+  const template = input.template === undefined ? (item.draftTemplate ?? item.template) : input.template;
+  readPanels(ctx, template);
+
+  // 正式版与草稿分别验证。普通保存不能让未发布字段进入业务查询。
+  const active = publishing || !item.publishedVersion ? template : item.template;
+  const meta = await metadata(ctx, active, input, item);
+  if (!publishing && item.publishedVersion && input.template !== undefined) {
+    try {
+      extractFields(template, meta.extraFields);
+    } catch {
+      fail(ctx, 400, 'Invalid print template');
+    }
+  }
+
+  let layout = await currentLayout(ctx, id);
+  if (input.layout !== undefined) {
+    // 拼版保存立即生效。已发布模板即使正在编辑另一纸型，校验依据也必须是正式版。
+    layout = readLayout(ctx, input.layout, item.publishedVersion ? item.template : template, !!item.publishedVersion);
+    await storeLayout(ctx, id, layout);
+  }
+  if (publishing) {
+    if (item.publishedVersion && sameDesign(template, item.template)) fail(ctx, 400, 'Release.Unchanged');
+    checkPublish(ctx, template, layout, meta.category);
+    const publishedVersion = item.publishedVersion + 1;
+    await saveVersion(ctx, id, publishedVersion, template, input.note);
+    return change(ctx, row, {
+      ...meta,
+      name,
+      template,
+      publishedVersion,
+      draftTemplate: null,
+      restoredFrom: null,
+      enabled: item.publishedVersion ? meta.enabled : input.enableOnPublish === true,
+    });
+  }
+  if (item.publishedVersion && item.category === 'DOCUMENT' && meta.category === 'LABEL' && layout?.enabled) {
+    readLayout(ctx, layout, item.template, true);
+  }
+  const settings = { ...meta, name, enabled: !!item.publishedVersion && meta.enabled };
+  // 设置抽屉不提交版式，不触碰已保存的草稿或恢复来源。
+  if (input.template === undefined) return change(ctx, row, settings);
+  const draftTemplate = item.publishedVersion && !sameDesign(template, item.template) ? template : null;
+  return change(ctx, row, {
+    ...settings,
+    template: active,
+    draftTemplate,
+    restoredFrom: draftTemplate ? item.restoredFrom : null,
+  });
+}
+
+const update = withTransaction(async (ctx, next) => {
+  ctx.body = await modify(ctx, body(ctx), false);
+  await next();
+});
+
+const publish = withTransaction(async (ctx, next) => {
+  const values = body(ctx);
+  if (values.enableOnPublish != null && typeof values.enableOnPublish !== 'boolean') fail(ctx);
+  if (values.id == null) {
+    const { template, layout } = values;
+    const config = layout == null ? null : readLayout(ctx, layout, template, true);
+    checkPublish(ctx, template, config, values.category);
+    ctx.body = await insert(ctx, values, readName(ctx, values.name), template, config, true);
+  } else {
+    ctx.body = await modify(ctx, values, true);
+  }
   await next();
 });
 
 const saveLayout = withTransaction(async (ctx, next) => {
   const values = body(ctx);
-  const { id, version, row } = await checkVersion(ctx, values);
-  const layout = readLayout(ctx, values.layout, row.get('template'));
+  const { id, row } = await checkVersion(ctx, values);
+  const layout = readLayout(ctx, values.layout, row.get('template'), !!row.get('publishedVersion'));
   await storeLayout(ctx, id, layout);
-  await ctx.db.getRepository(templates).update({
-    ...options(ctx),
-    filterByTk: id,
-    values: { version: version + 1 },
-  });
-  ctx.body = await details(ctx, await loadTemplate(ctx, { id }));
+  ctx.body = await change(ctx, row, {});
   await next();
 });
 
 const destroy = withTransaction(async (ctx, next) => {
-  const { id } = await checkVersion(ctx, body(ctx));
+  const { id, row } = await checkVersion(ctx, body(ctx));
+  if (row.get('publishedVersion')) fail(ctx, 409, 'Release.ArchiveOnly');
   await ctx.db.getRepository(layouts).destroy({ ...options(ctx), filter: { templateId: id } });
   await ctx.db.getRepository(mcpTables.drafts).destroy({ ...options(ctx), filter: { templateId: id } });
   await ctx.db.getRepository(templates).destroy({ ...options(ctx), filterByTk: id });
@@ -222,4 +333,4 @@ const destroy = withTransaction(async (ctx, next) => {
   await next();
 });
 
-export const printerActions = { list, get, create, update, copy, destroy, saveLayout };
+export const printerActions = { list, get, create, update, copy, destroy, saveLayout, publish, ...versionActions };

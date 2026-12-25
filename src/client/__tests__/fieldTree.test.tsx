@@ -103,7 +103,7 @@ describe('多级关联按需加载', () => {
     fireEvent.change(tags, { target: { value: 'B' } });
     fireEvent.keyDown(tags, { key: 'Enter', keyCode: 13 });
     await act(async () => {
-      fireEvent.click(screen.getByText('Apply'));
+      fireEvent.click(screen.getByText('Save'));
     });
     expect(apply).toHaveBeenCalledWith(
       expect.objectContaining({

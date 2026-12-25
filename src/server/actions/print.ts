@@ -27,11 +27,17 @@ async function candidates(ctx: Context, request: Record<string, any>) {
   const filter = fixed ? { code: readName(ctx, request.templateCode) } : { typeCode: readName(ctx, request.typeCode) };
   const rows = await ctx.db.getRepository(tables.template).find({
     ...options(ctx),
-    filter: { ...filter, enabled: true },
+    filter: { ...filter, enabled: true, archived: false, publishedVersion: { $gt: 0 } },
+    except: ['draftTemplate'],
+    // 正式提交在归档前锁定生效版本，避免在校验和写入之间发生发布。
+    lock: ctx.action.actionName === 'issue' ? ctx.transaction.LOCK.SHARE : false,
     sort: ['-priority', 'code'],
   });
   const templates = rows.map((row) => row.toJSON()).filter((t) => !!t.typeCode);
-  if (!templates.length) fail(ctx, 404, 'Print template not found');
+  if (!templates.length) {
+    if (ctx.action.actionName === 'issue' && request.snapshot) fail(ctx, 409, 'Print.SnapshotChanged');
+    fail(ctx, 404, 'Print template not found');
+  }
   const type = await lookup(ctx, tables.templateType, { code: templates[0].typeCode });
   if (type.mode === 'DATABASE' && type.sourceName !== collectionName) invalidSource(ctx);
   const details = type.mode === 'MODEL' ? await fieldMapping(ctx, type.code, collectionName) : [];
@@ -96,6 +102,7 @@ const run = withTransaction(async (ctx, next) => {
     printMode === 'fixed' ? templates : templates.filter((t) => matches(row, t.rules)),
   );
   const unmatched = ids.filter((id, i) => !eligible[i].length);
+  if (unmatched.length && prepared) fail(ctx, 409, 'Print.SnapshotChanged');
   if (unmatched.length) detailsError(ctx, 'No matching template for records', unmatched.map(String));
   const hits = templates
     .map((t) => ({
@@ -114,13 +121,17 @@ const run = withTransaction(async (ctx, next) => {
   // 手动模式允许将命中部分记录的模板用于整批，但必须来自本批次候选并集。
   let manual;
   if (printMode === 'manual') {
-    if (!hits.some((t) => t.code === input.templateCode)) invalidSource(ctx);
+    if (!hits.some((t) => t.code === input.templateCode)) {
+      if (prepared) fail(ctx, 409, 'Print.SnapshotChanged');
+      invalidSource(ctx);
+    }
     manual = templates.find((t) => t.code === input.templateCode);
   }
   const selected = eligible.map((list) => manual ?? list[0]);
   const missing = data.flatMap((row, i) =>
     missingFields(row, selected[i].requiredFields).map((field) => String(ids[i]) + ' / ' + field),
   );
+  if (missing.length && prepared) fail(ctx, 409, 'Print.SnapshotChanged');
   if (missing.length) detailsError(ctx, 'Missing required print fields', missing);
   const previewFields = stringList(ctx, input.previewFields ?? []);
   const display =
@@ -137,6 +148,7 @@ const run = withTransaction(async (ctx, next) => {
         code,
         name,
         category,
+        publishedVersion: t.publishedVersion,
         template,
         layout,
         ids: [],

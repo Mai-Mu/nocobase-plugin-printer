@@ -11,9 +11,13 @@ delete process.env.DB_SCHEMA;
 delete process.env.DB_TEST_PREFIX;
 
 import { mockServer, MockServer, ExtendedAgent } from '@nocobase/test';
-import type { BelongsToManyRepository } from '@nocobase/database';
+import { DataTypes, mockDatabase, type BelongsToManyRepository } from '@nocobase/database';
 import { registerPrinterCollections } from '../catalog';
+import recordDetail from '../collections/record_detail';
+import templateSnapshot from '../collections/template_snapshot';
 import UpgradePrinter from '../migrations/20261216000001-print-settings';
+import PrepareSnapshots from '../migrations/20261224000002-prepare-snapshot-id';
+import NormalizeDetails from '../migrations/20261224000003-normalize-print-details';
 import { mcpTables, tables } from '../tables';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
@@ -33,6 +37,91 @@ const layout = {
   offsetX: 0,
   offsetY: 0,
 };
+
+it.each([false, true])('升级后明细只存非空快照引用，重复升级保留业务数据和索引（下划线 %s）', async (underscored) => {
+  const db = mockDatabase({ dialect: 'sqlite', storage: ':memory:', underscored, tablePrefix: 'check_' });
+  try {
+    const context = { db, sequelize: db.sequelize, queryInterface: db.sequelize.getQueryInterface() };
+    const prepare = new PrepareSnapshots(context);
+    const normalize = new NormalizeDetails(context);
+    await prepare.up();
+    const detail = db.collection(recordDetail);
+    const versions = db.collection(templateSnapshot);
+    const qi = context.queryInterface;
+    const table = detail.model.tableName;
+    const column = detail.model.rawAttributes.snapshotId.field;
+    const quote = (name: string) => qi.quoteIdentifier(name);
+    await db.sync();
+    await normalize.up();
+    // 模拟升级前只有内联版式的物理表，当前模型仍然是新版本。
+    await qi.removeColumn(table, column);
+    await qi.addColumn(table, 'template', { type: DataTypes.JSON, allowNull: false });
+    await qi.addColumn(table, 'layout', { type: DataTypes.JSON });
+    const stamp = new Date('2026-01-01T00:00:00Z');
+    const key = (name: string) => detail.model.rawAttributes[name].field;
+    const fields = [
+      key('createdAt'),
+      key('updatedAt'),
+      key('recordId'),
+      key('sourceId'),
+      'code',
+      'name',
+      'category',
+      'data',
+      'template',
+      'layout',
+    ];
+    for (const serial of ['037', '038']) {
+      await db.sequelize.query(
+        `INSERT INTO ${quote(table)} (${fields.map(quote).join(',')}) VALUES (?,?,?,?,?,?,?,?,?,?)`,
+        {
+          replacements: [
+            stamp,
+            stamp,
+            1,
+            serial,
+            'OLD',
+            '旧模板',
+            'LABEL',
+            JSON.stringify({ serial }),
+            JSON.stringify(template),
+            JSON.stringify(layout),
+          ],
+        },
+      );
+    }
+    await prepare.up();
+    await db.sync();
+    await normalize.up();
+    await prepare.up();
+    await db.sync();
+    await normalize.up();
+    const columns = await qi.describeTable(table);
+    expect(columns[column].allowNull).toBe(false);
+    expect(columns.template).toBeUndefined();
+    expect(columns.layout).toBeUndefined();
+    const rows = await detail.model.findAll({ order: [['id', 'ASC']] });
+    expect(rows.map((row) => row.get('data'))).toEqual([{ serial: '037' }, { serial: '038' }]);
+    expect(rows[0].get('updatedAt')).toEqual(stamp);
+    const snapshotId = rows[0].get('snapshotId');
+    expect(snapshotId).toBeTruthy();
+    expect(rows[1].get('snapshotId')).toEqual(snapshotId);
+    expect(await versions.model.count()).toBe(1);
+    const saved = (await versions.model.findByPk(snapshotId)).toJSON();
+    expect(saved).toMatchObject({ code: 'OLD', template, layout });
+    const { id, ...duplicate } = saved;
+    await expect(versions.model.create(duplicate)).rejects.toMatchObject({ name: 'SequelizeUniqueConstraintError' });
+    const { id: last, ...values } = rows[1].toJSON();
+    expect((await detail.model.create(values)).get('id')).toBeGreaterThan(last);
+    expect(await qi.showIndex(table)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ fields: [expect.objectContaining({ attribute: key('recordId') })] }),
+      ]),
+    );
+  } finally {
+    await db.close();
+  }
+});
 
 describe('打印工作台接口', () => {
   let app: MockServer;
@@ -127,6 +216,18 @@ describe('打印工作台接口', () => {
                 },
               },
             },
+            fixedAction: {
+              'x-component': 'PrinterAction',
+              'x-uid': 'fixedAction',
+              'x-component-props': {
+                printConfig: {
+                  printMode: 'fixed',
+                  templateCode: 'TEST-FIXED',
+                  title: '固定打印',
+                  collectionName: 'testOrders',
+                },
+              },
+            },
             emptyAction: { 'x-component': 'PrinterAction', 'x-uid': 'emptyAction' },
             text: { 'x-uid': 'textBlock', 'x-component': 'Text' },
           },
@@ -178,7 +279,7 @@ describe('打印工作台接口', () => {
         paginate: false,
       });
       expect(res.status, JSON.stringify(res.body.errors)).toBe(200);
-      expect(res.body.data).toHaveLength(10);
+      expect(res.body.data).toHaveLength(names.length);
       const keys: string[] = [];
       for (const name of names) {
         const entry = res.body.data.find((row) => row.name === name);
@@ -287,6 +388,12 @@ describe('打印工作台接口', () => {
     expect(res.status, action + ': ' + JSON.stringify(res.body.errors)).toBe(200);
     return res.body.data;
   };
+  const live = (values: Record<string, any>) => ok('publish', { enableOnPublish: values.enabled !== false, ...values });
+  const ref = ({ id, version }) => ({ id, version });
+  const archiveTemplate = async (item: any) => {
+    const { bindings } = await ok('archiveImpact', ref(item));
+    return ok('archive', { ...ref(item), bindings });
+  };
   const setting = (kind: string, item: any) => ok('saveSetting', { kind, item });
   const addType = (code: string) => setting('type', { code, name: code, mode: 'DATABASE', sourceName: 'testOrders' });
   const addOrder = async (code: string, buyerId?: number) => {
@@ -297,6 +404,193 @@ describe('打印工作台接口', () => {
   };
   const count = async (id: number) =>
     (await app.db.getRepository('testOrders').findOne({ filterByTk: id })).get('printCount');
+
+  it('保存草稿隔离业务取数，历史恢复再发布递增版本号并拦截同版式的旧预览', async () => {
+    const { code: typeCode } = await addType('v1Release');
+    const orderId = await addOrder('v1-a');
+    const draft = await ok('create', { name: '首版测试', enabled: true, typeCode, template });
+    const { code } = draft;
+    expect(draft).toMatchObject({ publishedVersion: 0, enabled: false, hasDraft: true });
+    const input = { collectionName: 'testOrders', printMode: 'fixed', templateCode: code, ids: [orderId] };
+    expect((await post('prepare', input)).status).toBe(404);
+    const first = await ok('publish', { ...ref(draft), enableOnPublish: true });
+    expect(first).toMatchObject({ publishedVersion: 1, enabled: true, hasDraft: false });
+    const preview = await ok('prepare', input);
+    expect(preview.groups[0]).toMatchObject({ publishedVersion: 1, template });
+    const changed = {
+      panels: [{ width: 5, height: 5, printElements: [{ options: { field: 'code', required: true } }] }],
+    };
+    const edited = await ok('update', { ...ref(first), template: changed });
+    expect(edited).toMatchObject({
+      publishedVersion: 1,
+      template: changed,
+      publishedTemplate: template,
+      hasDraft: true,
+    });
+    expect((await ok('prepare', input)).groups[0]).toMatchObject({ template, publishedVersion: 1 });
+    const stale = await post('publish', { ...ref(first), note: '过期' });
+    expect(stale.status).toBe(409);
+    expect(stale.body.errors[0].message).toContain(edited.editedBy);
+    expect((await post('publish', { ...ref(edited), note: '  ', name: '不应写入' })).status).toBe(400);
+    const second = await ok('publish', { ...ref(edited), note: '打印编号' });
+    expect(second).toMatchObject({
+      name: '首版测试',
+      publishedVersion: 2,
+      enabled: true,
+      hasDraft: false,
+      requiredFields: ['code'],
+    });
+    expect(
+      (await post('publish', { ...ref(second), template: { template: JSON.stringify(changed) }, note: '未改' })).status,
+    ).toBe(400);
+    const restored = await ok('restoreVersion', { ...ref(second), publishedVersion: 1 });
+    expect(restored).toMatchObject({ restoredFrom: 1, hasDraft: true, template, publishedTemplate: changed });
+    expect((await ok('prepare', input)).groups[0]).toMatchObject({ publishedVersion: 2, template: changed });
+    const configured = await ok('update', { ...ref(restored), priority: 9, enabled: false });
+    expect(configured).toMatchObject({
+      publishedVersion: 2,
+      hasDraft: true,
+      priority: 9,
+      restoredFrom: 1,
+      template,
+      publishedTemplate: changed,
+    });
+    expect((await post('prepare', input)).status).toBe(404);
+    expect((await post('update', { ...ref(restored), enabled: true })).status).toBe(409);
+    const enabled = await ok('update', { ...ref(configured), enabled: true });
+    expect((await ok('prepare', input)).groups[0]).toMatchObject({ publishedVersion: 2, template: changed });
+    const clean = await ok('discardDraft', ref(enabled));
+    expect(clean).toMatchObject({ hasDraft: false, template: changed });
+    const third = await ok('publish', { ...ref(clean), template, note: '恢复自 V1' });
+    expect(third.publishedVersion).toBe(3);
+    expect((await post('issue', { ...input, snapshot: preview.snapshot })).status).toBe(409);
+    expect(await count(orderId)).toBeNull();
+    const { batchId } = await ok('issue', { ...input, snapshot: (await ok('prepare', input)).snapshot });
+    expect((await ok('record', { id: batchId })).details[0].publishedVersion).toBe(3);
+    const history = await ok('versions', { code, page: 2, pageSize: 1 });
+    expect(history).toMatchObject({ count: 3, versions: [{ publishedVersion: 2, note: '打印编号' }] });
+    expect(history.versions[0]).not.toHaveProperty('template');
+    expect((await ok('versionDetail', { code, publishedVersion: 2 })).template).toEqual(changed);
+    expect((await post('versionDetail', { code, publishedVersion: 4 })).status).toBe(404);
+    expect(
+      (await member.resource('printer').versions({ ...page, blockUid: 'printAction', values: { code } })).status,
+    ).toBe(403);
+  });
+
+  it('未发布的必填字段不阻止当前打印。发布后旧预览失效，新预览按新版检查', async () => {
+    const { code: typeCode } = await addType('releaseRequired');
+    const id = await addOrder('release-required');
+    const other = await addOrder('release-control');
+    const initial = await live({ name: '发布必填', template, typeCode });
+    const input = { collectionName: 'testOrders', printMode: 'auto', typeCode, ids: [id] };
+    const pending = await ok('prepare', input);
+    const control = { ...input, ids: [other] };
+    const draft = await ok('update', {
+      ...ref(initial),
+      template: {
+        panels: [{ width: 5, height: 5, printElements: [{ options: { field: 'buyer.title', required: true } }] }],
+      },
+    });
+    const preview = await ok('prepare', control);
+    expect(preview.groups[0]).not.toHaveProperty('draftTemplate');
+    expect((await ok('issue', { ...input, snapshot: pending.snapshot })).batchId).toBeTruthy();
+    await ok('publish', { ...ref(draft), note: '新增客户名称必填' });
+    expect((await post('issue', { ...control, snapshot: preview.snapshot })).status).toBe(409);
+    const latest = await post('prepare', control);
+    expect(latest.status).toBe(400);
+    expect(JSON.stringify(latest.body.errors)).toContain('buyer.title');
+    expect(await count(other)).toBeNull();
+  });
+
+  it('复制封装模板取消拼版，不回填旧 options，也不更改原件', async () => {
+    const source = { template: JSON.stringify(template), options: { ...layout, customer: '保留' } };
+    const original = await ok('create', { name: '外部模板', template: source, layout });
+    const copy = await ok('copy', { ...ref(original), copyLayout: false });
+    expect(copy.layout).toBeNull();
+    expect(copy.template).toEqual({ template: source.template, options: { customer: '保留' } });
+    const saved = await root.resource('printer').get({ ...page, id: original.id });
+    expect(saved.body.data).toMatchObject({ template: source, layout });
+  });
+
+  it('拼版按正式版校验，草稿尺寸可以不同，发布时重新核对所有画板', async () => {
+    const large = { panels: [{ ...template.panels[0], width: 10, height: 10 }] };
+    const first = await ok('publish', { name: '未绑定', template, layout });
+    expect(first).toMatchObject({ enabled: false, publishedVersion: 1 });
+    const edited = await ok('update', { ...ref(first), template: large });
+    const saved = await ok('saveLayout', { ...ref(edited), layout });
+    expect((await post('publish', { ...ref(saved), note: '超宽' })).status).toBe(400);
+    expect(
+      (
+        await post('publish', {
+          ...ref(saved),
+          template: { panels: [...template.panels, ...large.panels] },
+          note: '第二页超宽',
+        })
+      ).status,
+    ).toBe(400);
+    const off = await ok('saveLayout', { ...ref(saved), layout: { ...layout, enabled: false } });
+    const second = await ok('publish', { ...ref(off), note: '新尺寸' });
+    expect((await post('saveLayout', { ...ref(second), layout })).status).toBe(400);
+    expect(
+      (await post('publish', { name: '空白', template: { panels: [{ width: 10, height: 5, printElements: [] }] } }))
+        .status,
+    ).toBe(400);
+  });
+
+  it('可复制正式版或草稿。归档前核对固定按钮，恢复后默认停用', async () => {
+    const { code: typeCode } = await addType('copyRelease');
+    const first = await live({
+      code: 'TEST-FIXED',
+      name: '固定',
+      template,
+      layout,
+      typeCode,
+      priority: 3,
+      extraFields: ['code'],
+      rules: { code: { $eq: 'x' } },
+    });
+    const changed = { panels: [{ ...template.panels[0], height: 4 }] };
+    const item = await ok('update', { ...ref(first), template: changed });
+    const copy = await ok('copy', { ...ref(item), name: '复制' });
+    expect(copy).toMatchObject({
+      enabled: false,
+      publishedVersion: 0,
+      template,
+      layout,
+      typeCode,
+      priority: 3,
+      extraFields: ['code'],
+    });
+    expect(copy.code).not.toBe(item.code);
+    const bare = await ok('copy', {
+      ...ref(item),
+      source: 'draft',
+      copyType: false,
+      copyLayout: false,
+      name: '只要版式',
+    });
+    expect(bare).toMatchObject({
+      template: changed,
+      typeCode: null,
+      layout: null,
+      priority: 0,
+      extraFields: [],
+      rules: null,
+    });
+    expect((await post('destroy', ref(item))).status).toBe(409);
+    const impact = await ok('archiveImpact', ref(item));
+    expect(impact.bindings).toEqual([expect.stringContaining('固定打印')]);
+    expect((await post('archive', { ...ref(item), bindings: [] })).status).toBe(409);
+    const archived = await archiveTemplate(item);
+    expect(archived).toMatchObject({ enabled: false, archived: true, hasDraft: true });
+    const search = item.code;
+    expect((await root.resource('printer').list({ ...page, search })).body.data).toEqual([]);
+    expect((await root.resource('printer').list({ ...page, search, archived: true })).body.data).toHaveLength(1);
+    expect((await post('update', { ...ref(archived), enabled: true })).status).toBe(409);
+    const back = await ok('unarchive', ref(archived));
+    expect(back).toMatchObject({ archived: false, enabled: false, hasDraft: true, publishedVersion: 1 });
+    expect((await ok('archiveImpact', ref(back))).bindings).toEqual(impact.bindings);
+  });
 
   it('模型、类型、映射及明细原子保存并防止删除被引用的配置', async () => {
     const fields = [{ path: 'detail.sku', title: '品号', type: 'string' }];
@@ -333,7 +627,7 @@ describe('打印工作台接口', () => {
         { orderId, part: 'P2' },
       ],
     });
-    const tpl = await ok('create', {
+    const tpl = await live({
       typeCode: type.code,
       name: '映射表格',
       category: 'DOCUMENT',
@@ -351,7 +645,7 @@ describe('打印工作台接口', () => {
     });
     expect(out.groups[0].data).toHaveLength(1);
     expect(out.groups[0].data[0].detail).toEqual([{ sku: 'P1' }, { sku: 'P2' }]);
-    await ok('destroy', { id: tpl.id, version: tpl.version });
+    await ok('update', { id: tpl.id, version: tpl.version, typeCode: null, enabled: false, rules: null });
     await ok('deleteSetting', { kind: 'mapping', id: mapping.id });
     await ok('deleteSetting', { kind: 'type', id: type.id });
     await ok('deleteSetting', { kind: 'model', id: model.id });
@@ -392,8 +686,8 @@ describe('打印工作台接口', () => {
     const buyer = await app.db.getRepository('testBuyers').create({ values: { title: '预览专用' } });
     const a = await addOrder('auto-a', buyer.get('id'));
     const b = await addOrder('auto-b');
-    const fallback = await ok('create', { typeCode, name: '通用', template });
-    const special = await ok('create', {
+    const fallback = await live({ typeCode, name: '通用', template });
+    const special = await live({
       typeCode,
       name: '指定',
       template,
@@ -401,7 +695,7 @@ describe('打印工作台接口', () => {
       priority: 2,
       rules: { code: { $eq: 'auto-a' } },
     });
-    const disabled = await ok('create', { typeCode, name: '禁用', template, priority: 5, enabled: false });
+    const disabled = await live({ typeCode, name: '禁用', template, priority: 5, enabled: false });
     const input = {
       typeCode,
       collectionName: 'testOrders',
@@ -448,7 +742,13 @@ describe('打印工作台接口', () => {
     expect(batch.details[0].data.systemPrintedAt).toEqual(refreshed.groups[0].data[0].systemPrintedAt);
     expect(batch.details[0]).toMatchObject({ template, layout, data: { code: 'auto-a' } });
     expect(batch.details[0].data).not.toHaveProperty('buyer');
-    await ok('destroy', { id: special.id, version: special.version });
+    const compact = await ok('record', { id: result.batchId, compact: true });
+    expect(compact.snapshots).toEqual([
+      { template, layout },
+      { template, layout: null },
+    ]);
+    expect(compact.details.map((row) => row.snapshotIndex)).toEqual([0, 1]);
+    await archiveTemplate(special);
     await app.db.getRepository('testOrders').update({ filterByTk: a, values: { code: '新值' } });
     const detailIds = [batch.details[0].id];
     const reprinted = await ok('reprint', { id: result.batchId, detailIds });
@@ -467,7 +767,7 @@ describe('打印工作台接口', () => {
     const strict = {
       panels: [{ width: 5, height: 5, printElements: [{ options: { field: 'buyer.title', required: true } }] }],
     };
-    const tpl = await ok('create', {
+    const tpl = await live({
       name: '必填',
       template: strict,
       typeCode,
@@ -493,7 +793,7 @@ describe('打印工作台接口', () => {
         { orderId: a, part: 'hidden' },
       ],
     });
-    await ok('create', { typeCode, name: '按钮', template, rules: { 'lines.part': { $eq: 'visible' } } });
+    await live({ typeCode, name: '按钮', template, rules: { 'lines.part': { $eq: 'visible' } } });
     const role = app.acl.getRole('member');
     role.grantAction('testOrders:view', { fields: ['code', 'lines'], filter: { code: 'visible' } });
     role.grantAction('testLines:view', { fields: ['part'], filter: { part: 'visible' } });
@@ -567,12 +867,120 @@ describe('打印工作台接口', () => {
     expect((await post('create', { name: '错误', template: invalid })).status).toBe(400);
   });
 
-  it('明细写入失败时批次、明细和来源计数整体回滚', async () => {
+  it('跨批次共用相同版式，版式或拼版变化时新建快照，改名和归档不影响原流水号', async () => {
+    const { code: typeCode } = await addType('snapshot');
+    const rows = await app.db
+      .getModel('testOrders')
+      .bulkCreate(
+        Array.from({ length: 100 }, (_, i) => ({ code: String(i + 1).padStart(3, '0'), privateNote: '保留字段' })),
+      );
+    const ids = rows.map((row) => row.get('id'));
+    const source = { ...template, note: '快照测试'.repeat(500) };
+    const tpl = await live({ typeCode, name: '原名', template: source, layout });
+    const print = async (code: string, selected = [ids[0]]) => {
+      const { batchId } = await ok('issue', {
+        collectionName: 'testOrders',
+        printMode: 'fixed',
+        templateCode: code,
+        ids: selected,
+      });
+      const details = await app.db
+        .getRepository(tables.recordDetail)
+        .find({ filter: { recordId: batchId }, sort: ['id'] });
+      return { id: batchId, snapshotId: details[0].get('snapshotId'), details };
+    };
+    const first = await print(tpl.code, ids);
+    expect(first.snapshotId).toBeTruthy();
+    expect(first.details).toHaveLength(100);
+    expect(first.details.every((d) => d.get('snapshotId') === first.snapshotId)).toBe(true);
+    expect(first.details[36].toJSON()).not.toHaveProperty('template');
+    expect(first.details[36].toJSON()).not.toHaveProperty('layout');
+    expect(first.details[36].get('data')).toMatchObject({ code: '037', privateNote: '保留字段' });
+    const renamed = await ok('update', {
+      id: tpl.id,
+      version: tpl.version,
+      name: '改名',
+      template: { note: source.note, panels: source.panels },
+    });
+    expect((await print(tpl.code)).snapshotId).toBe(first.snapshotId);
+    const other = await live({ typeCode, name: '相同版式的新模板', template: source, layout });
+    expect((await print(other.code)).snapshotId).not.toBe(first.snapshotId);
+    const moved = await ok('update', { id: tpl.id, version: renamed.version, layout: { ...layout, offsetX: 0.1 } });
+    const second = await print(tpl.code);
+    expect(second.snapshotId).not.toBe(first.snapshotId);
+    const edited = await ok('publish', { id: tpl.id, version: moved.version, template, note: '修改版式' });
+    const third = await print(tpl.code);
+    expect(new Set([first.snapshotId, second.snapshotId, third.snapshotId]).size).toBe(3);
+    const snapshots = app.db.getRepository(tables.templateSnapshot);
+    expect(await snapshots.count({ filter: { code: tpl.code } })).toBe(3);
+    await archiveTemplate(edited);
+    await app.db.getRepository('testOrders').update({ filterByTk: ids[36], values: { code: '已改' } });
+    const compact = await ok('record', { id: first.id, compact: true });
+    expect(compact.snapshots).toEqual([{ template: source, layout }]);
+    expect(compact.details.map((d) => d.data.code)).toEqual(rows.map((row) => row.get('code')));
+    expect(compact.details.every((d) => d.snapshotIndex === 0 && !('template' in d) && !('layout' in d))).toBe(true);
+    const expanded = await ok('record', { id: first.id });
+    expect(expanded.details[36]).toMatchObject({ name: '原名', template: source, layout, data: { code: '037' } });
+    expect(JSON.stringify(compact).length).toBeLessThan(JSON.stringify(expanded).length / 3);
+    const detailIds = [compact.details[36].id];
+    const again = await ok('reprint', { id: first.id, detailIds });
+    expect(again.groups[0]).toMatchObject({ template: source, layout, name: '原名', data: [{ code: '037' }] });
+    const justLogs = await ok('reprint', { id: first.id, detailIds, logsOnly: true });
+    expect(Object.keys(justLogs)).toEqual(['logs']);
+    expect(justLogs.logs).toHaveLength(2);
+    expect(justLogs.logs[0].detailIds).toEqual(detailIds);
+    expect(await count(ids[36])).toBe(1);
+  }, 30000);
+
+  it('清理旧版字段登记，保留快照引用及其他字段的标识', async () => {
+    const collectionName = tables.recordDetail;
+    const fields = app.db.getModel('fields');
+    const where = { collectionName, name: 'snapshotId' };
+    const ref = await fields.findOne({ where });
+    const opts = { hooks: false, individualHooks: false };
+    const original = ref.getDataValue('options');
+    await fields.update({ options: { ...original, allowNull: true } }, { where, ...opts });
+    for (const name of ['template', 'layout']) {
+      await fields.create({ key: 'test-' + name, name, collectionName, type: 'json', options: {} }, { hooks: false });
+    }
+    const { sequelize } = app.db;
+    const migration = new NormalizeDetails({ db: app.db, sequelize, queryInterface: sequelize.getQueryInterface() });
+    await migration.up();
+    await migration.up();
+    expect(await fields.count({ where: { collectionName, name: ['template', 'layout'] } })).toBe(0);
+    const current = await fields.findOne({ where });
+    expect(current.get('key')).toBe(ref.get('key'));
+    expect(current.getDataValue('options')).toEqual({ ...original, allowNull: false });
+  });
+
+  it('缺失或损坏的历史快照不回退到现有模板，补打失败不写履历', async () => {
+    const { code: typeCode } = await addType('missing-snapshot');
+    const id = await addOrder('missing-snapshot');
+    await live({ typeCode, name: '仍存在的模板', template });
+    const { batchId } = await ok('issue', { printMode: 'auto', typeCode, collectionName: 'testOrders', ids: [id] });
+    const detail = await app.db.getRepository(tables.recordDetail).findOne({ filter: { recordId: batchId } });
+    const snapshots = app.db.getRepository(tables.templateSnapshot);
+    const filterByTk = detail.get('snapshotId');
+    expect(filterByTk).toBeTruthy();
+    await snapshots.update({ filterByTk, values: { layout } });
+    expect((await post('record', { id: batchId })).status).toBe(409);
+    const repeat = await post('issue', { printMode: 'auto', typeCode, collectionName: 'testOrders', ids: [id] });
+    expect(repeat.status).toBe(409);
+    expect(await count(id)).toBe(1);
+    await snapshots.destroy({ filterByTk });
+    expect((await post('record', { id: batchId, compact: true })).status).toBe(409);
+    expect((await post('reprint', { id: batchId, detailIds: [detail.get('id')], logsOnly: true })).status).toBe(409);
+    expect(await app.db.getRepository(tables.reprintLog).count({ filter: { recordId: batchId } })).toBe(0);
+  });
+
+  it('明细写入失败时批次、快照、明细和来源计数整体回滚', async () => {
     const { code: typeCode } = await addType('rollback');
     const id = await addOrder('rollback');
-    await ok('create', { typeCode, name: '事务测试', template });
+    await live({ typeCode, name: '事务测试', template });
     const detail = app.db.getModel(tables.recordDetail);
     const before = await detail.count();
+    const snapshots = app.db.getModel(tables.templateSnapshot);
+    const beforeSnapshots = await snapshots.count();
     detail.addHook('beforeCreate', 'printer-test-failure', () => {
       throw new Error('模拟明细写入失败');
     });
@@ -587,6 +995,7 @@ describe('打印工作台接口', () => {
       expect(result.status).toBeGreaterThanOrEqual(400);
       expect(await count(id)).toBeNull();
       expect(await detail.count()).toBe(before);
+      expect(await snapshots.count()).toBe(beforeSnapshots);
       expect((await ok('records', { search: '打印回滚验证' })).total).toBe(0);
     } finally {
       detail.removeHook('beforeCreate', 'printer-test-failure');
@@ -840,6 +1249,8 @@ describe('打印工作台接口', () => {
       expect(saved).toMatchObject({
         name: args.name,
         category: 'LABEL',
+        publishedVersion: 0,
+        hasDraft: true,
         enabled: false,
         typeCode: null,
         templateFields: [],

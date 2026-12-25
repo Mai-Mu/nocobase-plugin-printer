@@ -45,7 +45,7 @@ export function readPanels(ctx: Context, source: unknown) {
   return panels;
 }
 
-export function readLayout(ctx: Context, value: unknown, source: unknown) {
+export function readLayout(ctx: Context, value: unknown, source: unknown, allPanels = false) {
   const invalid = () => fail(ctx, 400, 'Invalid print layout');
   if (!record(value)) return invalid();
   const { layoutVersion, enabled, x, y, width, height, leftMargin, horizontalGap, offsetX, offsetY } = value;
@@ -65,10 +65,12 @@ export function readLayout(ctx: Context, value: unknown, source: unknown) {
   if (enabled) {
     const index = ctx.action.params.values.panelIndex ?? 0;
     if (!Number.isSafeInteger(index) || index < 0) return invalid();
-    const panel = readPanels(ctx, source)[index];
-    if (!panel) return invalid();
-    const used = leftMargin + Number(panel.width) * x + horizontalGap * (x - 1);
-    if (used - width > 1e-7 || Number(panel.height) * y - height > 1e-7) return invalid();
+    const panels = readPanels(ctx, source);
+    if (!allPanels && !panels[index]) return invalid();
+    for (const panel of allPanels ? panels : [panels[index]]) {
+      const used = leftMargin + Number(panel.width) * x + horizontalGap * (x - 1);
+      if (used - width > 1e-7 || Number(panel.height) * y - height > 1e-7) fail(ctx, 400, 'Release.LayoutMismatch');
+    }
   }
   return { layoutVersion, enabled, x, y, width, height, leftMargin, horizontalGap, offsetX, offsetY };
 }

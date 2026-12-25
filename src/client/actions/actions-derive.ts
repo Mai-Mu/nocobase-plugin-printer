@@ -1,4 +1,12 @@
-import type { Id, PrinterCollection, PrintGroup, RecordDetail, Settings } from '../../common/contracts';
+import type {
+  Batch,
+  CompactBatch,
+  Id,
+  PrinterCollection,
+  PrintGroup,
+  RecordDetail,
+  Settings,
+} from '../../common/contracts';
 import { readPath } from '../../common/resolve';
 import { findField } from '../fields-derive';
 
@@ -145,6 +153,24 @@ export function previewPages(groups: PrintGroup[], paths: string[] = []) {
     };
   }
   return { length, total, joined, at };
+}
+
+// 旧接口逐行返回模板。新接口按索引恢复引用，保留每条明细自己的业务数据。
+export function restoreBatch(batch: Batch | CompactBatch, t: Translate): Batch {
+  const hasTemplate = (value: any) => Array.isArray(value?.panels) || !!value?.template;
+  if (!('snapshots' in batch)) {
+    if (batch.details?.some((row) => !hasTemplate(row.template))) throw new Error(t('Print.SnapshotMissing'));
+    return batch;
+  }
+  const { snapshots, details, ...info } = batch;
+  return {
+    ...info,
+    details: details.map(({ snapshotIndex, ...row }) => {
+      const snapshot = snapshots?.[snapshotIndex];
+      if (!hasTemplate(snapshot?.template)) throw new Error(t('Print.SnapshotMissing'));
+      return { ...row, template: snapshot.template, layout: snapshot.layout };
+    }),
+  };
 }
 
 // 历史按明细定位，补打此条从首格开始，不把同纸的其他记录带入补打。

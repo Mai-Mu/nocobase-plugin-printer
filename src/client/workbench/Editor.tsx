@@ -1,7 +1,10 @@
 import type { Settings, PrinterCollection, FieldNode } from '../../common/contracts';
+import { sameDesign } from '../../common/versioning';
 import { typeFields } from '../fields-derive';
 import { TemplateOptions } from './TemplateOptions';
 import { PickData } from './PickData';
+import { PublishDialog } from './PublishDialog';
+import { exampleData } from '../samples/example-data';
 import React, { useMemo, useRef, useState } from 'react';
 import {
   AppstoreOutlined,
@@ -12,18 +15,21 @@ import {
   CopyOutlined,
   DatabaseOutlined,
   DownloadOutlined,
+  HistoryOutlined,
   PrinterOutlined,
+  RollbackOutlined,
+  SendOutlined,
   SaveOutlined,
   SettingOutlined,
   TagOutlined,
   UploadOutlined,
 } from '@ant-design/icons';
-import { Alert, Button, Drawer, Input, Modal, Space, Tooltip, message } from 'antd';
+import { Alert, Button, Drawer, Input, Modal, Space, Spin, Tooltip, message } from 'antd';
 import copy from 'copy-to-clipboard';
-import { DetailHeader, useKitTheme } from '@orchisky/client-kit/client';
+import { DetailHeader, Tag, useKitTheme } from '@orchisky/client-kit/client';
 import { Designer } from '../designer';
 import { parsePrintRows, parseTemplate, serializeTemplate } from '../engine/template';
-import { configOf, Draft, errorText, LibraryAPI, pack, unpack } from '../library-derive';
+import { configOf, Draft, errorText, LibraryAPI, pack, Saved, unpack } from '../library-derive';
 import { useT } from '../locale';
 import { Layout, loadLayout, PrintMode } from '../print/layout-derive';
 
@@ -37,13 +43,24 @@ interface Props {
 
 type Dialog = 'json' | 'data';
 
+const VersionHistory = React.lazy(() => import('./VersionHistory'));
+
+function editorConfig(value: Saved | undefined, fallback?: Draft['config']) {
+  const config = configOf(value || fallback);
+  return value?.publishedVersion ? config : { ...config, enabled: false };
+}
+
 export default function Editor({ api, initial, onBack, settings, collections }: Props) {
   const t = useT();
   const ut = useKitTheme();
   const [record, setRecord] = useState(initial.record);
   const [options, setOptions] = useState(false);
   const [picking, setPicking] = useState(false);
-  const [config, setConfig] = useState(() => configOf(initial.record || initial.config));
+  const config = useMemo(() => editorConfig(record, initial.config), [record, initial.config]);
+  const [history, setHistory] = useState(false);
+  const [publishing, setPublishing] = useState(false);
+  const [conflict, setConflict] = useState('');
+  const [revision, setRevision] = useState(0);
   const fields = useMemo<FieldNode[]>(
     () => [
       ...typeFields(settings, collections, config.typeCode),
@@ -72,21 +89,25 @@ export default function Editor({ api, initial, onBack, settings, collections }: 
   const [toast, toastHolder] = message.useMessage();
   const input = useRef<HTMLInputElement>(null);
   const result = useMemo(() => pack(source, template), [source, template]);
-  // 只比较会保存的内容。撤销回上次保存的版本时，状态栏也要恢复。
-  const content = useMemo(() => JSON.stringify([result, config]), [result, config]);
+  // 设置单独保存。只有保存或重新载入版式时才更新画布的比较基准。
+  const content = useMemo(() => JSON.stringify(result), [result]);
   const [savedContent, setSavedContent] = useState(content);
+  const published = record?.publishedVersion || 0;
+  const currentDesign = record?.publishedTemplate ?? record?.template;
+  const unchanged = useMemo(() => !!published && sameDesign(result, currentDesign), [result, currentDesign, published]);
   const dirty = content !== savedContent || (editingName ?? name).trim() !== (record?.name ?? initial.name);
   const unsaved = !record || dirty;
   const tone = busy ? ut.process : unsaved ? ut.danger : ut.success;
   const tint = busy ? ut.processWeak : unsaved ? ut.dangerWeak : ut.successWeak;
   const actionStyle = { fontSize: 15, height: 34, paddingInline: 10 };
   const canJoin = config.category !== 'DOCUMENT';
-  const layout = record?.layout ?? (source.panels ? undefined : source.options);
-  const {
-    enabled: joined,
-    x,
-    y,
-  } = loadLayout({ width: Number(panel.width), height: Number(panel.height) }, canJoin ? layout : undefined);
+  // 仅首次发布前允许导入旧包装的拼版。恢复历史版式不能重新启用旧底纸。
+  const layout = record?.layout ?? (published || source.panels ? undefined : source.options);
+  const resolvedLayout = loadLayout(
+    { width: Number(panel.width), height: Number(panel.height) },
+    canJoin ? layout : undefined,
+  );
+  const { enabled: joined, x, y } = resolvedLayout;
   const joinTitle = joined ? `${t('Print.Join')} ${x} × ${y}` : t('Print.Join');
 
   function finishRename() {
@@ -107,24 +128,125 @@ export default function Editor({ api, initial, onBack, settings, collections }: 
     });
   }
 
-  async function saveTemplate(layout?: Layout) {
+  function accept(saved: Saved, replace = false) {
+    const design = replace ? unpack(saved.template, t) : template;
+    setRecord(saved);
+    setName(saved.name);
+    setSavedContent(replace ? JSON.stringify(pack(saved.template, design)) : content);
+    if (replace) {
+      setEditingName(undefined);
+      setSource(saved.template);
+      setTemplate(design);
+      setIndex(0);
+      setData(exampleData(design));
+      // 放弃、恢复或重新加载时，不允许通过旧画布的撤销栈带回旧内容。
+      setRevision((value) => value + 1);
+    }
+  }
+
+  function handleFailure(e: any) {
+    if (record && (e?.response?.status ?? e?.status) === 409) {
+      setPublishing(false);
+      setHistory(false);
+      setPrintMode(undefined);
+      setConflict(errorText(e));
+    } else {
+      toast.error(errorText(e));
+    }
+  }
+
+  async function reload() {
+    setBusy(true);
+    try {
+      const latest = await api.get(record.id);
+      if (latest.archived) return onBack();
+      accept(latest, true);
+      setOptions(false);
+      setConflict('');
+    } catch (e) {
+      toast.error(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function discard() {
+    modal.confirm({
+      title: t(record.hasDraft ? 'Version.DiscardConfirm' : 'Discard unsaved changes?'),
+      content: record.hasDraft ? t('Version.DiscardHint', { version: published }) : undefined,
+      okText: t('Version.Discard'),
+      cancelText: t('Cancel'),
+      okButtonProps: { danger: true },
+      onOk: async () => {
+        // 只有本机的未保存修改时，从已加载的正式版还原，不会删除其他人刚保存的草稿。
+        if (!record.hasDraft) return accept(record, true);
+        setBusy(true);
+        try {
+          const saved = await api.post<Saved>('discardDraft', { id: record.id, version: record.version });
+          accept(saved, true);
+          toast.success(t('Version.Discarded'));
+        } catch (e) {
+          handleFailure(e);
+        } finally {
+          setBusy(false);
+        }
+      },
+    });
+  }
+
+  async function saveTemplate(newLayout?: Layout, release?: { note: string; enableOnPublish: boolean }) {
     if (!name.trim()) throw new Error(t('Enter a template name'));
     setBusy(true);
     try {
-      const saved = await api.write(record ? 'update' : 'create', {
+      const values = {
         ...config,
         id: record?.id,
         version: record?.version,
         name: name.trim(),
         template: result,
-        ...(layout ? { layout, panelIndex: index } : {}),
-      });
-      setRecord(saved);
-      const nextConfig = configOf(saved);
-      setConfig(nextConfig);
-      setName(saved.name);
-      setSavedContent(JSON.stringify([result, nextConfig]));
-      toast.success(t(layout ? 'Template and layout saved' : 'Template saved'));
+        // 旧版 JSON 的拼版在 options 中。业务打印只读取共享拼版，首次发布时一并转成现行结构。
+        ...(release && !published && !record?.layout && joined ? { layout: resolvedLayout } : {}),
+        ...(newLayout ? { layout: newLayout, panelIndex: index } : {}),
+      };
+      const saved = release
+        ? await api.post<Saved>('publish', { ...values, ...release })
+        : await api.write(record ? 'update' : 'create', values);
+      accept(saved);
+      setPublishing(false);
+      toast.success(
+        release
+          ? t('Version.Published', { version: saved.publishedVersion })
+          : t(
+              newLayout
+                ? 'Template and layout saved'
+                : saved.hasDraft === false
+                  ? 'Template saved'
+                  : 'Version.DraftSaved',
+            ),
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveSettings(next: Draft['config'], nextName: string) {
+    setBusy(true);
+    try {
+      if (record) {
+        // 与列表相同，只提交共享设置。保留未保存的画布、撤销栈、样例和已保存草稿。
+        const saved = await api.write('update', { ...next, id: record.id, version: record.version, name: nextName });
+        setRecord(saved);
+        setName(saved.name);
+        toast.success(t('Library.SettingsSaved'));
+      } else {
+        const saved = await api.write('create', { ...next, name: nextName, template: result });
+        accept(saved);
+        toast.success(t('Version.DraftSaved'));
+      }
+      setOptions(false);
+    } catch (e) {
+      if (record && (e?.response?.status ?? e?.status) === 409) return handleFailure(e);
+      throw e;
     } finally {
       setBusy(false);
     }
@@ -142,6 +264,7 @@ export default function Editor({ api, initial, onBack, settings, collections }: 
       setRecord(saved);
       toast.success(t('Shared layout saved'));
     } catch (e) {
+      if (e?.response?.status === 409 || e?.status === 409) return handleFailure(e);
       throw new Error(errorText(e));
     }
   }
@@ -255,7 +378,7 @@ export default function Editor({ api, initial, onBack, settings, collections }: 
                 alignItems: 'center',
                 gap: 12,
                 verticalAlign: 'middle',
-                maxWidth: 'min(70vw, clamp(230px, 32vw, 560px))',
+                maxWidth: 'min(70vw, clamp(216px, 24vw, 460px))',
               }}
             >
               {editingName === undefined ? (
@@ -315,7 +438,7 @@ export default function Editor({ api, initial, onBack, settings, collections }: 
                   color: ut.textSecondary,
                   fontWeight: 400,
                   flexShrink: 0,
-                  maxWidth: 'clamp(125px, 15vw, 224px)',
+                  maxWidth: 'clamp(104px, 11vw, 200px)',
                   whiteSpace: 'nowrap',
                   textOverflow: 'ellipsis',
                   overflow: 'hidden',
@@ -324,6 +447,24 @@ export default function Editor({ api, initial, onBack, settings, collections }: 
                 {config.code || t('New template')}
               </span>
             </span>
+          }
+          titleExtra={
+            published ? (
+              <Space size={4} wrap>
+                <Button
+                  type="link"
+                  size="small"
+                  icon={<HistoryOutlined />}
+                  onClick={() => setHistory(true)}
+                  title={t('Library.Versions')}
+                >
+                  V{published} · {t('Library.Versions')}
+                </Button>
+                {(record.hasDraft || !unchanged) && <Tag tone="warning" label={t('Library.HasDraft')} />}
+              </Space>
+            ) : (
+              <Tag tone="warning" label={t('Library.Unpublished')} />
+            )
           }
           actions={
             <Space wrap size={6}>
@@ -365,19 +506,40 @@ export default function Editor({ api, initial, onBack, settings, collections }: 
               >
                 {t('Print.Trial')}
               </Button>
+              {published > 0 && (record.hasDraft || !unchanged) && (
+                <Tooltip title={t('Version.Discard')}>
+                  <Button
+                    style={actionStyle}
+                    aria-label={t('Version.Discard')}
+                    icon={<RollbackOutlined />}
+                    onClick={discard}
+                  />
+                </Tooltip>
+              )}
               <Button
                 style={actionStyle}
                 loading={busy}
                 icon={<SaveOutlined />}
-                type="primary"
-                onClick={() => saveTemplate().catch((e) => toast.error(errorText(e)))}
+                onClick={() => saveTemplate().catch(handleFailure)}
               >
-                {t('Save')}
+                {t('Version.SaveDraft')}
               </Button>
+              <Tooltip title={unchanged ? t('Version.NoChanges') : undefined}>
+                <Button
+                  style={actionStyle}
+                  icon={<SendOutlined />}
+                  type="primary"
+                  disabled={busy || unchanged}
+                  onClick={() => setPublishing(true)}
+                >
+                  {t('Version.Publish')}
+                </Button>
+              </Tooltip>
             </Space>
           }
         />
         <Designer
+          key={revision}
           template={template}
           layoutLocked={layoutLocked}
           onLayoutLockChange={setLayoutLocked}
@@ -409,21 +571,80 @@ export default function Editor({ api, initial, onBack, settings, collections }: 
         </footer>
       </div>
 
+      {history && (
+        <React.Suspense fallback={<Spin fullscreen />}>
+          <VersionHistory
+            api={api}
+            code={record.code}
+            record={record}
+            dirty={dirty}
+            onClose={() => setHistory(false)}
+            onConflict={handleFailure}
+            onRestore={(saved) => {
+              accept(saved, true);
+              toast.success(t('Version.Restored'));
+            }}
+          />
+        </React.Suspense>
+      )}
+      {publishing && (
+        <PublishDialog
+          open={!printMode}
+          name={name}
+          category={config.category}
+          enabled={config.enabled}
+          published={published}
+          restoredFrom={record?.restoredFrom}
+          panels={template.panels}
+          layout={resolvedLayout}
+          busy={busy}
+          onTrial={() => openPrint('trial')}
+          onCancel={() => setPublishing(false)}
+          onPublish={(release) => saveTemplate(undefined, release).catch(handleFailure)}
+        />
+      )}
       {options && (
         <TemplateOptions
           name={name}
           config={config}
           template={template}
           saved={!!record}
+          unpublished={!published}
           collections={collections}
           settings={settings}
-          onApply={(next, nextName) => {
-            setConfig(next);
-            setName(nextName);
-            setOptions(false);
-          }}
+          onApply={saveSettings}
           onClose={() => setOptions(false)}
         />
+      )}
+      {!!conflict && (
+        <Modal
+          open
+          title={t('Version.Conflict')}
+          onCancel={() => setConflict('')}
+          closable={!busy}
+          maskClosable={false}
+          keyboard={!busy}
+          footer={
+            <Space wrap>
+              <Button disabled={busy} onClick={() => setConflict('')}>
+                {t('Continue editing')}
+              </Button>
+              <Button
+                icon={<CopyOutlined />}
+                onClick={() =>
+                  copy(serializeTemplate(result)) ? toast.success(t('Copied')) : toast.error(t('Copy failed'))
+                }
+              >
+                {t('Copy JSON')}
+              </Button>
+              <Button type="primary" loading={busy} onClick={reload}>
+                {t('Version.Reload')}
+              </Button>
+            </Space>
+          }
+        >
+          <Alert type="warning" showIcon message={conflict} description={t('Version.ReloadHint')} />
+        </Modal>
       )}
       {printMode && PrintDialog && (
         <PrintDialog

@@ -1,5 +1,6 @@
 export const tables = {
   template: 'o_printer_template',
+  templateVersion: 'o_printer_template_version',
   templateType: 'o_printer_template_type',
   model: 'o_printer_model',
   modelField: 'o_printer_model_field',
@@ -7,6 +8,7 @@ export const tables = {
   mappingDetail: 'o_printer_mapping_detail',
   record: 'o_printer_record',
   recordDetail: 'o_printer_record_detail',
+  templateSnapshot: 'o_printer_template_snapshot',
   reprintLog: 'o_printer_reprint_log',
   layout: 'o_printer_layout',
 } as const;

@@ -18,7 +18,7 @@ interface Props {
   config: TemplateConfig;
   name: string;
   saved: boolean;
-  directSave?: boolean;
+  unpublished?: boolean;
   template: any;
   onApply: (config: TemplateConfig, name: string) => void | Promise<void>;
   onClose: () => void;
@@ -29,14 +29,14 @@ export function TemplateOptions({
   config,
   name,
   saved,
-  directSave,
+  unpublished = !saved,
   template,
   onApply,
   onClose,
 }: Props) {
   const t = useT();
   const ut = useKitTheme();
-  const [draft, setDraft] = useState(config);
+  const [draft, setDraft] = useState(() => (unpublished ? { ...config, enabled: false } : config));
   const [draftName, setDraftName] = useState(name);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -87,9 +87,17 @@ export function TemplateOptions({
       busy={saving}
       onClose={onClose}
       onSave={apply}
-      okText={directSave ? t('Save') : t('Apply')}
+      okText={saved ? t('Save') : t('Version.SaveDraft')}
     >
       {error && <Alert showIcon type="error" message={error} style={{ marginBottom: 12 }} />}
+      {(!saved || !unpublished) && (
+        <Alert
+          showIcon
+          type="info"
+          message={t(saved ? 'Library.SharedSettings' : 'Library.FirstSave')}
+          style={{ marginBottom: 12 }}
+        />
+      )}
       <Form {...drawerForm} component="div" disabled={saving}>
         <DrawerSection first title={t('基本信息')} icon={<FileTextOutlined />}>
           <div style={drawerGrid}>
@@ -128,7 +136,17 @@ export function TemplateOptions({
               />
             </Form.Item>
             <Form.Item label={t('启用')} style={{ margin: 0 }}>
-              <Switch checked={draft.enabled} onChange={(enabled) => update({ enabled })} />
+              <Space wrap>
+                <Switch
+                  aria-label={t('启用')}
+                  disabled={saving || unpublished}
+                  checked={draft.enabled}
+                  onChange={(enabled) => update({ enabled })}
+                />
+                {unpublished && (
+                  <Typography.Text type="secondary">{t('Library.PublishBeforeEnabling')}</Typography.Text>
+                )}
+              </Space>
             </Form.Item>
           </div>
         </DrawerSection>
@@ -138,7 +156,7 @@ export function TemplateOptions({
               <Select
                 {...selectProps}
                 allowClear
-                placeholder={t('未绑定，仅试印')}
+                placeholder={t('未绑定')}
                 options={codeOptions(settings.types)}
                 value={draft.typeCode}
                 onChange={(typeCode) => {
@@ -226,7 +244,7 @@ export function TemplateOptions({
                 ))}
               </Space>
               <Typography.Paragraph type="secondary" style={{ marginTop: 10, fontSize: 13 }}>
-                {directSave ? t('星号为必填字段。') : t('星号为必填字段。模板设置应用后，请保存模板。')}
+                {t('星号为必填字段。')}
               </Typography.Paragraph>
             </>
           )}

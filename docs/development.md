@@ -12,6 +12,7 @@
 | `client.js`、`server.js` 及同名 `.d.ts` | 宿主加载入口及类型入口 |
 | [src/client/index.tsx](../src/client/index.tsx) | 注册工作台区块、设置及打印按钮 |
 | [src/client/workbench](../src/client/workbench) | 模板库、编辑器外壳、模板设置、业务选数和配置管理 |
+| [PublishDialog](../src/client/workbench/PublishDialog.tsx)、[VersionHistory](../src/client/workbench/VersionHistory.tsx) | 发布前校验、版本时间线、按需读取历史版式和原尺寸试印 |
 | [src/client/workbench/mcp](../src/client/workbench/mcp) | 实例身份设置、个人密钥管理、Agent 连接示例和设计器链接 |
 | [src/client/FieldTreeSelect.tsx](../src/client/FieldTreeSelect.tsx) | 多级字段按需展开、搜索和路径回显 |
 | [src/client/designer](../src/client/designer) | 画布、标尺、元素属性、字段拼接和分页线 |
@@ -20,8 +21,11 @@
 | [src/client/actions](../src/client/actions) | 高性能表格按钮、业务预览、历史与补打 |
 | [src/client/samples](../src/client/samples) | 脱敏模板和演示数据 |
 | [src/common](../src/common) | 前后端共享的数据结构、字段解析、匹配和映射规则 |
+| [src/common/versioning.ts](../src/common/versioning.ts) | 比较 HiPrint 版式，忽略对象键顺序及外层业务封装，保留数组顺序 |
 | [src/common/mcp-identity.ts](../src/common/mcp-identity.ts) | 客户与环境编码校验、生产标记和连接命名 |
 | [src/server](../src/server) | 插件生命周期、资源、权限检查、集合和升级迁移 |
+| [templates.ts](../src/server/actions/templates.ts)、[version-store.ts](../src/server/actions/version-store.ts) | 模板草稿、正式发布、乐观锁、历史恢复和归档校验 |
+| [snapshots.ts](../src/server/actions/snapshots.ts) | 打印快照去重、完整性检查和补打读取 |
 | [src/server/mcp](../src/server/mcp) | Streamable HTTP、专用密钥、标签编译和草稿去重 |
 | [docs/designer.md](designer.md) | 编辑模板、分页、字段函数、标签拼版与实机校准 |
 | [docs/roadmap.md](roadmap.md) | 五期迭代方向、待评审事项和验证目标 |
@@ -58,6 +62,12 @@ node --test packages/plugins/@orchisky/plugin-printer/tests/qr-preview.cjs
 源码仓库忽略 `node_modules/`、`dist/`、生成的运行时、环境文件和本机数据库。修改打印引擎依赖后重新构建，让 `beforeBuild` 刷新运行时。不要手工编辑生成文件。
 
 QuickJS 通过 `/ffi` 和 `/emscripten-module` 两个公开子路径按需加载，避免宿主再次压缩默认入口时损坏内嵌的 WASM。标准构建会在生成安装包前检查前端脚本语法。升级 QuickJS 或构建工具后，请用新包试印包含格式化函数和样式函数的模板。
+
+### 版本管理回归
+
+1. 在隔离库发布 V1 并生成业务预览。只保存草稿时，该预览仍可提交。用另一条记录预览后发布 V2，旧预览应被拦截，计数和记录不变。
+2. 将 V1 恢复为草稿并发布成 V3。检查 V1、V2 仍可查看，V3 与 V1 的版式相同时，V1 的旧预览也不能提交。补打 V1 记录应按原快照输出。
+3. 升级测试覆盖驼峰和下划线列名、分批迁移、失败重试及旧快照校验。使用真实数据库演练前，按[从旧版升级](../README.md#从旧版升级)备份。
 
 ## 首次打开编辑器的性能对照
 

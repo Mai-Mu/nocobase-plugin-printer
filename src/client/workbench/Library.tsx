@@ -8,10 +8,13 @@ import {
   EditOutlined,
   FileAddOutlined,
   FileTextOutlined,
+  HistoryOutlined,
+  InboxOutlined,
   MoreOutlined,
   PlusOutlined,
   PrinterOutlined,
   QrcodeOutlined,
+  RollbackOutlined,
   SearchOutlined,
   SettingOutlined,
   UploadOutlined,
@@ -28,8 +31,11 @@ import { exampleData } from '../samples/example-data';
 
 type DesignSession = { Editor: typeof import('./Editor').default; draft: Draft };
 const TemplateOptions = React.lazy(() => import('./TemplateOptions').then((m) => ({ default: m.TemplateOptions })));
+const TemplateCopy = React.lazy(() => import('./TemplateCopy').then((m) => ({ default: m.TemplateCopy })));
+const VersionHistory = React.lazy(() => import('./VersionHistory'));
 
 function savedDraft(record: Saved, t: ReturnType<typeof useT>): Draft {
+  if (record.archived) throw new Error(t('Library.ArchivedReadOnly'));
   const { source, template } = parseTemplate(JSON.stringify(record.template), t);
   return { record, source, parsedTemplate: template, name: record.name, data: exampleData(template) };
 }
@@ -57,7 +63,13 @@ export function Library({
   const [toast, toastHolder] = message.useMessage();
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState({ page: 1, search: '' });
-  const [filters, setFilters] = useState<{ category?: Category; typeCode?: string; enabled?: boolean }>({});
+  const [filters, setFilters] = useState<{
+    category?: Category;
+    typeCode?: string;
+    enabled?: boolean;
+    archived?: boolean;
+    unpublished?: boolean;
+  }>({});
   function filter(change: typeof filters) {
     setFilters((f) => ({ ...f, ...change }));
     setQuery((q) => ({ ...q, page: 1 }));
@@ -69,6 +81,8 @@ export function Library({
   const [busy, setBusy] = useState(false);
   const [session, setSession] = useState<DesignSession>();
   const [optionsRecord, setOptionsRecord] = useState<Saved>();
+  const [copyRecord, setCopyRecord] = useState<Summary>();
+  const [history, setHistory] = useState<Summary>();
   const input = useRef<HTMLInputElement>(null);
   const filtering = !!query.search || Object.values(filters).some((value) => value != null);
 
@@ -145,6 +159,69 @@ export function Library({
 
   function edit(row: Summary) {
     return design(async () => savedDraft(await api.get(row.id), t));
+  }
+
+  function archive(row: Summary) {
+    return perform(async () => {
+      const { id, version } = row;
+      const { bindings } = await api.post<{ bindings: string[] }>('archiveImpact', { id, version });
+      modal.confirm({
+        title: t('Library.Archive') + ' · ' + row.name,
+        width: 510,
+        content: (
+          <>
+            <div>{t('Library.ArchiveHint')}</div>
+            {bindings.length > 0 && (
+              <Alert
+                style={{ marginTop: 12 }}
+                type="warning"
+                message={t('Library.BindingImpact')}
+                description={
+                  <ul style={{ paddingInlineStart: 18, margin: 0, maxHeight: '35vh', overflow: 'auto' }}>
+                    {bindings.map((path, index) => (
+                      <li key={index} style={{ overflowWrap: 'anywhere' }}>
+                        {path}
+                      </li>
+                    ))}
+                  </ul>
+                }
+              />
+            )}
+          </>
+        ),
+        okText: t('Library.ConfirmArchive'),
+        okButtonProps: { danger: true },
+        cancelText: t('Cancel'),
+        onOk: async () => {
+          try {
+            await api.post('archive', { id, version, bindings });
+            toast.success(t('Library.Archived'));
+          } catch (e) {
+            toast.error(errorText(e));
+          }
+          // 绑定关系或模板版本变化时也关闭旧确认框，下次归档重新检查。
+          refresh();
+        },
+      });
+    });
+  }
+
+  function unarchive(row: Summary) {
+    modal.confirm({
+      title: t('Library.Unarchive') + ' · ' + row.name,
+      content: t('Library.UnarchiveHint'),
+      okText: t('Library.Unarchive'),
+      cancelText: t('Cancel'),
+      onOk: async () => {
+        try {
+          await api.post('unarchive', { id: row.id, version: row.version });
+          toast.success(t('Library.Unarchived'));
+        } catch (e) {
+          toast.error(errorText(e));
+        }
+        refresh();
+      },
+    });
   }
 
   function remove(row: Summary) {
@@ -285,13 +362,22 @@ export function Library({
             />
             <Select
               allowClear
-              style={{ width: 100 }}
-              value={filters.enabled}
-              onChange={(enabled) => filter({ enabled })}
+              style={{ minWidth: 106 }}
+              aria-label={t('状态')}
+              value={filters.archived ? 'archived' : filters.unpublished ? 'unpublished' : filters.enabled?.toString()}
+              onChange={(value) =>
+                filter({
+                  enabled: value === 'true' || value === 'false' ? value === 'true' : undefined,
+                  unpublished: value === 'unpublished' ? true : undefined,
+                  archived: value === 'archived' ? true : undefined,
+                })
+              }
               placeholder={t('状态')}
               options={[
-                { value: true, label: t('启用') },
-                { value: false, label: t('停用') },
+                { value: 'true', label: t('启用') },
+                { value: 'false', label: t('停用') },
+                { value: 'unpublished', label: t('Library.Unpublished') },
+                { value: 'archived', label: t('Library.Archived') },
               ]}
             />
             {tools}
@@ -330,7 +416,7 @@ export function Library({
                         ellipsis
                         title={row.name}
                         style={{ minWidth: 0, fontSize: 14 }}
-                        onClick={() => edit(row)}
+                        onClick={() => (row.archived ? setHistory(row) : edit(row))}
                       >
                         {row.name}
                       </Typography.Link>
@@ -350,12 +436,37 @@ export function Library({
                         {row.code}
                       </div>
                     </div>
-                    <div style={{ flex: '0 1 185px', minWidth: 0, display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <div style={{ minWidth: 148, display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
+                      {row.publishedVersion > 0 ? (
+                        <>
+                          <Button
+                            type="link"
+                            size="small"
+                            style={{ fontFamily: ut.fontMono, paddingInline: 2 }}
+                            title={t('Library.Versions')}
+                            onClick={() => setHistory(row)}
+                          >
+                            V{row.publishedVersion}
+                          </Button>
+                          {row.archived ? (
+                            <Tag tone="neutral" label={t('Library.Archived')} />
+                          ) : (
+                            <Tag
+                              tone={row.enabled ? 'success' : 'neutral'}
+                              label={row.enabled ? t('启用') : t('停用')}
+                            />
+                          )}
+                          {row.hasDraft && <Tag tone="warning" label={t('Library.HasDraft')} />}
+                        </>
+                      ) : (
+                        <Tag tone="warning" label={t('Library.Unpublished')} />
+                      )}
+                    </div>
+                    <div style={{ flex: '0 1 155px', minWidth: 0, display: 'flex', alignItems: 'center', gap: 6 }}>
                       <Tag
                         tone={row.enabled === false ? 'neutral' : 'processing'}
                         label={row.category === 'DOCUMENT' ? t('单据') : t('标签')}
                       />
-                      {row.enabled === false ? <Tag tone="warning" label={t('停用')} /> : null}
                       <Typography.Text type="secondary" ellipsis={{ tooltip: true }}>
                         {settings.types.find((o) => o.code === row.typeCode)?.name || t('未绑定')}
                       </Typography.Text>
@@ -365,48 +476,71 @@ export function Library({
                         {row.width} × {row.height} mm
                       </span>
                     )}
-                    <Space size={6} style={{ marginInlineStart: 'auto' }}>
-                      <Button icon={<EditOutlined />} onClick={() => edit(row)}>
-                        {t('Design')}
-                      </Button>
-                      <Button
-                        icon={<SettingOutlined />}
-                        onClick={() => perform(async () => setOptionsRecord(await api.get(row.id)))}
-                      >
-                        {t('设置')}
-                      </Button>
-                      <Dropdown
-                        trigger={['click']}
-                        menu={{
-                          items: [
-                            {
-                              key: 'copy',
-                              icon: <CopyOutlined />,
-                              label: t('Duplicate'),
-                              onClick: () =>
-                                perform(async () => {
-                                  await api.write('copy', {
-                                    id: row.id,
-                                    name: row.name.slice(0, 100) + ' · ' + t('Copy'),
-                                  });
-                                  toast.success(t('Template copied'));
-                                  setSearch('');
-                                  setQuery({ page: 1, search: '' });
-                                }),
-                            },
-                            {
-                              key: 'delete',
-                              danger: true,
-                              icon: <DeleteOutlined />,
-                              label: t('Delete'),
-                              onClick: () => remove(row),
-                            },
-                          ],
-                        }}
-                      >
-                        <Button aria-label={t('More')} icon={<MoreOutlined />} />
-                      </Dropdown>
-                    </Space>
+                    {row.archived ? (
+                      <Space size={6} style={{ marginInlineStart: 'auto' }}>
+                        <Button icon={<HistoryOutlined />} onClick={() => setHistory(row)}>
+                          {t('Library.Versions')}
+                        </Button>
+                        <Button icon={<RollbackOutlined />} onClick={() => unarchive(row)}>
+                          {t('Library.Unarchive')}
+                        </Button>
+                      </Space>
+                    ) : (
+                      <Space size={6} style={{ marginInlineStart: 'auto' }}>
+                        <Button icon={<EditOutlined />} onClick={() => edit(row)}>
+                          {t('Design')}
+                        </Button>
+                        <Button
+                          icon={<SettingOutlined />}
+                          onClick={() =>
+                            perform(async () => {
+                              const saved = await api.get(row.id);
+                              if (saved.archived) throw new Error(t('Library.ArchivedReadOnly'));
+                              setOptionsRecord(saved);
+                            })
+                          }
+                        >
+                          {t('设置')}
+                        </Button>
+                        <Dropdown
+                          trigger={['click']}
+                          menu={{
+                            items: [
+                              row.publishedVersion > 0
+                                ? {
+                                    key: 'history',
+                                    icon: <HistoryOutlined />,
+                                    label: t('Library.Versions'),
+                                    onClick: () => setHistory(row),
+                                  }
+                                : null,
+                              {
+                                key: 'copy',
+                                icon: <CopyOutlined />,
+                                label: t('Duplicate'),
+                                onClick: () => setCopyRecord(row),
+                              },
+                              row.publishedVersion > 0
+                                ? {
+                                    key: 'archive',
+                                    icon: <InboxOutlined />,
+                                    label: t('Library.Archive'),
+                                    onClick: () => archive(row),
+                                  }
+                                : {
+                                    key: 'delete',
+                                    danger: true,
+                                    icon: <DeleteOutlined />,
+                                    label: t('Delete'),
+                                    onClick: () => remove(row),
+                                  },
+                            ],
+                          }}
+                        >
+                          <Button aria-label={t('More')} icon={<MoreOutlined />} />
+                        </Dropdown>
+                      </Space>
+                    )}
                   </div>
                 ))
               : loaded && (
@@ -441,21 +575,61 @@ export function Library({
           </Spin>
         </>
       )}
+      {history && (
+        <React.Suspense fallback={<Spin fullscreen />}>
+          <VersionHistory
+            api={api}
+            code={history.code}
+            record={history}
+            onClose={() => setHistory(undefined)}
+            onRestore={
+              history.archived
+                ? undefined
+                : () => {
+                    setHistory(undefined);
+                    refresh();
+                  }
+            }
+            onConflict={(e) => {
+              setHistory(undefined);
+              toast.error(errorText(e));
+              refresh();
+            }}
+          />
+        </React.Suspense>
+      )}
+      {copyRecord && (
+        <React.Suspense fallback={<Spin fullscreen />}>
+          <TemplateCopy
+            row={copyRecord}
+            api={api}
+            onClose={() => setCopyRecord(undefined)}
+            onCopied={() => {
+              setCopyRecord(undefined);
+              toast.success(t('Template copied'));
+              setSearch('');
+              setFilters({});
+              setQuery({ page: 1, search: '' });
+              refresh();
+            }}
+          />
+        </React.Suspense>
+      )}
       {optionsRecord && (
         <React.Suspense fallback={<Spin fullscreen />}>
           <TemplateOptions
-            directSave
             saved
+            unpublished={!optionsRecord.publishedVersion}
             name={optionsRecord.name}
             config={configOf(optionsRecord)}
-            template={optionsRecord.template}
+            template={optionsRecord.publishedTemplate ?? optionsRecord.template}
             settings={settings}
             collections={collections}
             onClose={() => setOptionsRecord(undefined)}
             onApply={async (config, name) => {
               await api.write('update', { ...config, id: optionsRecord.id, version: optionsRecord.version, name });
               setOptionsRecord(undefined);
-              toast.success(t('Template saved'));
+              toast.success(t('Library.SettingsSaved'));
               refresh();
             }}
           />

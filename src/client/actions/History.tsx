@@ -17,14 +17,15 @@ import {
   message,
 } from 'antd';
 import { EmptyState, useKitTheme } from '@orchisky/client-kit/client';
-import type { Batch, Id, PrinterAPI, PrinterCollection } from '../../common/contracts';
+import type { Batch, CompactBatch, Id, PrinterAPI, PrinterCollection, ReprintLog } from '../../common/contracts';
 import { collectionOptions, selectProps } from '../fields-derive';
 import { errorText, pageSize as listPageSize } from '../library-derive';
 import { drawerForm, drawerGrid, DrawerSection, ManagementDrawer } from '../workbench/ManagementDrawer';
 import { useT } from '../locale';
-import { historyPages } from './actions-derive';
+import { historyPages, restoreBatch } from './actions-derive';
 
 const Preview = React.lazy(() => import('./Preview').then((m) => ({ default: m.Preview })));
+const VersionHistory = React.lazy(() => import('../workbench/VersionHistory'));
 const when = (value: string) => (value ? new Date(value).toLocaleString() : '—');
 const bar: React.CSSProperties = { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 12 };
 const grow: React.CSSProperties = { flex: '1 1 180px', minWidth: 0, overflowWrap: 'anywhere' };
@@ -206,10 +207,11 @@ function BatchDrawer({ api, batch, onClose }: { api: PrinterAPI; batch: Batch; o
   const [page, setPage] = useState(1);
   const [logPage, setLogPage] = useState(1);
   const [preview, setPreview] = useState<number>();
+  const [published, setPublished] = useState<{ code: string; publishedVersion: number }>();
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
   const details = item?.details || [];
-  const snapshots = useMemo(() => historyPages(item?.details || []), [item]);
+  const snapshots = useMemo(() => historyPages(item?.details || []), [item?.details]);
   const logs = item?.logs || [];
   const line = { ...bar, borderTop: '1px solid ' + ut.border, paddingBlock: 14 };
 
@@ -217,9 +219,9 @@ function BatchDrawer({ api, batch, onClose }: { api: PrinterAPI; batch: Batch; o
     let active = true;
     setError('');
     api
-      .post<Batch>('record', { id: batch.id })
+      .post<Batch | CompactBatch>('record', { id: batch.id, compact: true })
       .then((result) => {
-        if (active) setItem(result);
+        if (active) setItem(restoreBatch(result, t));
       })
       .catch((e) => {
         if (active) setError(errorText(e));
@@ -227,7 +229,7 @@ function BatchDrawer({ api, batch, onClose }: { api: PrinterAPI; batch: Batch; o
     return () => {
       active = false;
     };
-  }, [api, batch.id, version]);
+  }, [api, batch.id, version, t]);
 
   function reprint(detailIds: Id[]) {
     if (!detailIds.length || lock.current) return;
@@ -246,11 +248,16 @@ function BatchDrawer({ api, batch, onClose }: { api: PrinterAPI; batch: Batch; o
           const selectedRows = detailIds.map((id) => byId.get(String(id)));
           if (selectedRows.some((row) => !row)) throw new Error(t('Print record not found'));
           await printBusiness(reprintGroups(selectedRows), t, async () => {
-            await api.post('reprint', { id: batch.id, detailIds });
+            const { logs } = await api.post<{ logs?: ReprintLog[] }>('reprint', {
+              id: batch.id,
+              detailIds,
+              logsOnly: true,
+            });
             setSelected([]);
             setPreview(undefined);
             setLogPage(1);
-            setVersion((v) => v + 1);
+            if (logs) setItem((prev) => prev && { ...prev, logs });
+            else setVersion((v) => v + 1); // 旧服务端只返回打印分组，需重新获取履历。
           });
         } catch (e) {
           message.error(errorText(e));
@@ -303,6 +310,20 @@ function BatchDrawer({ api, batch, onClose }: { api: PrinterAPI; batch: Batch; o
             />
             <div style={grow}>
               <Typography.Text strong>{entry.name}</Typography.Text> · {entry.code}
+              {entry.publishedVersion > 0 ? (
+                <Button
+                  size="small"
+                  type="link"
+                  title={t('Library.ViewVersion')}
+                  style={{ fontFamily: ut.fontMono }}
+                  disabled={busy}
+                  onClick={() => setPublished({ code: entry.code, publishedVersion: entry.publishedVersion })}
+                >
+                  V{entry.publishedVersion}
+                </Button>
+              ) : (
+                <Typography.Text type="secondary"> · {t('Library.UnknownVersion')}</Typography.Text>
+              )}
               <div style={{ color: ut.textSecondary }}>
                 {t('明细 ID')} {entry.id} · {t('数据 ID')} {entry.sourceId}
               </div>
@@ -390,6 +411,16 @@ function BatchDrawer({ api, batch, onClose }: { api: PrinterAPI; batch: Batch; o
           />
         )}
       </DrawerSection>
+      {published && (
+        <Suspense fallback={<Spin fullscreen />}>
+          <VersionHistory
+            api={api}
+            code={published.code}
+            initialVersion={published.publishedVersion}
+            onClose={() => setPublished(undefined)}
+          />
+        </Suspense>
+      )}
       {preview != null && (
         <Suspense fallback={<Spin />}>
           <Preview

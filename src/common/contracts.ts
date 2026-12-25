@@ -49,6 +49,7 @@ export interface Settings {
   templates: (Entity & { typeCode?: string; enabled: boolean })[];
 }
 export interface PrintGroup {
+  publishedVersion?: number;
   code: string;
   name: string;
   template: any;
@@ -59,6 +60,7 @@ export interface PrintGroup {
   display?: Record<string, any>[];
 }
 export interface RecordDetail {
+  publishedVersion?: number;
   id: Id;
   recordId: Id;
   sourceId: Id;
@@ -88,6 +90,10 @@ export interface Batch {
   details?: RecordDetail[];
   logs?: ReprintLog[];
 }
+export type CompactBatch = Omit<Batch, 'details'> & {
+  snapshots: { template: any; layout?: any }[];
+  details: (Omit<RecordDetail, 'template' | 'layout'> & { snapshotIndex: number })[];
+};
 export interface PrinterAPI {
   post<T = any>(action: string, values?: any): Promise<T>;
 }

@@ -1,9 +1,11 @@
-import { CollectionOptions, defineCollection, type Database, type FieldOptions } from '@nocobase/database';
+import { defineCollection } from '@nocobase/database';
+import type { CollectionOptions, Database, FieldOptions } from '@nocobase/database';
 import { tables } from './tables';
 
 const owner = '@orchisky/plugin-printer';
 const tableTitles = {
   [tables.template]: 'Printer templates',
+  [tables.templateVersion]: 'Template versions',
   [tables.templateType]: 'Print types',
   [tables.model]: 'Print models',
   [tables.modelField]: 'Print model fields',
@@ -11,6 +13,7 @@ const tableTitles = {
   [tables.mappingDetail]: 'Print mapping details',
   [tables.record]: 'Print batches',
   [tables.recordDetail]: 'Print batch details',
+  [tables.templateSnapshot]: 'Template snapshots',
   [tables.reprintLog]: 'Reprint logs',
   [tables.layout]: 'Print layouts',
 };
@@ -23,6 +26,13 @@ const fieldTitles: Record<string, string> = {
   name: 'Name',
   template: 'Template content',
   version: 'Revision',
+  publishedVersion: 'Published version',
+  draftTemplate: 'Draft template',
+  archived: 'Archived',
+  restoredFrom: 'Restored from',
+  editedBy: 'Edited by',
+  note: 'Release note',
+  publishedBy: 'Published by',
   typeCode: 'Print type code',
   enabled: 'Enabled',
   priority: 'Priority',
@@ -45,6 +55,8 @@ const fieldTitles: Record<string, string> = {
   count: 'Record count',
   printedBy: 'Printed by',
   recordId: 'Batch ID',
+  snapshotId: 'Template snapshot ID',
+  digest: 'Snapshot digest',
   sourceId: 'Source record ID',
   layout: 'Layout settings',
   data: 'Data snapshot',
@@ -56,6 +68,7 @@ const titles = (key: string) => '{{t("Printer.' + key + '", { ns: "' + owner + '
 
 const interfaces: Record<string, [string, string, string]> = {
   string: ['input', 'string', 'Input'],
+  text: ['textarea', 'string', 'Input.TextArea'],
   bigInt: ['integer', 'number', 'InputNumber'],
   integer: ['integer', 'number', 'InputNumber'],
   double: ['number', 'number', 'InputNumber'],

@@ -5,7 +5,7 @@ import copy from 'copy-to-clipboard';
 import Editor from '../workbench/Editor';
 import type { Category } from '../../common/contracts';
 import { blank } from '../library-derive';
-import type { LibraryAPI } from '../library-derive';
+import type { LibraryAPI, Saved } from '../library-derive';
 import { drawSheets } from '../print/sheets';
 
 vi.mock('@nocobase/client', () => ({ Plugin: class {} }));
@@ -14,7 +14,6 @@ vi.mock('copy-to-clipboard', () => ({ default: vi.fn(() => true) }));
 vi.mock('../workbench/PickData', () => ({
   PickData: ({ onPick }) => <button onClick={() => onPick('{"code":"SKU-A"}')}>载入所选</button>,
 }));
-vi.mock('../workbench/TemplateOptions', () => ({ TemplateOptions: () => null }));
 vi.mock('../print/sheets', () => ({ labelRenderer: () => null, drawSheets: vi.fn(async () => ({})) }));
 vi.mock('../designer', () => ({
   Designer: ({ template, onChange, onLayoutLockChange }) => (
@@ -34,7 +33,12 @@ vi.mock('../designer', () => ({
   ),
 }));
 
-function mount(saved = true, options?: Record<string, unknown>, category: Category = 'LABEL') {
+function mount(
+  saved = true,
+  options?: Record<string, unknown>,
+  category: Category = 'LABEL',
+  versioning: { record?: Partial<Saved>; api?: Partial<LibraryAPI> } = {},
+) {
   const draft = blank('物料标签', category);
   draft.source.panels[0].printElements.push({ printElementType: { type: 'text' }, options: { field: 'code' } });
   if (options) draft.source = { template: draft.source, options };
@@ -46,14 +50,15 @@ function mount(saved = true, options?: Record<string, unknown>, category: Catego
     version: 1,
     updatedAt: '',
     template: draft.source,
+    ...versioning.record,
   };
   const write = vi.fn(async (_, values) => ({ ...record, ...values, version: 2 }));
   render(
     <Editor
-      api={{ write } as unknown as LibraryAPI}
+      api={{ write, ...versioning.api } as unknown as LibraryAPI}
       settings={{ types: [], models: [], mappings: [], templates: [] }}
       collections={[]}
-      initial={saved ? { ...draft, record } : draft}
+      initial={saved ? { ...draft, record, source: record.template } : draft}
       onBack={vi.fn()}
     />,
   );
@@ -113,6 +118,19 @@ describe('设计器操作栏', () => {
   it('旧版包装模板从 options 读取已启用的拼版', () => {
     mount(true, { enabled: true, x: 5, y: 1, width: 500, height: 70 });
     expect(screen.getByTitle('Print.Join 5 × 1').getAttribute('aria-pressed')).toBe('true');
+  });
+  it('恢复旧包装版式不恢复旧拼版，重新发布继续沿用当前配置', async () => {
+    const post = vi.fn().mockImplementation(async (_, values) => ({ ...values, publishedVersion: 3, version: 2 }));
+    mount(true, { enabled: true, x: 5, y: 1, width: 500, height: 70 }, 'LABEL', {
+      record: { publishedVersion: 2, restoredFrom: 1, hasDraft: true, publishedTemplate: blank('V2').source },
+      api: { post },
+    });
+    expect(screen.getByTitle('Print.Join').getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(screen.getByText('Version.Publish'));
+    expect((screen.getByLabelText('Version.Note') as HTMLTextAreaElement).value).toBe('Version.RestoredFrom');
+    fireEvent.click(screen.getByText('Version.ConfirmPublish'));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect(post.mock.calls[0][1]).not.toHaveProperty('layout');
   });
   it('单据即使带有旧拼版参数也不显示拼版入口和状态', () => {
     mount(true, { enabled: true, x: 5, y: 1, width: 500, height: 70 }, 'DOCUMENT');
@@ -211,12 +229,240 @@ describe('设计器操作栏', () => {
     fireEvent.keyDown(rename(), { key: 'Enter' });
     expect(screen.getByText('成品标签')).toBeTruthy();
     expect(screen.getByRole('status').textContent).toBe('Unsaved');
-    fireEvent.click(screen.getByText('Save'));
+    fireEvent.click(screen.getByText('Version.SaveDraft'));
     await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Saved'));
     expect(write).toHaveBeenCalledWith('update', expect.objectContaining({ name: '成品标签', version: 1, id: 1 }));
     fireEvent.click(screen.getByText('调整画板'));
     expect(screen.getByRole('status').textContent).toBe('Unsaved');
     fireEvent.click(screen.getByText('调整画板'));
+    expect(screen.getByRole('status').textContent).toBe('Saved');
+  });
+});
+
+describe('设计器模板设置', () => {
+  it('只改设置就立即保存，保持原发布版本，画布仍为已保存', async () => {
+    const write = mount(true, undefined, 'LABEL', { record: { publishedVersion: 4, enabled: true } });
+    fireEvent.click(screen.getByText('模板设置'));
+    fireEvent.change(screen.getByLabelText('Template name'), { target: { value: '新的标签名称' } });
+    fireEvent.click(screen.getByRole('switch'));
+    fireEvent.click(screen.getByText('Save'));
+    await screen.findByText('Library.SettingsSaved');
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(write).toHaveBeenCalledWith(
+      'update',
+      expect.objectContaining({ id: 1, version: 1, name: '新的标签名称', enabled: false }),
+    );
+    expect(write.mock.calls[0][1]).not.toHaveProperty('template');
+    expect(write.mock.calls[0][1]).not.toHaveProperty('layout');
+    expect(screen.getByText('新的标签名称')).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toBe('Saved');
+    expect(screen.getByText('Version.Publish').closest('button').disabled).toBe(true);
+    fireEvent.click(screen.getByText('模板设置'));
+    expect(screen.getByRole('switch').getAttribute('aria-checked')).toBe('false');
+  });
+
+  it('单独保存设置保留未保存的画布，之后保存草稿使用更新后的并发版本', async () => {
+    const write = mount(true, undefined, 'LABEL', { record: { publishedVersion: 4 } });
+    fireEvent.click(screen.getByText('调整画板'));
+    fireEvent.click(screen.getByText('模板设置'));
+    fireEvent.change(screen.getByLabelText('Template name'), { target: { value: '新名称' } });
+    fireEvent.click(screen.getByText('Save'));
+    await screen.findByText('Library.SettingsSaved');
+    expect(write.mock.calls[0][1]).not.toHaveProperty('template');
+    expect(screen.getByRole('status').textContent).toBe('Unsaved');
+    fireEvent.click(screen.getByText('Version.SaveDraft'));
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Saved'));
+    expect(write.mock.calls[1][1]).toMatchObject({ version: 2, name: '新名称', template: { panels: [{ width: 50 }] } });
+  });
+
+  it('新模板首次从设置保存为停用草稿，失败时保留输入并允许重试', async () => {
+    const write = mount(false);
+    write.mockRejectedValueOnce(new Error('编码重复'));
+    fireEvent.click(screen.getByText('模板设置'));
+    fireEvent.change(screen.getByLabelText('Template name'), { target: { value: '首次保存' } });
+    expect(screen.getByText('Library.FirstSave')).toBeTruthy();
+    const save = screen
+      .getByLabelText('Template name')
+      .closest('.ant-drawer-content')
+      .querySelector('button.ant-btn-primary');
+    fireEvent.click(save);
+    await screen.findByText('编码重复');
+    expect((screen.getByLabelText('Template name') as HTMLInputElement).value).toBe('首次保存');
+    fireEvent.click(save);
+    await screen.findByText('Version.DraftSaved');
+    expect(write).toHaveBeenLastCalledWith(
+      'create',
+      expect.objectContaining({
+        name: '首次保存',
+        enabled: false,
+        template: expect.objectContaining({ panels: expect.any(Array) }),
+      }),
+    );
+    expect(screen.getByRole('status').textContent).toBe('Saved');
+    expect(screen.queryByText('Library.FirstSave')).toBeNull();
+  });
+
+  it('设置保存发生冲突时保留编辑内容，明确重新载入才关闭抽屉', async () => {
+    const write = vi
+      .fn()
+      .mockRejectedValue({ response: { status: 409, data: { errors: [{ message: '另一个人已修改' }] } } });
+    const get = vi.fn().mockResolvedValue({
+      id: 1,
+      version: 3,
+      name: '服务器版本',
+      template: blank('服务器版本').source,
+      publishedVersion: 1,
+    });
+    mount(true, undefined, 'LABEL', { record: { publishedVersion: 1 }, api: { write, get } });
+    fireEvent.click(screen.getByText('调整画板'));
+    fireEvent.click(screen.getByText('模板设置'));
+    fireEvent.change(screen.getByLabelText('Template name'), { target: { value: '本机输入' } });
+    fireEvent.click(screen.getByText('Save'));
+    await screen.findByText('另一个人已修改');
+    expect((screen.getByLabelText('Template name') as HTMLInputElement).value).toBe('本机输入');
+    expect(get).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('Version.Reload'));
+    await screen.findByText('服务器版本');
+    expect(screen.queryByLabelText('Template name')).toBeNull();
+    expect(screen.getByRole('status').textContent).toBe('Saved');
+  });
+});
+
+describe('设计器版本管理', () => {
+  it('未保存的模板可直接发布，首次启用需要手动勾选，旧拼版随版式提交', async () => {
+    const post = vi.fn().mockImplementation(async (_, values) => ({
+      ...values,
+      id: 12,
+      code: 'TPL-12',
+      version: 1,
+      publishedVersion: 1,
+      enabled: values.enableOnPublish,
+    }));
+    const write = mount(false, { enabled: true, x: 5, y: 1, width: 500, height: 70 }, 'LABEL', { api: { post } });
+    expect(screen.queryByLabelText('Version.Discard')).toBeNull();
+    fireEvent.click(screen.getByText('Version.Publish'));
+    const enable = screen.getByLabelText('Version.Enable') as HTMLInputElement;
+    expect(enable.checked).toBe(false);
+    expect((screen.getByLabelText('Version.Note') as HTMLTextAreaElement).value).toBe('Version.First');
+    fireEvent.click(enable);
+    fireEvent.click(screen.getByText('Version.ConfirmPublish'));
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Saved'));
+    expect(post).toHaveBeenCalledWith(
+      'publish',
+      expect.objectContaining({
+        id: undefined,
+        version: undefined,
+        category: 'LABEL',
+        note: 'Version.First',
+        layout: expect.objectContaining({ layoutVersion: 2, x: 5, enabled: true }),
+        enableOnPublish: true,
+      }),
+    );
+    expect(write).not.toHaveBeenCalled();
+    expect(screen.getByText('Version.Publish').closest('button').disabled).toBe(true);
+  });
+
+  it('只改名称不能重复发布，修改版式后必须填写说明，直接提交未保存内容', async () => {
+    const post = vi.fn().mockImplementation(async (_, values) => ({ ...values, publishedVersion: 3, version: 2 }));
+    const write = mount(true, undefined, 'LABEL', {
+      record: { publishedVersion: 2, enabled: true, typeCode: 'sku' },
+      api: { post },
+    });
+    fireEvent.doubleClick(screen.getByText('物料标签'));
+    const input = screen.getByLabelText('Template name');
+    fireEvent.change(input, { target: { value: '物料新名称' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(screen.getByText('Version.Publish').closest('button').disabled).toBe(true);
+    fireEvent.click(screen.getByText('调整画板'));
+    fireEvent.click(screen.getByText('Version.Publish'));
+    expect(screen.queryByLabelText('Version.Enable')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Version.Note'), { target: { value: '  ' } });
+    expect(screen.getByText('Version.ConfirmPublish').closest('button').disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('Version.Note'), { target: { value: '  适配小标签  ' } });
+    fireEvent.click(screen.getByText('Version.ConfirmPublish'));
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Saved'));
+    expect(write).not.toHaveBeenCalled();
+    expect(post).toHaveBeenCalledWith(
+      'publish',
+      expect.objectContaining({
+        id: 1,
+        version: 1,
+        name: '物料新名称',
+        typeCode: 'sku',
+        enabled: true,
+        note: '适配小标签',
+      }),
+    );
+    expect(post.mock.calls[0][1].template.panels[0].width).toBe(50);
+    expect(screen.getByText('Version.Publish').closest('button').disabled).toBe(true);
+  });
+
+  it('发布校验覆盖非当前画板，空画板允许保存草稿', async () => {
+    const first = blank('首张').source.panels[0];
+    first.printElements.push({ printElementType: { type: 'text' }, options: {} });
+    const template = { panels: [first, blank('空白').source.panels[0]] };
+    const write = mount(true, undefined, 'LABEL', { record: { template } });
+    fireEvent.click(screen.getByText('Version.SaveDraft'));
+    await screen.findByText('Version.DraftSaved');
+    expect(write).toHaveBeenCalledWith('update', expect.objectContaining({ enabled: false, template }));
+    fireEvent.click(screen.getByText('Version.Publish'));
+    expect(screen.getByText(/2 · Version.EmptyPanel/)).toBeTruthy();
+    expect(screen.getByText('Version.ConfirmPublish').closest('button').disabled).toBe(true);
+  });
+
+  it('恢复来源自动带入发布说明，放弃草稿二次确认后载入当前正式版', async () => {
+    const publishedTemplate = blank('正式版').source;
+    const post = vi.fn().mockResolvedValue({
+      id: 1,
+      version: 2,
+      code: 'TPL-01',
+      publishedVersion: 3,
+      template: publishedTemplate,
+      name: '物料标签',
+    });
+    mount(true, undefined, 'LABEL', {
+      record: {
+        publishedVersion: 3,
+        hasDraft: true,
+        publishedTemplate,
+        restoredFrom: 1,
+      },
+      api: { post },
+    });
+    fireEvent.click(screen.getByText('Version.Publish'));
+    expect((screen.getByLabelText('Version.Note') as HTMLTextAreaElement).value).toBe('Version.RestoredFrom');
+    fireEvent.click(screen.getByText('Cancel'));
+    fireEvent.click(screen.getByLabelText('Version.Discard'));
+    expect(post).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByText('Version.Discard'));
+    await screen.findByText('Version.Discarded');
+    expect(post).toHaveBeenCalledWith('discardDraft', { id: 1, version: 1 });
+    expect(screen.getByText('Version.Publish').closest('button').disabled).toBe(true);
+    expect(screen.queryByLabelText('Version.Discard')).toBeNull();
+  });
+
+  it('并发冲突保留本机修改并提供复制，只有明确重新载入才替换画板', async () => {
+    const write = vi
+      .fn()
+      .mockRejectedValue({ response: { status: 409, data: { errors: [{ message: '张三 · 15:20' }] } } });
+    const get = vi.fn().mockResolvedValue({
+      id: 1,
+      version: 2,
+      code: 'TPL-01',
+      name: '新名称',
+      template: blank('新名称').source,
+      publishedVersion: 1,
+    });
+    mount(true, undefined, 'LABEL', { record: { publishedVersion: 1 }, api: { write, get } });
+    fireEvent.click(screen.getByText('调整画板'));
+    fireEvent.click(screen.getByText('Version.SaveDraft'));
+    await screen.findByText('张三 · 15:20');
+    expect(get).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('Copy JSON'));
+    expect(JSON.parse(vi.mocked(copy).mock.calls[0][0]).panels[0].width).toBe(50);
+    fireEvent.click(screen.getByText('Version.Reload'));
+    await screen.findByText('新名称');
+    expect(get).toHaveBeenCalledWith(1);
     expect(screen.getByRole('status').textContent).toBe('Saved');
   });
 });

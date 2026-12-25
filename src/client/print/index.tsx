@@ -172,7 +172,7 @@ function usePreview(
   return { job, label, render, view, pending, current, notice, colors };
 }
 
-function LabelPreview(props: PreviewProps & { layout?: PrintDialogProps['layout']; sheet: number }) {
+export function LabelPreview(props: PreviewProps & { layout?: PrintDialogProps['layout']; sheet: number }) {
   const t = useT();
   const { width, height } = props.panel ?? {};
   const layout = useMemo(

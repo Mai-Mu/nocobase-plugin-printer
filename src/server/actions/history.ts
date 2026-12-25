@@ -2,8 +2,9 @@ import { reprintGroups } from '../../common/reprint';
 import { randomBytes } from 'node:crypto';
 import { Context, DEFAULT_PAGE, DEFAULT_PER_PAGE } from '@nocobase/actions';
 import { withTransaction } from '@orchisky/core';
-import type { PrintGroup, RecordDetail } from '../../common/contracts';
+import type { PrintGroup } from '../../common/contracts';
 import { tables } from '../tables';
+import { expandSnapshots, loadSnapshots, snapshotIds, type StoredDetail } from './snapshots';
 import { body, fail, options, pathName, positiveInt, readIds } from './validation';
 
 export function printedBy(ctx: Context) {
@@ -11,7 +12,7 @@ export function printedBy(ctx: Context) {
   return String(user.nickname || user.username || user.id);
 }
 
-// 单据可能渲染多页，但每条原始记录仅归档一个快照，预览辅助字段不归档。
+// 每条原始记录只保存一份业务数据，版式由同组明细共用。预览辅助字段不归档。
 export async function archive(ctx: Context, collectionName: string, source: string, groups: PrintGroup[]) {
   const count = groups.reduce((n, g) => n + g.data.length, 0);
   const record = await ctx.db.getRepository(tables.record).create({
@@ -25,14 +26,15 @@ export async function archive(ctx: Context, collectionName: string, source: stri
     },
   });
   const recordId = record.get('id');
-  const details = groups.flatMap(({ data, ids, code, name, template, layout, category }) =>
+  const refs = await snapshotIds(ctx, groups);
+  const details = groups.flatMap(({ data, ids, code, name, category, publishedVersion }, groupIndex) =>
     data.map((value, index) => ({
       recordId,
       sourceId: String(ids[index]),
       code,
       name,
-      template,
-      layout,
+      snapshotId: refs[groupIndex],
+      publishedVersion,
       category,
       data: value,
     })),
@@ -77,16 +79,23 @@ async function getBatch(ctx: Context, id: number) {
   return item.toJSON();
 }
 
+function batchLogs(ctx: Context, id: number) {
+  return ctx.db.getRepository(tables.reprintLog).find({ ...options(ctx), filter: { recordId: id }, sort: ['-id'] });
+}
+
 const record = withTransaction(async (ctx, next) => {
-  const id = positiveInt(ctx, body(ctx).id);
+  const input = body(ctx);
+  const id = positiveInt(ctx, input.id);
   const batch = await getBatch(ctx, id);
-  const details = await ctx.db
+  const rows = await ctx.db
     .getRepository(tables.recordDetail)
     .find({ ...options(ctx), filter: { recordId: id }, sort: ['id'] });
-  const logs = await ctx.db
-    .getRepository(tables.reprintLog)
-    .find({ ...options(ctx), filter: { recordId: id }, sort: ['-id'] });
-  ctx.body = { ...batch, details, logs };
+  const compact = await loadSnapshots(
+    ctx,
+    rows.map((row) => row.toJSON()),
+  );
+  const logs = await batchLogs(ctx, id);
+  ctx.body = { ...batch, logs, ...(input.compact === true ? compact : { details: expandSnapshots(compact) }) };
   await next();
 });
 
@@ -99,10 +108,11 @@ const reprint = withTransaction(async (ctx, next) => {
     .getRepository(tables.recordDetail)
     .find({ ...options(ctx), filter: { recordId: id, id: { $in: detailIds } } });
   if (rows.length !== detailIds.length) fail(ctx, 404, 'Print record not found');
-  const details = new Map<string, RecordDetail>(
-    rows.map((row) => [String(row.get('id')), row.toJSON() as RecordDetail]),
+  const details = new Map<string, StoredDetail>(rows.map((row) => [String(row.get('id')), row.toJSON()] as const));
+  const compact = await loadSnapshots(
+    ctx,
+    detailIds.map((id) => details.get(String(id))),
   );
-  const groups = reprintGroups(detailIds.map((id) => details.get(String(id))));
   await ctx.db.getRepository(tables.reprintLog).create({
     ...options(ctx),
     values: {
@@ -112,7 +122,8 @@ const reprint = withTransaction(async (ctx, next) => {
       count: detailIds.length,
     },
   });
-  ctx.body = { groups };
+  ctx.body =
+    input.logsOnly === true ? { logs: await batchLogs(ctx, id) } : { groups: reprintGroups(expandSnapshots(compact)) };
   await next();
 });
 

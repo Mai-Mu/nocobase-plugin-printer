@@ -3,6 +3,8 @@ import { parseTemplate, serializeTemplate } from './engine/template';
 import type { Layout } from './print/layout-derive';
 
 export interface TemplateConfig {
+  archived?: boolean;
+  unpublished?: boolean;
   code?: string;
   typeCode?: string;
   category?: Category;
@@ -12,6 +14,10 @@ export interface TemplateConfig {
   extraFields?: string[];
 }
 export interface Summary extends TemplateConfig {
+  publishedVersion?: number;
+  hasDraft?: boolean;
+  restoredFrom?: number;
+  editedBy?: string;
   id: number | string;
   name: string;
   version: number;
@@ -23,6 +29,7 @@ export interface Summary extends TemplateConfig {
 }
 
 export interface Saved extends Summary {
+  publishedTemplate?: Record<string, any>;
   template: Record<string, any>;
   layout?: Layout;
 }
