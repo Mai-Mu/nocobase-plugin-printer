@@ -7,6 +7,8 @@
   },
   "files": [
     "dist",
+    "docs/business.md",
+    "docs/changelog.md",
     "docs/designer.md",
     "docs/development.md",
     "docs/export.md",
@@ -22,8 +24,8 @@
   "main": "dist/server/index.js",
   "displayName": "Print management",
   "displayName.zh-CN": "打印管理",
-  "description": "Design labels and documents, map collection fields, print from performance tables and reprint saved snapshots.",
-  "description.zh-CN": "管理标签和单据模板，映射业务字段，从高性能表格发起打印并按快照补打。",
+  "description": "Design and publish label and document templates, print from performance tables, export PDF or PNG, and reprint saved snapshots.",
+  "description.zh-CN": "设计和发布标签与单据模板，在高性能表格中选版打印，导出 PDF 或 PNG，按历史快照补打。",
   "scripts": {
     "postinstall": "node build.config.js"
   },

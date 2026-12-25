@@ -1,9 +1,9 @@
 import React from 'react';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { PrinterCollection, Settings } from '../../common/contracts';
-import { RuleValuePicker } from '../workbench/RuleValuePicker';
-import { PickData } from '../workbench/PickData';
+import type { PrinterCollection, Settings } from '../../../common/contracts';
+import { RuleValuePicker } from '../RuleValuePicker';
+import { PickData } from '../PickData';
 
 const { client, list } = vi.hoisted(() => {
   const list = vi.fn();
@@ -14,7 +14,7 @@ vi.mock('@nocobase/client', () => ({
   useAPIClient: () => client,
   useCurrentUserContext: () => ({}),
 }));
-vi.mock('../locale', () => {
+vi.mock('../../locale', () => {
   const t = (key: string, args?: any) => key.replace('{{count}}', args?.count);
   return { useT: () => t };
 });

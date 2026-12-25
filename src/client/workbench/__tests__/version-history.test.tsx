@@ -2,13 +2,13 @@ import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import copy from 'copy-to-clipboard';
-import { blank, Summary } from '../library-derive';
-import VersionHistory from '../workbench/VersionHistory';
+import { blank, Summary } from '../../library-derive';
+import VersionHistory from '../VersionHistory';
 
 vi.mock('@nocobase/client', () => ({ Plugin: class {} }));
-vi.mock('../locale', () => ({ useT: () => String }));
+vi.mock('../../locale', () => ({ useT: () => String }));
 vi.mock('copy-to-clipboard', () => ({ default: vi.fn(() => true) }));
-vi.mock('../print', () => ({
+vi.mock('../../print', () => ({
   LabelPreview: ({ category, panel, layout, data }) => (
     <div>
       预览 {category} {panel.width} mm {layout ? '拼版' : '原稿'} {data[0].code}

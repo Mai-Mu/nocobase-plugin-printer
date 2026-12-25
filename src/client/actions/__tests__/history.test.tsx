@@ -1,20 +1,20 @@
 import React from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { CompactBatch } from '../../common/contracts';
-import { History } from '../actions/History';
-import { historyPages, restoreBatch } from '../actions/actions-derive';
-import { printBusiness } from '../print';
+import type { CompactBatch } from '../../../common/contracts';
+import { History } from '../History';
+import { historyPages, restoreBatch } from '../actions-derive';
+import { printBusiness } from '../../print';
 
 vi.mock('@nocobase/client', () => ({ Plugin: class {} }));
-vi.mock('../locale', () => {
+vi.mock('../../locale', () => {
   const t = (key: string) => key;
   return { useT: () => t };
 });
-vi.mock('../print', () => ({
+vi.mock('../../print', () => ({
   printBusiness: vi.fn(async (_groups, _t, beforePrint) => beforePrint()),
 }));
-vi.mock('../workbench/VersionHistory', () => ({
+vi.mock('../../workbench/VersionHistory', () => ({
   default: ({ code, initialVersion, onRestore }) => (
     <div>{code + ' V' + initialVersion + (onRestore ? ' 可恢复版本' : ' 只读')}</div>
   ),

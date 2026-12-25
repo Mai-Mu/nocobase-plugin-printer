@@ -2,20 +2,20 @@ import React from 'react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import copy from 'copy-to-clipboard';
-import Editor from '../workbench/Editor';
-import type { Category } from '../../common/contracts';
-import { blank } from '../library-derive';
-import type { LibraryAPI, Saved } from '../library-derive';
-import { drawSheets } from '../print/sheets';
+import Editor from '../Editor';
+import type { Category } from '../../../common/contracts';
+import { blank } from '../../library-derive';
+import type { LibraryAPI, Saved } from '../../library-derive';
+import { drawSheets } from '../../print/sheets';
 
 vi.mock('@nocobase/client', () => ({ Plugin: class {} }));
-vi.mock('../locale', () => ({ useT: () => String }));
+vi.mock('../../locale', () => ({ useT: () => String }));
 vi.mock('copy-to-clipboard', () => ({ default: vi.fn(() => true) }));
-vi.mock('../workbench/PickData', () => ({
+vi.mock('../PickData', () => ({
   PickData: ({ onPick }) => <button onClick={() => onPick('{"code":"SKU-A"}')}>载入所选</button>,
 }));
-vi.mock('../print/sheets', () => ({ labelRenderer: () => null, drawSheets: vi.fn(async () => ({})) }));
-vi.mock('../designer', () => ({
+vi.mock('../../print/sheets', () => ({ labelRenderer: () => null, drawSheets: vi.fn(async () => ({})) }));
+vi.mock('../../designer', () => ({
   Designer: ({ template, onChange, onLayoutLockChange }) => (
     <>
       <button onClick={() => onLayoutLockChange(true)}>锁定布局</button>
@@ -74,7 +74,7 @@ describe('设计器操作栏', () => {
     const load = vi.fn(() => {
       throw new Error('network unavailable');
     });
-    vi.doMock('../print', load);
+    vi.doMock('../../print', load);
     try {
       mount();
       fireEvent.click(screen.getByText('调整画板'));
@@ -84,7 +84,7 @@ describe('设计器操作栏', () => {
       expect(load).toHaveBeenCalledTimes(1);
       expect(screen.getByRole('status').textContent).toBe('Unsaved');
     } finally {
-      vi.doUnmock('../print');
+      vi.doUnmock('../../print');
     }
     fireEvent.click(screen.getByText('Export.Trial'));
     expect(await screen.findByTitle('Print.Preview')).toBeTruthy();

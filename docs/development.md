@@ -19,6 +19,9 @@
 | [src/client/engine](../src/client/engine) | 模板解析、文本处理、受限函数、离屏渲染和单据分页 |
 | [src/client/print](../src/client/print) | 拼版计算、打印预览、整页排版和浏览器打印 |
 | [src/client/actions](../src/client/actions) | 高性能表格按钮、业务预览、历史与补打 |
+| [BusinessDialog](../src/client/actions/BusinessDialog.tsx)、[Preview](../src/client/actions/Preview.tsx) | 当前批次的模板选择、取消旧请求、翻页与提交。历史预览沿用固定快照 |
+| [ExportButtons](../src/client/print/ExportButtons.tsx)、[export-derive.ts](../src/client/print/export-derive.ts) | 导出选项、请求参数、下载文件和错误处理 |
+| [paper-style.ts](../src/client/engine/paper-style.ts)、[template.ts](../src/client/engine/template.ts) | 字体优先级、模板规范化及排版前的数据准备 |
 | [src/client/samples](../src/client/samples) | 脱敏模板和演示数据 |
 | [src/common](../src/common) | 前后端共享的数据结构、字段解析、匹配和映射规则 |
 | [src/common/versioning.ts](../src/common/versioning.ts) | 比较 HiPrint 版式，忽略对象键顺序及外层业务封装，保留数组顺序 |
@@ -26,14 +29,20 @@
 | [src/server](../src/server) | 插件生命周期、资源、权限检查、集合和升级迁移 |
 | [templates.ts](../src/server/actions/templates.ts)、[version-store.ts](../src/server/actions/version-store.ts) | 模板草稿、正式发布、乐观锁、历史恢复和归档校验 |
 | [snapshots.ts](../src/server/actions/snapshots.ts) | 打印快照去重、完整性检查和补打读取 |
-| [导出入口](../src/server/actions/render.ts)、[队列](../src/server/render-queue.ts)、[渲染进程](../renderer) | [平台权限、参数和返回类型](export.md)、取数、排队回收及文件生成 |
+| [导出入口](../src/server/actions/render.ts)、[队列](../src/server/render-queue.ts) | 权限、业务取数、输出限制、排队和进程回收 |
+| [renderer/worker.cjs](../renderer/worker.cjs)、[renderer/page.ts](../renderer/page.ts) | 启动浏览器并生成文件，浏览器内的页面复用插件排版代码 |
 | [src/server/mcp](../src/server/mcp) | Streamable HTTP、专用密钥、标签编译和草稿去重 |
+| [docs/business.md](business.md) | 销售订单示例、业务表映射、匹配与选版规则 |
+| [docs/export.md](export.md) | 下载入口、平台接口、安装条件和资源限制 |
+| [docs/changelog.md](changelog.md) | 按日期查看已交付的变更和升级注意事项 |
 | [docs/designer.md](designer.md) | 编辑模板、分页、字段函数、标签拼版与实机校准 |
 | [docs/roadmap.md](roadmap.md) | 五期迭代方向、待评审事项和验证目标 |
 | [docs/mcp.md](mcp.md) | 多客户连接配置、导入示例、升级和排错 |
 | [插件版技能](../skills/orchisky-printer-label/SKILL.md) | 手动触发的图片转标签流程，独立于本地工作台 |
 | [src/locale](../src/locale) | 简体中文和英文资源 |
-| [tests/export.cjs](../tests/export.cjs) | 检查安装包独立携带的驱动、进程队列、五列拼版、PDF 尺寸和 PNG 分辨率 |
+| [模板管理测试](../src/client/workbench/__tests__)、[业务操作测试](../src/client/actions/__tests__) | 模板库、编辑器、发布历史、预览内选版、历史补打 |
+| [服务端测试](../src/server/__tests__) | 集合与迁移、接口权限、打印归档、MCP 和渲染队列 |
+| [tests/export.cjs](../tests/export.cjs) | 校验安装包驱动、五列拼版、PDF 尺寸、PNG 分辨率及预览与导出的文字换行 |
 | [tests/qr-preview.cjs](../tests/qr-preview.cjs) | Chrome 微型 QR Code 与 Data Matrix 的预览、拼版和打印裁切 |
 | [tests/document-print.cjs](../tests/document-print.cjs) | Chrome 单据页脚、明细排序及换页、合计与小计、时区、打印提交顺序 |
 | [tests/page-number.cjs](../tests/page-number.cjs) | Chrome 跨画板连续编号、按单据重置、旋转纸张后页码的位置 |
@@ -71,6 +80,12 @@ node --test packages/plugins/@orchisky/plugin-printer/tests/qr-preview.cjs
 源码仓库忽略 `node_modules/`、`dist/`、生成的运行时、环境文件和本机数据库。修改打印引擎依赖后重新构建，让 `beforeBuild` 刷新运行时。不要手工编辑生成文件。
 
 QuickJS 通过 `/ffi` 和 `/emscripten-module` 两个公开子路径按需加载，避免宿主再次压缩默认入口时损坏内嵌的 WASM。标准构建会在生成安装包前检查前端脚本语法。升级 QuickJS 或构建工具后，请用新包试印包含格式化函数和样式函数的模板。
+
+### 预览与导出回归
+
+1. 给同一打印类型配置两套已启用的正式模板。打开打印前预览，分别验证自动、手动和固定模式。单一候选不显示切换框，关闭预览的手动按钮保留单独选择框。
+2. 先翻页，再切换到拼版模板。核对页码重置、数据范围、打印与下载使用的模板版本。快速连续改选时，旧响应不得覆盖新结果。原预览过期时，服务端应拒绝提交，计数保持不变。
+3. 用 9 pt 文本、86 pt 宽的文本框和八位数字模拟物料编码。业务预览、浏览器打印和安装包的 PDF、PNG 均应保留一行。把宽度改为 50 pt 后应自然换行。
 
 ### 版本管理回归
 

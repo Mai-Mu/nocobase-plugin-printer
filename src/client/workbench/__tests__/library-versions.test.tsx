@@ -1,14 +1,14 @@
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { configOf, Summary } from '../library-derive';
-import { Library } from '../workbench/Library';
-import { TemplateCopy } from '../workbench/TemplateCopy';
-import { TemplateOptions } from '../workbench/TemplateOptions';
+import { configOf, Summary } from '../../library-derive';
+import { Library } from '../Library';
+import { TemplateCopy } from '../TemplateCopy';
+import { TemplateOptions } from '../TemplateOptions';
 
 vi.mock('@nocobase/client', () => ({ Plugin: class {} }));
-vi.mock('../locale', () => ({ useT: () => String }));
-vi.mock('../workbench/VersionHistory', () => ({
+vi.mock('../../locale', () => ({ useT: () => String }));
+vi.mock('../VersionHistory', () => ({
   default: ({ code, onRestore }) => <div>{code + (onRestore ? ' 可恢复版本' : ' 只读')}</div>,
 }));
 afterEach(cleanup);
