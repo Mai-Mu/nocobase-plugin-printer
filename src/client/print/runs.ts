@@ -1,0 +1,35 @@
+import type { PrintGroup } from '../../common/contracts';
+import { parseTemplate } from '../engine/template';
+import { defaults, loadLayout, planSheet, printJob, Translate } from './layout-derive';
+import { businessRenderers, labelRenderer } from './sheets';
+
+export function unwrapPrintGroup(group: PrintGroup, t: Translate) {
+  const source = typeof group.template === 'string' ? group.template : JSON.stringify(group.template);
+  return parseTemplate(source, t).template;
+}
+
+// 独立任务的末页不合并。多画板单据按记录依次打印整份；标签按画板各自拼版。
+export function printRuns(group: PrintGroup, t: Translate, sample?: { copies: number }) {
+  const { panels } = unwrapPrintGroup(group, t);
+  const documentMode = group.category === 'DOCUMENT';
+  if (!group.data.length) throw new Error(t('Print.NoData'));
+  const chunks = documentMode && panels.length > 1 ? group.data.map((row) => [row]) : [group.data];
+  // 设计器按当前画板和样例数据试印，可以使用组件的测试值。正式模板不能回退到测试值。
+  const renderers = sample
+    ? panels.map((panel: any) => labelRenderer(panel, t, { documentMode }))
+    : businessRenderers(panels, t, documentMode);
+  return chunks.flatMap((rows, index) =>
+    panels.map((panel: any, panelIndex: number) => {
+      const label = { width: Number(panel.width), height: Number(panel.height) };
+      if (!panel.printElements.length) throw new Error(t('Print.NoContent'));
+      const layout = documentMode ? defaults(label) : loadLayout(label, group.layout);
+      const job = printJob(planSheet(label, layout, t), 'batch', rows, sample?.copies ?? 1, t);
+      return {
+        label,
+        job,
+        ids: chunks.length === 1 ? group.ids : group.ids?.slice(index, index + 1),
+        render: renderers[panelIndex],
+      };
+    }),
+  );
+}

@@ -178,6 +178,12 @@ export function FieldTreeSelect<T extends string | string[] = string>({
         if (event.key !== 'Enter' || event.nativeEvent.isComposing || !validPath(path)) return;
         event.preventDefault();
         event.stopPropagation();
+        if (!props.multiple) {
+          onChange?.(path as T);
+          setSearch('');
+          changeOpen(false);
+          return;
+        }
         const paths = Array.isArray(value) ? value : [];
         if (!paths.includes(path)) onChange?.([...paths, path] as T);
         setSearch('');

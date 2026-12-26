@@ -14,10 +14,14 @@
 | [src/client/workbench](../src/client/workbench) | 模板库、编辑器外壳、模板设置、业务选数和配置管理 |
 | [PublishDialog](../src/client/workbench/PublishDialog.tsx)、[VersionHistory](../src/client/workbench/VersionHistory.tsx) | 发布前校验、版本时间线、按需读取历史版式和原尺寸试印 |
 | [src/client/workbench/mcp](../src/client/workbench/mcp) | 实例身份设置、个人密钥管理、Agent 连接示例和设计器链接 |
+| [src/client/workbench/integration](../src/client/workbench/integration) | 场景、开发者控制台、调用示例及回执 |
+| [src/client/sdk](../src/client/sdk)、[sdk/web](../sdk/web) | 应用级打印服务、按需加载的预览窗、二开页面公开接口与 React 按钮 |
+| [sdk/android](../sdk/android)、[sdk/http](../sdk/http) | Kotlin 源码、JVM 联调用例、Node.js 后台接入示例 |
 | [src/client/FieldTreeSelect.tsx](../src/client/FieldTreeSelect.tsx) | 多级字段按需展开、搜索和路径回显 |
 | [src/client/designer](../src/client/designer) | 画布、标尺、元素属性、字段拼接和分页线 |
 | [src/client/engine](../src/client/engine) | 模板解析、文本处理、受限函数、离屏渲染和单据分页 |
 | [src/client/print](../src/client/print) | 拼版计算、打印预览、整页排版和浏览器打印 |
+| [src/client/silent](../src/client/silent) | PrintHelper 3.0 页面单例、打印方式选择、印前状态确认、分包和回执 |
 | [src/client/actions](../src/client/actions) | 高性能表格按钮、业务预览、历史与补打 |
 | [BusinessDialog](../src/client/actions/BusinessDialog.tsx)、[Preview](../src/client/actions/Preview.tsx) | 当前批次的模板选择、取消旧请求、翻页与提交。历史预览沿用固定快照 |
 | [ExportButtons](../src/client/print/ExportButtons.tsx)、[export-derive.ts](../src/client/print/export-derive.ts) | 导出选项、请求参数、下载文件和错误处理 |
@@ -27,6 +31,9 @@
 | [src/common/versioning.ts](../src/common/versioning.ts) | 比较 HiPrint 版式，忽略对象键顺序及外层业务封装，保留数组顺序 |
 | [src/common/mcp-identity.ts](../src/common/mcp-identity.ts) | 客户与环境编码校验、生产标记和连接命名 |
 | [src/server](../src/server) | 插件生命周期、资源、权限检查、集合和升级迁移 |
+| [src/server/actions/integration](../src/server/actions/integration) | 场景配置、平台身份、匹配与提交、请求去重、结果校验 |
+| [src/server/actions/serial.ts](../src/server/actions/serial.ts)、[src/common/serial.ts](../src/common/serial.ts) | 校验工单关联、按权限展开序列号、预览分组与单张选择 |
+| [接口契约](openapi.json)、[联调模板](examples/BOX_PRINT.json) | 两类调用身份、11 个动作的请求与响应、可导入的 50 mm 标签 |
 | [templates.ts](../src/server/actions/templates.ts)、[version-store.ts](../src/server/actions/version-store.ts) | 模板草稿、正式发布、乐观锁、历史恢复和归档校验 |
 | [snapshots.ts](../src/server/actions/snapshots.ts) | 打印快照去重、完整性检查和补打读取 |
 | [导出入口](../src/server/actions/render.ts)、[队列](../src/server/render-queue.ts) | 权限、业务取数、输出限制、排队和进程回收 |
@@ -73,6 +80,16 @@ node --test packages/plugins/@orchisky/plugin-printer/tests/qr-preview.cjs
 
 `tests/export.cjs` 默认验证本地构建的 `dist/`，也可以将 `PRINTER_RENDER_ROOT` 设为安装包解压后包含 `dist/` 和 `package.json` 的目录。设置 `PRINTER_TEST_BATCH=1` 可用 1,000 条记录测试两种码各 200 页的输出。
 
+可选的[静默打印](silent-print.md)联调需准备 `server-print` 的 `release/3.0` 源码和 Chrome。在平台根目录执行以下 PowerShell 命令，把示例路径改成本机路径。
+
+```powershell
+$env:PRINTER_TEST_HELPER = (Resolve-Path '../server-print').Path
+$env:PRINTER_TEST_BATCH = '1'
+node --test packages/plugins/@orchisky/plugin-printer/tests/silent-print.cjs
+```
+
+[模拟工位](../tests/helper-server.cjs)加载助手原有的 Socket.IO 处理器和打印方法，模拟 Electron 窗口、系统打印机和日志。Chrome 只接入本次测试的回环随机端口。测试覆盖微型二维码、Data Matrix、A4 页眉页脚、混合尺寸、试印、拒绝和断线。批量开关增加 1,000 张拼版及分包校验。诊断样张放在 `.cache/silent-output`。服务端场景集成测试同时指定 `PRINTER_TEST_HELPER` 和 `PRINTER_TEST_UI=1` 时，额外验证配置、预览、Web SDK、序列号和回执重放。结束后清除这三个测试环境变量。实际驱动走纸须由工位单独试印。
+
 浏览器测试使用模拟数据，不连接业务库或打印机。微型标签用例在 125% 显示缩放下比对 5 mm 试打印截图与二维码 SVG。五列拼版用例使用 10,003 条模拟数据检查首尾页按需读取，并将整批输出的 8 个示例码与原始码图逐点比较。
 
 前端用例覆盖模板解析、字段绑定、设计器、拼版及多画板输出。服务端用例覆盖集合登记、升级、权限、模板版本、业务取数、打印计数和补打。MCP 用例覆盖多实例配置、目标核对、生产确认、权限撤销、草稿去重、文字对齐和设计器链接。交付前还应在目标环境用低权限账号核对业务按钮，并用实际打印机验证尺寸和扫码率。
@@ -80,6 +97,30 @@ node --test packages/plugins/@orchisky/plugin-printer/tests/qr-preview.cjs
 源码仓库忽略 `node_modules/`、`dist/`、生成的运行时、环境文件和本机数据库。修改打印引擎依赖后重新构建，让 `beforeBuild` 刷新运行时。不要手工编辑生成文件。
 
 QuickJS 通过 `/ffi` 和 `/emscripten-module` 两个公开子路径按需加载，避免宿主再次压缩默认入口时损坏内嵌的 WASM。标准构建会在生成安装包前检查前端脚本语法。升级 QuickJS 或构建工具后，请用新包试印包含格式化函数和样式函数的模板。
+
+### 打印场景与跨端回归
+
+以下为 Windows 开发机示例。使用独立进程，在宿主根目录执行。Kotlin 离线构建脚本使用 JDK 17、Android 34 和本机 Gradle 缓存，依赖清单见 [build-local.ps1](../sdk/android/build-local.ps1)。没有安卓工具链时可跳过 JAR 构建和 `PRINTER_TEST_JVM`，其他用例仍可运行。
+
+```powershell
+$p = 'packages/plugins/@orchisky/plugin-printer'
+$env:DB_DIALECT = 'sqlite'
+$env:DB_STORAGE = ':memory:'
+node "$p/build.config.js"
+node "$p/sdk/web/build.cjs"
+& "$p/sdk/android/build-local.ps1"
+$env:PRINTER_TEST_CHROME = '1'
+$env:PRINTER_TEST_UI = '1'
+$env:PRINTER_TEST_SAMPLES = '1'
+$env:PRINTER_TEST_JVM = (Resolve-Path "$p/.cache/android/test.json").Path
+yarn test:server "$p/src/server/__tests__/integration.test.ts"
+```
+
+- `PRINTER_TEST_UI` 启用本机 Chrome，用实际管理组件与 SDK 访问内存宿主，模拟宿主钩子及系统打印出口。覆盖平台全屏加载、工单分组切换、当前张与整批打印。只在测试数据中创建新场景、提交记录。页面截屏保存在 `.cache/screens`。
+- `PRINTER_TEST_WEB_PACKAGE` 可指向离线安装后的 `node_modules/@orchisky/printer-sdk` 目录。不设置则直接使用网页 SDK 源码。
+- `PRINTER_TEST_SAMPLES` 将 HTTP 示例返回的 PNG 与 PDF 放到 `.cache/samples`。测试用例同时校验 [OpenAPI](openapi.json) 与宿主实际请求和响应。
+- `PRINTER_TEST_JVM` 指向离线脚本的运行参数文件。在回环地址启用临时服务，由编译的 Android SDK 使用内存用户完成端到端请求。
+- `PRINTER_TEST_PACKAGE` 和 `PRINTER_TEST_PREVIOUS` 分别设为可信的新旧安装包绝对路径，再执行 `yarn test:server "$p/src/server/__tests__/package.test.ts"`。测试会在临时目录解包，提供宿主已加载的 peer 模块，校验新增集合、保留原数据以及新装后的真实 PNG 响应。旧包应为第二期版本。
 
 ### 预览与导出回归
 

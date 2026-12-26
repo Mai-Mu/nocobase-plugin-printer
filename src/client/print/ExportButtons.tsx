@@ -20,7 +20,7 @@ export function ExportButtons({ disabled, onBusy, description, ...source }: Prop
   useEffect(() => () => active.current?.abort(), []);
   if (!source.download) return null;
 
-  async function save(format: OutputFormat, dpi = 300) {
+  async function save(format: OutputFormat, dpi = source.defaultDpi ?? 300) {
     if (disabled || active.current) return;
     const controller = new AbortController();
     active.current = controller;
@@ -43,36 +43,40 @@ export function ExportButtons({ disabled, onBusy, description, ...source }: Prop
   return (
     <Space size={8} wrap>
       {holder}
-      <Button
-        title={description}
-        icon={<FilePdfOutlined />}
-        loading={pending === 'pdf'}
-        disabled={disabled || !!pending}
-        onClick={() => save('pdf')}
-      >
-        {t('Export.PDF')}
-      </Button>
-      <Dropdown.Button
-        icon={<DownOutlined />}
-        trigger={['click']}
-        title={description + ' · ' + t('Export.PNGHint')}
-        disabled={disabled || !!pending}
-        loading={pending === 'png'}
-        onClick={() => save('png')}
-        menu={{
-          items: exportDpis.map((dpi) => ({
-            key: String(dpi),
-            label: t('Export.PNG') + ' · ' + dpi + ' dpi',
-          })),
-          onClick: ({ key }) => save('png', Number(key)),
-        }}
-        buttonsRender={([main, more]) => [
-          main,
-          React.cloneElement(more as React.ReactElement, { 'aria-label': t('Export.Resolution') }),
-        ]}
-      >
-        <FileImageOutlined /> {t('Export.PNG')}
-      </Dropdown.Button>
+      {(!source.formats || source.formats.includes('pdf')) && (
+        <Button
+          title={description}
+          icon={<FilePdfOutlined />}
+          loading={pending === 'pdf'}
+          disabled={disabled || !!pending}
+          onClick={() => save('pdf')}
+        >
+          {t('Export.PDF')}
+        </Button>
+      )}
+      {(!source.formats || source.formats.includes('png')) && (
+        <Dropdown.Button
+          icon={<DownOutlined />}
+          trigger={['click']}
+          title={description + ' · ' + t('Export.PNGHint')}
+          disabled={disabled || !!pending}
+          loading={pending === 'png'}
+          onClick={() => save('png')}
+          menu={{
+            items: exportDpis.map((dpi) => ({
+              key: String(dpi),
+              label: t('Export.PNG') + ' · ' + dpi + ' dpi',
+            })),
+            onClick: ({ key }) => save('png', Number(key)),
+          }}
+          buttonsRender={([main, more]) => [
+            main,
+            React.cloneElement(more as React.ReactElement, { 'aria-label': t('Export.Resolution') }),
+          ]}
+        >
+          <FileImageOutlined /> {t('Export.PNG')}
+        </Dropdown.Button>
+      )}
     </Space>
   );
 }

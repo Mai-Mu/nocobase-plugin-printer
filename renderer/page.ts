@@ -1,5 +1,5 @@
 // 此入口只打入服务端 Chromium 独立页面，沿用试打印及业务打印的预处理、分页、拼版和检查。
-import { printRuns } from '../src/client/print/business';
+import { printRuns } from '../src/client/print/runs';
 import { drawSheets, paginate } from '../src/client/print/sheets';
 import { renderLimits, type RenderJob, type RenderPage } from '../src/common/render';
 import zh from '../src/locale/zh-CN.json';

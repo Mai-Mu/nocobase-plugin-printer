@@ -7,13 +7,10 @@
   },
   "files": [
     "dist",
-    "docs/business.md",
-    "docs/changelog.md",
-    "docs/designer.md",
-    "docs/development.md",
-    "docs/export.md",
-    "docs/mcp.md",
-    "docs/roadmap.md",
+    "docs",
+    "sdk/web",
+    "sdk/android/src/main",
+    "sdk/http",
     "skills/orchisky-printer-label",
     "build.config.js",
     "client.js",
@@ -24,8 +21,8 @@
   "main": "dist/server/index.js",
   "displayName": "Print management",
   "displayName.zh-CN": "打印管理",
-  "description": "Design and publish label and document templates, print from performance tables, export PDF or PNG, and reprint saved snapshots.",
-  "description.zh-CN": "设计和发布标签与单据模板，在高性能表格中选版打印，导出 PDF 或 PNG，按历史快照补打。",
+  "description": "Design and publish templates, manage print scenes and connect web, Android and external apps. Print silently via PrintHelper, export PDF or PNG and reprint saved snapshots.",
+  "description.zh-CN": "设计与发布模板，统一管理打印场景，支持业务表、二开页面、安卓和第三方应用接入、PrintHelper 静默打印、PDF 与 PNG 导出及历史补打。",
   "scripts": {
     "postinstall": "node build.config.js"
   },
@@ -44,6 +41,7 @@
     "decimal.js": "^10.4.3",
     "esbuild": "0.18.20",
     "fflate": "^0.8.2",
+    "html5-qrcode": "2.3.8",
     "jquery": "^3.7.1",
     "jsbarcode": "3.12.3",
     "pdf-lib": "1.17.1",
@@ -51,6 +49,8 @@
     "quickjs-emscripten-core": "0.32.0",
     "react": "18.x",
     "react-dom": "18.x",
+    "socket.io": "4.8.1",
+    "socket.io-client": "4.8.1",
     "vue-plugin-hiprint": "0.0.62"
   },
   "peerDependencies": {

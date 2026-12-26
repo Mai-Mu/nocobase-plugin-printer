@@ -18,8 +18,9 @@ function design(source: any) {
   }
 }
 
-function canonical(source: any) {
-  return JSON.stringify(design(source), (_, value) =>
+// 忽略对象键顺序。标签、明细和元素的数组顺序会影响成品，必须保留。
+export function stableJson(source: unknown) {
+  return JSON.stringify(source, (_, value) =>
     value && typeof value === 'object' && !Array.isArray(value)
       ? Object.fromEntries(
           Object.keys(value)
@@ -31,5 +32,5 @@ function canonical(source: any) {
 }
 
 export function sameDesign(left: any, right: any) {
-  return left === right || canonical(left) === canonical(right);
+  return left === right || stableJson(design(left)) === stableJson(design(right));
 }

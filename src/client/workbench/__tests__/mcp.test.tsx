@@ -273,7 +273,7 @@ describe('MCP 连接与模板链接', () => {
     expect(service.disabled).toBe(false);
     resource.mcpSettings.mockResolvedValue(reply({ enabled: false, keys: [key], identity }));
     fireEvent.click(service);
-    await screen.findByText('MCP.Disabled');
+    await screen.findByLabelText('MCP.Disabled');
     expect(save.disabled).toBe(true);
     expect(service.disabled).toBe(true);
     fireEvent.click(screen.getByText('MCP.Revoke'));

@@ -12,7 +12,7 @@ export function printedBy(ctx: Context) {
   return String(user.nickname || user.username || user.id);
 }
 
-// 每条原始记录只保存一份业务数据，版式由同组明细共用。预览辅助字段不归档。
+// 每份输出保存对应的业务数据和张号，版式由同组明细共用。预览辅助字段不归档。
 export async function archive(ctx: Context, collectionName: string, source: string, groups: PrintGroup[]) {
   const count = groups.reduce((n, g) => n + g.data.length, 0);
   const record = await ctx.db.getRepository(tables.record).create({

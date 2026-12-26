@@ -19,3 +19,10 @@ export const mcpTables = {
   keys: 'o_printer_mcp_keys',
   drafts: 'o_printer_mcp_drafts',
 } as const;
+
+// 场景授权、应用凭证、调用回执均属于插件内部数据，不能经通用资源或导入导出功能读写。
+export const integrationTables = {
+  scenes: 'o_printer_scene',
+  apps: 'o_printer_application',
+  jobs: 'o_printer_job',
+} as const;

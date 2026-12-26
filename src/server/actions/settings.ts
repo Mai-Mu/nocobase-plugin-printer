@@ -1,6 +1,6 @@
 import type { Context } from '@nocobase/actions';
 import { withTransaction } from '@orchisky/core';
-import { tables } from '../tables';
+import { tables, integrationTables } from '../tables';
 import { businessTable, checkPath } from './data';
 import { body, duplicate, fail, inUse, invalidSource, options, pathName, positiveInt, readName } from './validation';
 
@@ -42,8 +42,18 @@ const settings = withTransaction(async (ctx, next) => {
     mapping.details = details
       .filter((d) => String(d.mappingId) === String(mapping.id))
       .map(({ modelField, collectionField }) => ({ modelField, collectionField }));
-  const templates = await list(tables.template, ['id', 'code', 'name', 'typeCode', 'enabled']);
-  ctx.body = { types, models, mappings, templates, canManageMcp: ctx.state.currentRoles?.includes('root') === true };
+  const templates = await list(tables.template, [
+    'id',
+    'code',
+    'name',
+    'typeCode',
+    'enabled',
+    'archived',
+    'publishedVersion',
+    'category',
+  ]);
+  const admin = ctx.state.currentRoles?.includes('root') === true;
+  ctx.body = { types, models, mappings, templates, canManageMcp: admin, canManageIntegrations: admin };
   await next();
 });
 
@@ -53,6 +63,7 @@ async function protectReferences(ctx: Context, kind: string, code: string) {
       ? [
           [tables.template, { typeCode: code }],
           [tables.mapping, { typeCode: code }],
+          [integrationTables.scenes, { typeCode: code }],
         ]
       : kind === 'model'
         ? [[tables.templateType, { mode: 'MODEL', sourceName: code }]]
@@ -118,6 +129,8 @@ const saveSetting = withTransaction(async (ctx, next) => {
   } else {
     const typeCode = readName(ctx, item.typeCode);
     const collectionName = readName(ctx, item.collectionName);
+    if (old && (old.typeCode !== typeCode || old.collectionName !== collectionName))
+      await guardMapping(ctx, old.typeCode, old.collectionName);
     businessTable(ctx, collectionName);
     const type = await lookup(ctx, tables.templateType, { code: typeCode }, true);
     if (type.mode !== 'MODEL') invalidSource(ctx);
@@ -149,12 +162,20 @@ const saveSetting = withTransaction(async (ctx, next) => {
   await next();
 });
 
+async function guardMapping(ctx: Context, typeCode: string, collectionName: string) {
+  const rows = await ctx.db
+    .getRepository(integrationTables.scenes)
+    .find({ ...options(ctx), filter: { typeCode }, fields: ['config'] });
+  if (rows.some((r) => r.get('config').enabled && r.get('config').collectionName === collectionName)) inUse(ctx);
+}
+
 const deleteSetting = withTransaction(async (ctx, next) => {
   const input = body(ctx);
   const id = positiveInt(ctx, input.id);
   const table = configTable(ctx, input.kind);
   const previous = await lookup(ctx, table, { id }, true);
   await protectReferences(ctx, input.kind, previous.code);
+  if (input.kind === 'mapping') await guardMapping(ctx, previous.typeCode, previous.collectionName);
   if (input.kind === 'model')
     await ctx.db.getRepository(tables.modelField).destroy({ ...options(ctx), filter: { modelId: id } });
   if (input.kind === 'mapping')

@@ -306,7 +306,7 @@ describe('设计器模板设置', () => {
     write.mockRejectedValueOnce(new Error('编码重复'));
     fireEvent.click(screen.getByText('模板设置'));
     fireEvent.change(screen.getByLabelText('Template name'), { target: { value: '首次保存' } });
-    expect(screen.getByText('Library.FirstSave')).toBeTruthy();
+    expect(screen.getByLabelText('Library.FirstSave')).toBeTruthy();
     const save = screen
       .getByLabelText('Template name')
       .closest('.ant-drawer-content')
@@ -325,7 +325,7 @@ describe('设计器模板设置', () => {
       }),
     );
     expect(screen.getByRole('status').textContent).toBe('Saved');
-    expect(screen.queryByText('Library.FirstSave')).toBeNull();
+    expect(screen.queryByLabelText('Library.FirstSave')).toBeNull();
   });
 
   it('设置保存发生冲突时保留编辑内容，明确重新载入才关闭抽屉', async () => {

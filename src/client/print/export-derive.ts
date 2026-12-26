@@ -1,7 +1,13 @@
 import type { DownloadFile } from '../../common/contracts';
 import type { OutputFormat } from '../../common/render';
 
-export type ExportSource = { download?: DownloadFile; name: string; values: () => Record<string, unknown> };
+export type ExportSource = {
+  download?: DownloadFile;
+  name: string;
+  values: () => Record<string, unknown>;
+  formats?: OutputFormat[];
+  defaultDpi?: number;
+};
 
 export function fileName(title: string, ext: 'png' | 'pdf' | 'zip') {
   const safe = Array.from(title.replace(/[\\/:*?"<>|\p{Cc}]/gu, '_').trim())

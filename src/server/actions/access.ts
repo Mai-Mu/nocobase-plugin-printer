@@ -1,6 +1,8 @@
 import type { Context, Next } from '@nocobase/actions';
+import { fail } from './validation';
 
 export function denyAccess(ctx: Context): never {
+  if (['printerSdk', 'printerApi'].includes(ctx.action?.resourceName)) fail(ctx, 403, 'SDK.Forbidden');
   return ctx.throw(
     403,
     ctx.t?.('Printer access denied', { ns: '@orchisky/plugin-printer' }) || 'Printer access denied',
@@ -30,6 +32,7 @@ export async function assertPageAccess(ctx: Context, next: Next) {
       // 只采信按钮所在页面持久化的来源、模式与模板。预览里的临时选择仍须通过本批次规则。
       if (
         !config ||
+        config.sceneCode ||
         !values ||
         // 业务按钮仅可导出本按钮的已预览批次，不能提交设计稿、外部数据或读取历史。
         (action === 'render' && (!config.previewBeforePrint || values.kind !== 'business' || !values.snapshot)) ||
@@ -42,6 +45,8 @@ export async function assertPageAccess(ctx: Context, next: Next) {
         (config.selectionMode === 'single' && values.ids?.length !== 1)
       )
         denyAccess(ctx);
+      // 工单模式下前端提交的是勾选行 ID，展开路径只能来自已保存的按钮。
+      if (config.serial) ctx.state.printerSerial = config.serial;
       values.source = config.source ?? '';
       values.previewBeforePrint = !!config.previewBeforePrint;
       values.previewFields = config.previewBeforePrint ? (config.previewFields ?? []) : [];

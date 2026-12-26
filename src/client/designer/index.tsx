@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { Help } from '../Help';
 import { Button, Divider, Dropdown, InputNumber, Select, Space, Tooltip } from 'antd';
 import {
   AlignLeftOutlined,
@@ -487,7 +488,16 @@ export function Designer({
                 <Divider style={{ marginBlock: 14 }} />
               </>
             )}
-            <div style={{ ...title, marginBottom: 10 }}>{t('插入元素')}</div>
+            <div style={{ ...title, marginBottom: 10 }}>
+              {t('插入元素')}
+              <Help
+                title={
+                  layoutLocked
+                    ? t('布局已锁定，仍可选择元素编辑内容和样式。')
+                    : t('点击或拖放插入元素。按住 Shift 多选，方向键微调，Delete 删除。')
+                }
+              />
+            </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,minmax(0,1fr))', gap: 6 }}>
               {kinds.map((kind) => (
                 <Button
@@ -531,11 +541,6 @@ export function Designer({
                   ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
               }}
             />
-            <p style={{ fontSize: 12, color: theme.textMuted, lineHeight: 1.8, marginTop: 10 }}>
-              {layoutLocked
-                ? t('布局已锁定，仍可选择元素编辑内容和样式。')
-                : t('点击或拖放插入元素。按住 Shift 多选，方向键微调，Delete 删除。')}
-            </p>
           </div>
         )}
       </aside>

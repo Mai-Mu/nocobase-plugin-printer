@@ -45,14 +45,14 @@ function checkCount(ctx: Context, count: number) {
   if (count > renderLimits.records) fail(ctx, 413, 'Export.RecordLimit');
 }
 
-function readData(ctx: Context, data: unknown) {
+export function readData(ctx: Context, data: unknown) {
   const rows = Array.isArray(data) ? data : [data];
   checkCount(ctx, rows.length);
   if (!rows.every(object)) fail(ctx);
   return rows;
 }
 
-function sizeCheck(ctx: Context, value: unknown) {
+export function sizeCheck(ctx: Context, value: unknown) {
   let bytes: number;
   try {
     bytes = Buffer.byteLength(JSON.stringify(value));
@@ -62,7 +62,7 @@ function sizeCheck(ctx: Context, value: unknown) {
   if (bytes > renderLimits.inputBytes) fail(ctx, 413, 'Export.InputLimit');
 }
 
-function checkJob(ctx: Context, job: RenderJob) {
+export function checkJob(ctx: Context, job: RenderJob) {
   let count = 0;
   for (const group of job.groups) {
     // 原始快照也可能保存为字符串，按业务打印已有的解析规则校验。
@@ -85,7 +85,7 @@ function checkJob(ctx: Context, job: RenderJob) {
   sizeCheck(ctx, job);
 }
 
-function timeZoneOf(ctx: Context, zone: unknown) {
+export function timeZoneOf(ctx: Context, zone: unknown) {
   if (zone === undefined) return undefined;
   if (typeof zone !== 'string' || zone.length > 80) fail(ctx);
   try {
@@ -177,7 +177,7 @@ async function prepare(
   }
 }
 
-function respond(ctx: Context, job: RenderJob, result: RenderResult, id: string) {
+export function respond(ctx: Context, job: RenderJob, result: RenderResult, id: string) {
   const { format, encoding, dpi, scope } = job.output;
   const { pages, files, warning } = result;
   const multiple = format === 'png' && pages.length > 1;

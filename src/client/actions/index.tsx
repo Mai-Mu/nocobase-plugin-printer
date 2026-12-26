@@ -9,6 +9,7 @@ import {
   SchemaSettings,
   SchemaSettingsLinkageRules,
   useAPIClient,
+  usePlugin,
   useCollection,
   useCollectionRecordData,
   useDataBlockRequest,
@@ -20,6 +21,7 @@ import {
 } from '@nocobase/client';
 import { message, Spin } from 'antd';
 import { useT } from '../locale';
+import { ensurePrintHelper } from '../silent/connection';
 import { usePrinterAPI } from '../usePrinter';
 import { errorText } from '../library-derive';
 import { Match, PreparedJob, PrintConfig, PrintRequest, printRequest, resolveIds } from './actions-derive';
@@ -66,6 +68,7 @@ const PrinterAction = withDynamicSchemaProps(
     const service = useDataBlockRequest();
     const api = usePrinterAPI(schema['x-uid']);
     const client = useAPIClient();
+    const plugin = usePlugin<{ printer: import('../../../sdk/web/types').Printer }>('@orchisky/plugin-printer');
     const t = useT();
     const [editing, setEditing] = useState(false);
     const [manual, setManual] = useState<{ ids: Id[]; matches: Match[] }>();
@@ -105,14 +108,22 @@ const PrinterAction = withDynamicSchemaProps(
       const { printBusiness } = await import('../print');
       let recorded = false;
       try {
-        await printBusiness(job.groups, t, async () => {
-          await api.post('issue', { ...request, snapshot: job.snapshot });
-          recorded = true;
-          setPreview(undefined);
-          setManual(undefined);
-        });
+        await printBusiness(
+          job.groups,
+          t,
+          async () => {
+            await api.post('issue', { ...request, snapshot: job.snapshot });
+            recorded = true;
+            setPreview(undefined);
+            setManual(undefined);
+          },
+          config.printServer === true,
+        );
       } catch (error) {
-        if (recorded) throw new Error(t('已生成打印记录，请从记录中补打') + ' · ' + errorText(error));
+        if (recorded)
+          throw new Error(
+            t(config.printServer ? 'Helper.Recorded' : '已生成打印记录，请从记录中补打') + ' · ' + errorText(error),
+          );
         throw error;
       } finally {
         if (recorded) service?.refresh?.();
@@ -120,6 +131,7 @@ const PrinterAction = withDynamicSchemaProps(
     }
 
     async function printDirect(ids: Id[], choice?: string) {
+      if (config.printServer === true) await ensurePrintHelper(t);
       const request = printRequest(config, ids, choice);
       return issue(request, await api.post<PreparedJob>('prepare', request));
     }
@@ -130,6 +142,7 @@ const PrinterAction = withDynamicSchemaProps(
         throw new Error(t('此打印按钮尚未配置'));
       }
       const rows = rowAction ? [record] : table.selectedRowData;
+      if (config.serial && config.serial.sourceCollection !== collection?.name) throw new Error(t('SDK.Collection'));
       const ids = await resolveIds(
         rows,
         config,
@@ -141,6 +154,22 @@ const PrinterAction = withDynamicSchemaProps(
         },
         t,
       );
+      if (config.sceneCode) {
+        if (collection?.name !== config.collectionName) throw new Error(t('SDK.Collection'));
+        try {
+          const result = await plugin.printer.print({
+            sceneCode: config.sceneCode,
+            recordIds: ids,
+            expectedCollection: collection.name,
+          });
+          if (result.status === 'submitted') service?.refresh?.();
+        } catch (error) {
+          // 助手报错前若已生成记录，刷新列表中已变更的打印次数。
+          if (error?.receipt && !error.receipt.replayed) service?.refresh?.();
+          throw error;
+        }
+        return;
+      }
       let matches: Match[] | undefined;
       if (config.printMode === 'manual') {
         matches = await api.post<Match[]>('match', printRequest(config, ids));
@@ -155,7 +184,14 @@ const PrinterAction = withDynamicSchemaProps(
 
     return (
       <>
-        <Component {...props} loading={busy} onClick={() => run(start)} />
+        {/* 平台 Action 会用全屏遮罩等待 onClick 的 Promise。预览要等用户选择，不能把它交回去等待。 */}
+        <Component
+          {...props}
+          loading={busy}
+          onClick={() => {
+            void run(start);
+          }}
+        />
         {(editing || manual || preview) && (
           <Suspense fallback={<Spin size="small" />}>
             {editing && designable && (
@@ -179,6 +215,7 @@ const PrinterAction = withDynamicSchemaProps(
               <BusinessDialog
                 api={api}
                 initial={preview}
+                printServer={config.printServer === true}
                 busy={busy}
                 onClose={() => setPreview(undefined)}
                 onPrint={(request, job) => run(() => issue(request, job))}

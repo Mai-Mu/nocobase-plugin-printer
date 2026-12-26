@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, Button, Checkbox, Drawer, Input, Select, Space, Table, Typography } from 'antd';
+import { Help } from '../Help';
+import { Alert, Button, Checkbox, Drawer, Input, Select, Space, Table } from 'antd';
 import { useAPIClient, useCurrentUserContext } from '@nocobase/client';
 import type { PrinterCollection, Settings } from '../../common/contracts';
 import { mapRecord, sourcePath, extractFields, ruleFields } from '../../common/resolve';
@@ -108,7 +109,12 @@ export function PickData({ config, collections, settings, template, onPick, onCl
     <Drawer
       open
       width="min(1060px, 94vw)"
-      title={t('选择业务数据')}
+      title={
+        <>
+          {t('选择业务数据')}
+          <Help title={t('仅用于本次预览和试印，业务数据不会保存到模板。')} />
+        </>
+      }
       onClose={onClose}
       extra={
         <Button type="primary" disabled={!selected.length || loading} onClick={pick}>
@@ -144,9 +150,6 @@ export function PickData({ config, collections, settings, template, onPick, onCl
               {t('显示空列')}
             </Checkbox>
           </Space>
-          <Typography.Paragraph type="secondary">
-            {t('仅用于本次预览和试印，业务数据不会保存到模板。')}
-          </Typography.Paragraph>
           {error && <Alert type="error" message={error} />}
           <Table
             size="small"

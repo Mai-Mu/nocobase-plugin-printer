@@ -74,7 +74,7 @@ export function usePrinterCollections(): PrinterCollection[] {
         if (target) {
           if (depth >= 3 || !available.has(target)) continue;
           node.target = target;
-          node.multiple = ['hasMany', 'belongsToMany', 'array'].includes(type);
+          node.multiple = ['hasMany', 'belongsToMany', 'belongsToArray', 'array'].includes(type);
           // 不参与对象展开和序列化，只有显式展开关联或按路径取数时才读取。
           Object.defineProperty(node, 'children', { get: () => build(target, depth + 1) });
         }

@@ -17,14 +17,14 @@ interface RenderOptions {
   ids?: Id[];
   page?: number;
   groupIndex?: number;
+  onSheet?: (sheet: HTMLElement, paper: Paper, groupIndex: number) => void;
   t: Translate;
   colors: { accent: string; danger: string; border: string; shadow: string };
 }
 
-function initialize(doc: Document, plan: Plan, colors: RenderOptions['colors']) {
-  const style = doc.createElement('style');
+export function paperStyle(plan: Paper) {
   // 打印纸固定为白底，避免深色主题反转实际码图。虚线仅在拼版设置中创建。
-  style.textContent =
+  return (
     printCss +
     `
     @page { size: ${plan.width}mm ${plan.height}mm; margin: 0; }
@@ -37,6 +37,15 @@ function initialize(doc: Document, plan: Plan, colors: RenderOptions['colors']) 
       page-break-after: auto; margin: 0; padding: 0; border: none; }
     /* Chrome 打印时会把 SVG 视口边界分别取整，部分列会少近一个像素。预览和打印都只按整张纸裁切。 */
     .hiqrcode_imgcode > svg { display: block; overflow: visible; }
+    `
+  );
+}
+
+function initialize(doc: Document, plan: Plan, colors: RenderOptions['colors']) {
+  const style = doc.createElement('style');
+  style.textContent =
+    paperStyle(plan) +
+    `
     @media screen {
       body.preview { height: 100vh; display: grid; place-content: center; overflow: hidden; }
       .preview .sheet { box-shadow: 0 0 0 var(--line) ${colors.border}, ${colors.shadow}; }
@@ -306,23 +315,25 @@ export async function drawSheets(
   job: Job,
   label: Paper,
   render: ReturnType<typeof labelRenderer>,
-  { page, signal, t, colors, groupIndex = 0, ids }: RenderOptions,
+  { page, signal, t, colors, groupIndex = 0, ids, onSheet }: RenderOptions,
 ): Promise<Notice> {
   const { plan, rows } = job;
   const doc = frame.contentDocument;
   if (!doc) throw new Error(t('Print.Unavailable'));
   if (!groupIndex) initialize(doc, plan, colors);
   const pageName = 'printerGroup' + groupIndex;
-  const rule = doc.createElement('style');
-  rule.textContent = `@page ${pageName} { size: ${plan.width}mm ${plan.height}mm; margin: 0; }`;
-  doc.head.append(rule);
+  if (!onSheet) {
+    const rule = doc.createElement('style');
+    rule.textContent = `@page ${pageName} { size: ${plan.width}mm ${plan.height}mm; margin: 0; }`;
+    doc.head.append(rule);
+  }
   const preview = page !== undefined;
   const result: Notice = {};
   let lastYield = performance.now();
   for (let n = 0; n < (preview ? 1 : job.pages); n++) {
     const sheet = doc.createElement('div');
     sheet.className = 'sheet';
-    sheet.style.setProperty('page', pageName);
+    if (!onSheet) sheet.style.setProperty('page', pageName);
     sheet.style.width = plan.width + 'mm';
     sheet.style.height = plan.height + 'mm';
     const physical = page ?? n;
@@ -365,6 +376,11 @@ export async function drawSheets(
     result.warning ||= warning;
     if (result.error && !preview) break;
     if (preview) fitPreview(frame, sheet, job, label, signal);
+    else if (onSheet) {
+      // 助手接收独立文档，完成测量后释放这一页的 DOM。整批校验通过前不会发送。
+      onSheet(sheet, plan, groupIndex);
+      sheet.remove();
+    }
   }
   return result;
 }

@@ -1,0 +1,6 @@
+{
+  "sceneCode": "BOX_PRINT",
+  "recordIds": ["1"],
+  "timeZone": "Asia/Shanghai",
+  "output": { "format": "pdf", "encoding": "binary", "scope": "sheet" }
+}

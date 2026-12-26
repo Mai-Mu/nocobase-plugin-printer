@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Help } from '../Help';
 import { Button, Checkbox, Collapse, Input, InputNumber, Modal, Select, Space, Typography } from 'antd';
 import { RotateRightOutlined, UndoOutlined } from '@ant-design/icons';
 import { useT } from '../locale';
@@ -195,22 +196,21 @@ export function PaperSettings({
             {offsetInput('下偏移', 'topOffset', 1, 'down')}
           </div>
         </Field>
-        <Checkbox
-          style={{ gridColumn: '1 / -1' }}
-          checked={guides}
-          onChange={(e) =>
-            setDraft({ ...draft, pageGuides: e.target.checked, paperHeader: undefined, paperFooter: undefined })
-          }
-        >
-          {t('显示页眉和页脚分界线')}
-        </Checkbox>
+        <span style={{ gridColumn: '1 / -1' }}>
+          <Checkbox
+            checked={guides}
+            onChange={(e) =>
+              setDraft({ ...draft, pageGuides: e.target.checked, paperHeader: undefined, paperFooter: undefined })
+            }
+          >
+            {t('显示页眉和页脚分界线')}
+          </Checkbox>
+          <Help title={t('在画布上拖动分界线。页眉线上方和页脚线下方的元素会在每页重复。')} />
+        </span>
         {guides && (
           <>
             {guideInput('paperHeader', '页眉线', paperHeader, 0, paperFooter - minimum)}
             {guideInput('paperFooter', '页脚线', paperFooter, paperHeader + minimum, points)}
-            <div style={{ gridColumn: '1 / -1', fontSize: 12 }}>
-              {t('在画布上拖动分界线。页眉线上方和页脚线下方的元素会在每页重复。')}
-            </div>
           </>
         )}
         <Collapse
@@ -231,7 +231,7 @@ export function PaperSettings({
                     {t('显示页码')}
                   </Checkbox>
                   {documentMode && (
-                    <>
+                    <span>
                       <Checkbox
                         disabled={!canContinue}
                         checked={canContinue && draft.paperNumberContinue === true}
@@ -239,14 +239,12 @@ export function PaperSettings({
                       >
                         {t('连续页码')}
                       </Checkbox>
-                      <Typography.Text type="secondary" style={{ gridColumn: '1 / -1', fontSize: 12 }}>
-                        {t('Paper.ContinueHint')}
-                      </Typography.Text>
-                    </>
+                      <Help title={t('Paper.ContinueHint')} />
+                    </span>
                   )}
                   {number('paperNumberLeft', '横坐标', t('Paper.AutoRight'))}
                   {number('paperNumberTop', '纵坐标', String(defaultNumberTop(height)))}
-                  <Field wide label={t('页码格式')}>
+                  <Field wide label={t('页码格式')} hint={t('Paper.NumberHint')}>
                     <PresetInput
                       label={t('页码格式')}
                       value={draft.paperNumberFormat}
@@ -254,9 +252,11 @@ export function PaperSettings({
                       options={patterns.map((value) => ({ value, label: pageNumberText(value, 1, 10) }))}
                       onChange={(value) => set('paperNumberFormat', value)}
                     />
-                    <Typography.Text type={formatError ? 'danger' : 'secondary'} style={{ fontSize: 12 }}>
-                      {formatError ? t(formatError) : t('Paper.NumberHint')}
-                    </Typography.Text>
+                    {formatError && (
+                      <Typography.Text type="danger" style={{ fontSize: 12 }}>
+                        {t(formatError)}
+                      </Typography.Text>
+                    )}
                   </Field>
                 </div>
               ),

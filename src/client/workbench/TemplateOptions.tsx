@@ -1,9 +1,10 @@
 import React, { useMemo, useState } from 'react';
+import { Help } from '../Help';
 import { DatabaseOutlined, FileTextOutlined, FilterOutlined, SettingOutlined } from '@ant-design/icons';
 import { drawerForm, drawerGrid, DrawerSection, ManagementDrawer } from './ManagementDrawer';
 import { RuleTable } from './RuleTable';
 import { completeRules, packRules, RuleGroup, unpackRules } from './rules-derive';
-import { Alert, Button, Form, Input, InputNumber, Radio, Select, Space, Switch, Tag, Typography } from 'antd';
+import { Alert, Button, Form, Input, InputNumber, Radio, Select, Space, Switch, Tag } from 'antd';
 import { useKitTheme } from '@orchisky/client-kit/client';
 import { useT } from '../locale';
 import type { PrinterCollection, Settings } from '../../common/contracts';
@@ -83,21 +84,18 @@ export function TemplateOptions({
   const heading: React.CSSProperties = { margin: '0 0 12px', fontSize: 15, fontWeight: 600, color: ut.text };
   return (
     <ManagementDrawer
-      title={t('模板设置')}
+      title={
+        <>
+          {t('模板设置')}
+          {(!saved || !unpublished) && <Help title={t(saved ? 'Library.SharedSettings' : 'Library.FirstSave')} />}
+        </>
+      }
       busy={saving}
       onClose={onClose}
       onSave={apply}
       okText={saved ? t('Save') : t('Version.SaveDraft')}
     >
       {error && <Alert showIcon type="error" message={error} style={{ marginBottom: 12 }} />}
-      {(!saved || !unpublished) && (
-        <Alert
-          showIcon
-          type="info"
-          message={t(saved ? 'Library.SharedSettings' : 'Library.FirstSave')}
-          style={{ marginBottom: 12 }}
-        />
-      )}
       <Form {...drawerForm} component="div" disabled={saving}>
         <DrawerSection first title={t('基本信息')} icon={<FileTextOutlined />}>
           <div style={drawerGrid}>
@@ -135,7 +133,11 @@ export function TemplateOptions({
                 ]}
               />
             </Form.Item>
-            <Form.Item label={t('启用')} style={{ margin: 0 }}>
+            <Form.Item
+              label={t('启用')}
+              tooltip={unpublished ? t('Library.PublishBeforeEnabling') : undefined}
+              style={{ margin: 0 }}
+            >
               <Space wrap>
                 <Switch
                   aria-label={t('启用')}
@@ -143,9 +145,6 @@ export function TemplateOptions({
                   checked={draft.enabled}
                   onChange={(enabled) => update({ enabled })}
                 />
-                {unpublished && (
-                  <Typography.Text type="secondary">{t('Library.PublishBeforeEnabling')}</Typography.Text>
-                )}
               </Space>
             </Form.Item>
           </div>
@@ -181,7 +180,10 @@ export function TemplateOptions({
           </div>
           {current && (
             <div style={{ marginTop: 20 }}>
-              <h3 style={heading}>{t('适用规则')}</h3>
+              <h3 style={heading}>
+                {t('适用规则')}
+                <Help title={t('条件为空时匹配全部记录。更换打印类型会重置条件和额外字段。')} />
+              </h3>
               <RuleTable
                 settings={settings}
                 typeCode={current.code}
@@ -197,9 +199,6 @@ export function TemplateOptions({
                   setError('');
                 }}
               />
-              <Typography.Paragraph type="secondary" style={{ marginBlock: '8px 0', fontSize: 13 }}>
-                {t('条件为空时匹配全部记录。更换打印类型会重置条件和额外字段。')}
-              </Typography.Paragraph>
             </div>
           )}
         </DrawerSection>
@@ -212,6 +211,7 @@ export function TemplateOptions({
               <h3 style={{ ...heading, marginTop: 18 }}>
                 <DatabaseOutlined style={{ color: ut.accent }} />
                 {t('取数字段')} · {info.templateFields.length}
+                {!!info.templateFields.length && <Help title={t('星号为必填字段。')} />}
               </h3>
               {info.invalid && (
                 <Alert type="error" message={t('模板字段格式有误，请先修正格式化配置')} style={{ marginBottom: 12 }} />
@@ -219,7 +219,7 @@ export function TemplateOptions({
               <Form.Item
                 label={t('额外取数字段')}
                 style={{ marginBottom: 8 }}
-                extra={t('可补充手写函数依赖的字段，输入路径后按回车。')}
+                tooltip={t('可补充手写函数依赖的字段，输入路径后按回车。')}
               >
                 <FieldTreeSelect
                   fields={fields}
@@ -243,9 +243,6 @@ export function TemplateOptions({
                   </Tag>
                 ))}
               </Space>
-              <Typography.Paragraph type="secondary" style={{ marginTop: 10, fontSize: 13 }}>
-                {t('星号为必填字段。')}
-              </Typography.Paragraph>
             </>
           )}
         </DrawerSection>

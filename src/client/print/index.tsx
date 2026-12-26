@@ -1,4 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Help } from '../Help';
+import { PrintMethod } from '../silent/PrintMethod';
+import { prepareSilentPrint } from '../silent/output';
 import { DatabaseOutlined, LeftOutlined, PrinterOutlined, RightOutlined, SaveOutlined } from '@ant-design/icons';
 import { Alert, Button, Divider, InputNumber, Modal, Space, Spin, Switch, Typography } from 'antd';
 import { useKitTheme } from '@orchisky/client-kit/client';
@@ -295,6 +298,7 @@ export function PrintDialog(props: PrintDialogProps) {
   const [wide, setWide] = useState(false);
   const [page, setPage] = useState(0);
   const [printing, setBusy] = useState(false);
+  const [printServer, setPrintServer] = useState(false);
   const [exporting, setExporting] = useState(false);
   const busy = printing || exporting;
   const [failure, setFailure] = useState('');
@@ -363,10 +367,17 @@ export function PrintDialog(props: PrintDialogProps) {
     };
     signal.addEventListener('abort', finish, { once: true });
     try {
-      const result = await drawSheets(frame, job, label, render, { signal, t, colors });
+      const local = printServer ? await prepareSilentPrint(t) : undefined;
+      signal.throwIfAborted();
+      const result = await drawSheets(frame, job, label, render, { signal, t, colors, onSheet: local?.append });
       signal.throwIfAborted();
       if (result.error) throw new Error(result.error);
       if (batch && result.warning && !window.confirm(result.warning + ' ' + t('Print.Confirm'))) {
+        finish();
+        return;
+      }
+      if (local) {
+        await local.submit(async () => signal.throwIfAborted());
         finish();
         return;
       }
@@ -408,12 +419,13 @@ export function PrintDialog(props: PrintDialogProps) {
         </Typography.Text>
       </Space>
       <label style={{ display: 'flex', justifyContent: 'space-between', cursor: 'pointer', marginBottom: 12 }}>
-        {t('Print.Enable')}
+        <span>
+          {t('Print.Enable')}
+          <Help title={t(layout.enabled ? 'Print.Guide' : 'Print.Disabled')} />
+        </span>
         <Switch checked={layout.enabled} disabled={busy} onChange={(enabled) => update({ enabled })} />
       </label>
-      {!layout.enabled ? (
-        <Typography.Text type="secondary">{t('Print.Disabled')}</Typography.Text>
-      ) : (
+      {layout.enabled && (
         <>
           <Space style={{ width: '100%', justifyContent: 'space-between', marginBottom: 8 }}>
             <Typography.Text strong>{t('Print.Paper')}</Typography.Text>
@@ -424,13 +436,15 @@ export function PrintDialog(props: PrintDialogProps) {
           <div style={fieldGrid}>{fields.slice(0, 6).map(renderField)}</div>
           <Divider style={{ marginBlock: 14 }} />
           <Space style={{ width: '100%', justifyContent: 'space-between', marginBottom: 8 }}>
-            <Typography.Text strong>{t('Print.Shift')}</Typography.Text>
+            <Typography.Text strong>
+              {t('Print.Shift')}
+              <Help title={t('Print.Note')} />
+            </Typography.Text>
             <Button size="small" disabled={busy} onClick={() => update({ offsetX: 0, offsetY: 0 })}>
               {t('Print.Zero')}
             </Button>
           </Space>
           <div style={{ ...fieldGrid, marginBottom: 6 }}>{fields.slice(6).map(renderField)}</div>
-          <Typography.Text type="secondary">{t('Print.Note')}</Typography.Text>
         </>
       )}
     </div>
@@ -489,6 +503,12 @@ export function PrintDialog(props: PrintDialogProps) {
               {t('Load sample data')}
             </Button>
           )}
+          {!setup && (
+            <Space size={0}>
+              <PrintMethod value={printServer} onChange={setPrintServer} disabled={busy} />
+              <Help title={t('Helper.Hint')} />
+            </Space>
+          )}
           {plan && (
             <Typography.Text type="secondary" style={{ fontWeight: 400 }}>
               {!setup && t(plan.joined ? 'Print.Join' : 'Print.Normal') + ' · '}
@@ -500,17 +520,15 @@ export function PrintDialog(props: PrintDialogProps) {
       }
       width={setup ? 1040 : 'min(1080px, 94vw)'}
       onCancel={onClose}
+      closable={!busy}
+      keyboard={!busy}
       maskClosable={!busy}
       styles={{ body: { maxHeight: 'calc(100dvh - 185px)', overflowY: 'auto' } }}
       footer={
         <div
           style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}
         >
-          {setup ? (
-            <Typography.Text type="secondary">{layout.enabled && t('Print.Guide')}</Typography.Text>
-          ) : (
-            printTools
-          )}
+          {setup ? <span /> : printTools}
           {setup ? (
             <Button
               type="primary"

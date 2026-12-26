@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { Help } from '../Help';
 import {
   ApartmentOutlined,
   ArrowDownOutlined,
@@ -186,7 +187,12 @@ export function ColumnEditor({
         <Modal
           open
           width="min(1060px,96vw)"
-          title={t('编辑表格列')}
+          title={
+            <>
+              {t('编辑表格列')}
+              <Help title={t('列字段相对于表格绑定的每一条明细。')} />
+            </>
+          }
           onCancel={close}
           okButtonProps={{ disabled: rows.some((row) => !row.length) }}
           onOk={() => {
@@ -195,17 +201,7 @@ export function ColumnEditor({
           }}
         >
           <div style={{ maxHeight: '70vh', overflow: 'auto', padding: 2 }}>
-            <div
-              style={{
-                display: 'flex',
-                flexWrap: 'wrap',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 8,
-                marginBottom: 14,
-              }}
-            >
-              <span style={{ color: theme.textMuted }}>{t('列字段相对于表格绑定的每一条明细。')}</span>
+            <div style={{ marginBottom: 14 }}>
               <DetailSort rows={rows} onChange={setRows} />
             </div>
             {rows.map((row, i) => (
@@ -346,7 +342,12 @@ export function FormatEditor({
         <Modal
           open
           width={700}
-          title={title}
+          title={
+            <>
+              {title}
+              <Help title={t('按顺序拼接。起点从 0 开始，指定长度后不足左侧补零。布尔映射直接输出。')} />
+            </>
+          }
           onCancel={close}
           okText={!parts.length && parsed?.length ? t('清除拼接') : undefined}
           okButtonProps={{
@@ -359,9 +360,6 @@ export function FormatEditor({
             close();
           }}
         >
-          <p style={{ color: theme.textMuted }}>
-            {t('按顺序拼接。起点从 0 开始，指定长度后不足左侧补零。布尔映射直接输出。')}
-          </p>
           <div style={{ maxHeight: '54vh', overflowY: 'auto', padding: 2 }}>
             {parts.map((part, index) => {
               const change = (patch: Entry) => setParts(parts.map((p, k) => (index === k ? { ...p, ...patch } : p)));

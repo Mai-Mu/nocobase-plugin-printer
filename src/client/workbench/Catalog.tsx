@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Help } from '../Help';
 import {
   DatabaseOutlined,
   DeleteOutlined,
@@ -426,7 +427,7 @@ function Edit({
                 name="sourceName"
                 style={itemStyle}
                 rules={required}
-                extra={
+                tooltip={
                   mode === 'MODEL'
                     ? t('保存后，在「数据模型」中打开对应模型，进入「业务表映射」关联业务表。')
                     : t('设计模板时可直接选择此表及其关联字段。')
@@ -438,10 +439,15 @@ function Edit({
           </DrawerSection>
         )}
         {kind === 'model' && (
-          <DrawerSection title={t('导入字段')} icon={<ImportOutlined />}>
-            <Typography.Paragraph type="secondary">
-              {t('从业务表导入字段或手动添加。用点号表示嵌套路径，明细的父字段选明细数组。')}
-            </Typography.Paragraph>
+          <DrawerSection
+            title={
+              <>
+                {t('导入字段')}
+                <Help title={t('从业务表导入字段或手动添加。用点号表示嵌套路径，明细的父字段选明细数组。')} />
+              </>
+            }
+            icon={<ImportOutlined />}
+          >
             <div style={drawerGrid}>
               <Form.Item label={t('业务表')} style={itemStyle}>
                 <Select

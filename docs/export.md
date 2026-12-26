@@ -24,7 +24,7 @@
 
 ## 平台导出接口
 
-第二期提供 `POST /api/printer:render?pageUid=…&blockUid=…`，与网页按钮共用。使用当前平台登录态或平台签发的 Bearer Token，继续检查当前角色、页面、页签和区块权限。MCP 专用密钥不能调用此接口。独立的第三方应用授权及设备回执见[后续计划](roadmap.md)。
+第二期提供 `POST /api/printer:render?pageUid=…&blockUid=…`，与原网页按钮共用。使用当前平台登录态或平台签发的 Bearer Token，继续检查当前角色、页面、页签和区块权限。MCP 专用密钥不能调用此接口。新增接入建议使用[打印场景](scenes.md)，详见[二开页面](web-sdk.md)、[安卓](android-sdk.md)和[第三方应用授权](application-api.md)。服务端回执只证明文件或记录处理结果。
 
 按模板编码调用需要**打印管理区块**权限，不依赖业务按钮的预览开关。打开目标应用的模板库，在浏览器开发者工具的网络面板找到 `printer:list`，取该请求的 `pageUid` 和 `blockUid`，不要用菜单地址或其他环境的 UID 替代。保留实例自己的 API 前缀、子应用和角色请求头。业务表格的打印按钮只能导出该按钮已预览的业务批次，不能用于任意模板取数。
 

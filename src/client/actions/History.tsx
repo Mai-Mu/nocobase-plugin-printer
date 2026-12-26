@@ -21,6 +21,8 @@ import type { Batch, CompactBatch, Id, PrinterAPI, PrinterCollection, ReprintLog
 import { collectionOptions, selectProps } from '../fields-derive';
 import { errorText, pageSize as listPageSize } from '../library-derive';
 import { drawerForm, drawerGrid, DrawerSection, ManagementDrawer } from '../workbench/ManagementDrawer';
+import { PrintMethod } from '../silent/PrintMethod';
+import { Help } from '../Help';
 import { useT } from '../locale';
 import { ExportButtons } from '../print/ExportButtons';
 import { historyPages, restoreBatch } from './actions-derive';
@@ -236,34 +238,62 @@ function BatchDrawer({ api, batch, onClose }: { api: PrinterAPI; batch: Batch; o
 
   function reprint(detailIds: Id[]) {
     if (!detailIds.length || lock.current) return;
+    let printServer = false;
     modal.confirm({
+      width: 520,
       title: t('按历史快照补打') + ' · ' + detailIds.length,
-      content: t('补打使用当时的模板和数据。提交后将写入补打履历，取消浏览器打印不会撤销记录。'),
+      content: (
+        <div style={{ display: 'grid', gap: 8 }}>
+          <div>
+            {t('Helper.Method')}
+            <Help
+              title={
+                t('补打使用当时的模板和数据。提交后将写入补打履历，取消浏览器打印不会撤销记录。') +
+                ' ' +
+                t('Helper.Hint')
+              }
+            />
+          </div>
+          <PrintMethod
+            onChange={(value) => {
+              printServer = value;
+            }}
+          />
+        </div>
+      ),
       okText: t('确认补打'),
       cancelText: t('取消'),
       async onOk() {
         if (lock.current) return;
         lock.current = true;
         setBusy(true);
+        let recorded = false;
+        const silent = printServer;
         try {
           const { printBusiness } = await import('../print');
           const byId = new Map(details.map((entry) => [String(entry.id), entry]));
           const selectedRows = detailIds.map((id) => byId.get(String(id)));
           if (selectedRows.some((row) => !row)) throw new Error(t('Print record not found'));
-          await printBusiness(reprintGroups(selectedRows), t, async () => {
-            const { logs } = await api.post<{ logs?: ReprintLog[] }>('reprint', {
-              id: batch.id,
-              detailIds,
-              logsOnly: true,
-            });
-            setSelected([]);
-            setPreview(undefined);
-            setLogPage(1);
-            if (logs) setItem((prev) => prev && { ...prev, logs });
-            else setVersion((v) => v + 1); // 旧服务端只返回打印分组，需重新获取履历。
-          });
+          await printBusiness(
+            reprintGroups(selectedRows),
+            t,
+            async () => {
+              const { logs } = await api.post<{ logs?: ReprintLog[] }>('reprint', {
+                id: batch.id,
+                detailIds,
+                logsOnly: true,
+              });
+              recorded = true;
+              setSelected([]);
+              setPreview(undefined);
+              setLogPage(1);
+              if (logs) setItem((prev) => prev && { ...prev, logs });
+              else setVersion((v) => v + 1); // 旧服务端只返回打印分组，需重新获取履历。
+            },
+            silent,
+          );
         } catch (e) {
-          message.error(errorText(e));
+          message.error((recorded && silent ? t('Helper.Reprinted') + ' · ' : '') + errorText(e));
         } finally {
           lock.current = false;
           setBusy(false);

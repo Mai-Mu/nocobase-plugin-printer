@@ -77,7 +77,7 @@ export function BorderEditor({ item, onChange }: { item: Item; onChange: (value?
   return (
     <div style={{ gridColumn: '1 / -1', display: 'grid', gap: 10, minWidth: 0 }}>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 86px', gap: 8 }}>
-        <Field label={t('边框样式')}>
+        <Field label={t('边框样式')} hint={t('Border.Hint')}>
           <Select
             aria-label={t('边框样式')}
             value={pen.style}
@@ -171,7 +171,6 @@ export function BorderEditor({ item, onChange }: { item: Item; onChange: (value?
           {available.map(line)}
         </div>
       </div>
-      <span style={{ fontSize: 12, color: theme.textSecondary }}>{t('Border.Hint')}</span>
     </div>
   );
 }

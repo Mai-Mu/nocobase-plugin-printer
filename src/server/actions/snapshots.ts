@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { Context } from '@nocobase/actions';
 import type { CompactBatch, Id, PrintGroup, RecordDetail } from '../../common/contracts';
 import { tables } from '../tables';
+import { stableJson } from '../../common/versioning';
 import { fail, options } from './validation';
 
 type Snapshot = CompactBatch['snapshots'][number];
@@ -10,15 +11,7 @@ export type StoredDetail = Omit<RecordDetail, 'template' | 'layout'> & { snapsho
 
 // 同一模板的对象键顺序、改名和版本号不影响复用。保留数组顺序和函数文本，不修改原 JSON。
 export function fingerprint(code: string, { template, layout }: Snapshot) {
-  const json = JSON.stringify([code, template, layout ?? null], (_, value) =>
-    value && typeof value === 'object' && !Array.isArray(value)
-      ? Object.fromEntries(
-          Object.keys(value)
-            .sort()
-            .map((key) => [key, value[key]]),
-        )
-      : value,
-  );
+  const json = stableJson([code, template, layout ?? null]);
   return createHash('sha256').update(json).digest('hex');
 }
 

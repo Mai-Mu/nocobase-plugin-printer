@@ -1,4 +1,5 @@
 import type { Settings, PrinterCollection, FieldNode } from '../../common/contracts';
+import { Help } from '../Help';
 import { sameDesign } from '../../common/versioning';
 import { typeFields } from '../fields-derive';
 import { TemplateOptions } from './TemplateOptions';
@@ -665,7 +666,14 @@ export default function Editor({ api, initial, onBack, settings, collections }: 
       {dialog && (
         <Modal
           open
-          title={title}
+          title={
+            <>
+              {title}
+              {dialog === 'data' && (
+                <Help title={t('Only the first record is used for trial printing. Batch printing uses all records.')} />
+              )}
+            </>
+          }
           onCancel={closeDialog}
           width={740}
           footer={
@@ -758,11 +766,6 @@ export default function Editor({ api, initial, onBack, settings, collections }: 
             }}
             style={{ height: 'min(54vh, 540px)', fontFamily: ut.fontMono, fontSize: 13, marginBlock: 10 }}
           />
-          {dialog === 'data' && (
-            <span style={{ color: ut.textSecondary }}>
-              {t('Only the first record is used for trial printing. Batch printing uses all records.')}
-            </span>
-          )}
           {error && <Alert type="error" message={error} />}
         </Modal>
       )}

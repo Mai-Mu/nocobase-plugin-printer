@@ -7,6 +7,8 @@ import {
   DatabaseOutlined,
   HistoryOutlined,
   ApiOutlined,
+  BranchesOutlined,
+  CodeOutlined,
   ReloadOutlined,
 } from '@ant-design/icons';
 import { SegmentedProvider, useKitTheme } from '@orchisky/client-kit/client';
@@ -21,6 +23,7 @@ import { useT } from '../locale';
 import type { Settings } from '../../common/contracts';
 
 const McpSettings = React.lazy(() => import('./mcp/McpSettings'));
+const Integration = React.lazy(() => import('./integration'));
 
 export function PrinterBlock() {
   const t = useT();
@@ -54,7 +57,10 @@ export function PrinterBlock() {
   const refresh = () => setRevision((v) => v + 1);
   const [tab, setTab] = useState('library');
   const canManageMcp = settings?.canManageMcp === true;
-  const activeTab = tab === 'mcp' && !canManageMcp ? 'library' : tab;
+  const manage = settings?.canManageIntegrations === true;
+  const [testScene, setTestScene] = useState<string>();
+  const activeTab =
+    (tab === 'mcp' && !canManageMcp) || (['scenes', 'developer'].includes(tab) && !manage) ? 'library' : tab;
   useEffect(() => {
     let active = true;
     setLoading(true);
@@ -78,7 +84,9 @@ export function PrinterBlock() {
     { value: 'library', title: t('Template library'), Icon: AppstoreOutlined },
     { value: 'type', title: t('打印类型'), Icon: ApartmentOutlined },
     { value: 'model', title: t('数据模型'), Icon: DatabaseOutlined },
+    ...(manage ? [{ value: 'scenes', title: t('SDK.Scenes'), Icon: BranchesOutlined }] : []),
     { value: 'history', title: t('打印记录'), Icon: HistoryOutlined },
+    ...(manage ? [{ value: 'developer', title: t('SDK.Developer'), Icon: CodeOutlined }] : []),
     ...(canManageMcp ? [{ value: 'mcp', title: t('MCP.Settings'), Icon: ApiOutlined }] : []),
   ].map(({ value, title, Icon }) => ({
     value,
@@ -125,6 +133,7 @@ export function PrinterBlock() {
               value={activeTab}
               onChange={(value) => {
                 clearLink();
+                setTestScene(undefined);
                 setTab(String(value));
                 refresh();
               }}
@@ -144,6 +153,19 @@ export function PrinterBlock() {
               <Library {...props} revision={revision} linkedCode={linkedCode} onLinked={clearLink} />
             ) : activeTab === 'history' ? (
               <History api={api} revision={revision} collections={collections} />
+            ) : activeTab === 'scenes' || activeTab === 'developer' ? (
+              <React.Suspense fallback={<Spin />}>
+                <Integration
+                  {...props}
+                  revision={revision}
+                  developer={activeTab === 'developer'}
+                  initialScene={testScene}
+                  onDebug={(code) => {
+                    setTestScene(code);
+                    setTab('developer');
+                  }}
+                />
+              </React.Suspense>
             ) : activeTab === 'mcp' ? (
               <React.Suspense fallback={<Spin />}>
                 <McpSettings api={api} revision={revision} />

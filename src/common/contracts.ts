@@ -43,10 +43,17 @@ export interface Mapping extends Entity {
 }
 export interface Settings {
   canManageMcp?: boolean;
+  canManageIntegrations?: boolean;
   types: PrintType[];
   models: PrintModel[];
   mappings: Mapping[];
-  templates: (Entity & { typeCode?: string; enabled: boolean })[];
+  templates: (Entity & {
+    typeCode?: string;
+    enabled: boolean;
+    archived?: boolean;
+    publishedVersion?: number;
+    category?: Category;
+  })[];
 }
 export interface PrintGroup {
   publishedVersion?: number;

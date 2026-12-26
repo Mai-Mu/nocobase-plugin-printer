@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Help } from '../Help';
 import { AutoComplete, Button, Input, message, Select } from 'antd';
 import type { SelectProps } from 'antd';
 import { CopyOutlined, DownOutlined } from '@ant-design/icons';
@@ -9,14 +10,18 @@ import { useT } from '../locale';
 export function Field({
   label,
   children,
+  hint,
   wide = false,
-}: React.PropsWithChildren<{ label: React.ReactNode; wide?: boolean }>) {
+}: React.PropsWithChildren<{ label: React.ReactNode; hint?: React.ReactNode; wide?: boolean }>) {
   const theme = useKitTheme();
   return (
     <div
       style={{ gridColumn: wide ? '1 / -1' : undefined, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 4 }}
     >
-      <span style={{ color: theme.textSecondary, fontSize: 12 }}>{label}</span>
+      <span style={{ color: theme.textSecondary, fontSize: 12 }}>
+        {label}
+        {hint && <Help title={hint} />}
+      </span>
       {children}
     </div>
   );

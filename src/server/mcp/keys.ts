@@ -1,3 +1,4 @@
+import { activeRoot, manager } from '../actions/root';
 import { createHash, randomBytes } from 'node:crypto';
 import type { Context } from '@nocobase/actions';
 import { withTransaction } from '@orchisky/core';
@@ -8,29 +9,6 @@ import { mcpTables } from '../tables';
 
 const service = 'labelDraft';
 const digest = (token: string) => createHash('sha256').update(token).digest('hex');
-
-// 从当前应用的主库重新读取用户和实际角色，不依赖签发时的角色或节点上的登录缓存。
-async function activeRoot(ctx: Context, userId: string | number) {
-  const user = await ctx.db.getRepository('users').findOne({
-    ...options(ctx),
-    filterByTk: userId,
-    fields: ['id', 'status'],
-    appends: ['roles.name'],
-  });
-  if (!user || user.get('status') === 'DISABLE') return false;
-  return user.get('roles')?.some((role) => role.name === 'root') === true;
-}
-
-async function manager(ctx: Context) {
-  ctx.state.redactBody = true;
-  ctx.set('Cache-Control', 'no-store');
-  const { currentUser, currentRoles } = ctx.state;
-  const userId = currentUser?.id;
-  if (!userId || !Array.isArray(currentRoles) || !currentRoles.includes('root') || !(await activeRoot(ctx, userId))) {
-    denyAccess(ctx);
-  }
-  return userId;
-}
 
 // 所有修改及写入草稿前的二次鉴权都先锁设置、再锁密钥，防止切换目标时仍签发或使用旧凭证。
 async function readSettings(ctx: Context, lock = false) {

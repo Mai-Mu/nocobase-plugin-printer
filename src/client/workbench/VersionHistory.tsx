@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { Help } from '../Help';
 import { CodeOutlined, CopyOutlined, PrinterOutlined, RollbackOutlined } from '@ant-design/icons';
 import { Alert, Button, Empty, Input, Modal, Pagination, Select, Space, Spin, Timeline, message } from 'antd';
 import copy from 'copy-to-clipboard';
@@ -314,7 +315,7 @@ function VersionPreview({
           </Button>
         )}
       </Space>
-      <span style={{ color: ut.textSecondary }}>{t('Version.OriginalPaper')}</span>
+      <Help title={t('Version.OriginalPaper')} />
       {panel ? <LabelPreview key={index} {...rendering} sheet={0} /> : <Alert type="error" message={design.error} />}
       {printing && (
         <PrintDialog

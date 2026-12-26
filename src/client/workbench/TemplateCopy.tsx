@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Alert, Checkbox, Form, Input, Modal, Radio, Space, Typography } from 'antd';
+import { Help } from '../Help';
+import { Alert, Checkbox, Form, Input, Modal, Radio, Space } from 'antd';
 import { errorText, LibraryAPI, Summary } from '../library-derive';
 import { useT } from '../locale';
 
@@ -45,7 +46,12 @@ export function TemplateCopy({
   return (
     <Modal
       open
-      title={t('Duplicate')}
+      title={
+        <>
+          {t('Duplicate')}
+          <Help title={t('Library.CopyHint')} />
+        </>
+      }
       confirmLoading={busy}
       okText={t('Library.ConfirmCopy')}
       okButtonProps={{ disabled: !name.trim() }}
@@ -95,7 +101,6 @@ export function TemplateCopy({
           </Space>
         </Form.Item>
       </Form>
-      <Typography.Text type="secondary">{t('Library.CopyHint')}</Typography.Text>
       {error && <Alert style={{ marginTop: 12 }} type="error" showIcon message={error} />}
     </Modal>
   );

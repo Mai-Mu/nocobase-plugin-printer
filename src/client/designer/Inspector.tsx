@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Help } from '../Help';
 import { Button, Checkbox, Collapse, Input, InputNumber, Space, Tabs, Upload } from 'antd';
 import { DeleteOutlined, LockOutlined, UnlockOutlined, UploadOutlined } from '@ant-design/icons';
 import { useKitTheme } from '@orchisky/client-kit/client';
@@ -81,7 +82,10 @@ export function Inspector({ fields, item, onUpdate, onDelete, onBack, layoutLock
     const hook = key === 'formatter' || key === 'styler' ? key : null;
     const caption = hook ? (
       <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        {t(label)}
+        <span>
+          {t(label)}
+          {table && key === 'formatter' && <Help title={t('Table.HooksHint')} />}
+        </span>
         <CopyPrompt label={t(label)} prompt={functionPrompt(item, hook, t)} />
       </span>
     ) : (
@@ -117,7 +121,11 @@ export function Inspector({ fields, item, onUpdate, onDelete, onBack, layoutLock
     tableHeaderLineHeight: tableSection(o, true).lineHeight,
   };
   const numeric = (key: string, label: string, min?: number) => (
-    <Field key={key} label={t(label)}>
+    <Field
+      key={key}
+      label={t(label)}
+      hint={(key === 'tableHeaderRowHeight' || key === 'tableBodyRowHeight') && t('Table.RowHint')}
+    >
       <InputNumber
         aria-label={t(label)}
         disabled={layoutLocked && key === 'transform'}
@@ -285,7 +293,7 @@ export function Inspector({ fields, item, onUpdate, onDelete, onBack, layoutLock
                 >
                   {t('每页小计')}
                 </Checkbox>
-                <div style={{ fontSize: 12, color: theme.textSecondary, marginTop: 4 }}>{t('Column.SummaryHint')}</div>
+                <Help title={t('Column.SummaryHint')} />
               </div>
               <Collapse
                 ghost
@@ -402,7 +410,6 @@ export function Inspector({ fields, item, onUpdate, onDelete, onBack, layoutLock
           header ? body.fontStyle : 'normal',
         )}
         {!header && numeric('letterSpacing', '字间距')}
-        <span style={{ gridColumn: '1/-1', color: theme.textSecondary, fontSize: 12 }}>{t('Table.RowHint')}</span>
       </div>
     );
   }
@@ -468,7 +475,6 @@ export function Inspector({ fields, item, onUpdate, onDelete, onBack, layoutLock
         <>
           {numeric('transform', '旋转角度')}
           {numeric('zIndex', '元素层级')}
-          <div style={{ gridColumn: '1/-1', color: theme.textSecondary, fontSize: 12 }}>{t('Table.HooksHint')}</div>
         </>
       )}
       {text('formatter', table ? '整表格式化函数' : '格式化函数', 5, signature(item, 'formatter'))}

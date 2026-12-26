@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import type { PrinterAPI } from '../../common/contracts';
+import { singleLabel } from '../../common/serial';
 import { errorText } from '../library-derive';
 import { useT } from '../locale';
 import { Match, PreparedJob, PrintRequest, previewPages } from './actions-derive';
@@ -15,6 +16,8 @@ interface Session {
 }
 
 interface Props {
+  scene?: Pick<import('../../common/integration').Scene, 'formats' | 'dpi' | 'count'>;
+  printServer?: boolean;
   api: PrinterAPI;
   initial: Pick<Session, 'request' | 'matches'>;
   busy: boolean;
@@ -22,7 +25,7 @@ interface Props {
   onClose: () => void;
 }
 
-export default function BusinessDialog({ api, initial, busy, onPrint, onClose }: Props) {
+export default function BusinessDialog({ api, initial, busy, onPrint, onClose, scene, printServer }: Props) {
   const t = useT();
   const [session, setSession] = useState<Session>(initial);
   const { request, matches, mixed, job, items, error } = session;
@@ -36,7 +39,7 @@ export default function BusinessDialog({ api, initial, busy, onPrint, onClose }:
       try {
         const job = await api.post<PreparedJob>('prepare', request, signal);
         if (signal.aborted) return;
-        const items = previewPages(job.groups, request.previewFields);
+        const items = previewPages(job.groups, request.previewFields, job.serial);
         if (!items.length) throw new Error(t('没有可打印的数据'));
         commit({
           job,
@@ -78,18 +81,31 @@ export default function BusinessDialog({ api, initial, busy, onPrint, onClose }:
       }
       error={error}
       onRetry={() => select(request.templateCode)}
+      count={scene?.count}
+      scene={!!scene}
+      printServer={printServer}
       exportSource={
         job &&
+        (!scene || scene.formats.length > 0) &&
         (() => ({
           download: api.download,
+          formats: scene?.formats,
+          defaultDpi: scene?.dpi,
           name: job.groups.length === 1 ? job.groups[0].name : t('Export.BusinessName'),
           values: () => ({ ...request, kind: 'business', snapshot: job.snapshot }),
         }))
       }
-      collectionName={request.collectionName}
+      collectionName={job?.collectionName ?? request.collectionName}
       busy={busy}
       onClose={onClose}
       onPrint={() => job && onPrint(request, job)}
+      onPrintCurrent={
+        job?.serial &&
+        ((selection) => {
+          const group = singleLabel(job.groups, selection);
+          if (group) onPrint({ ...request, selection }, { ...job, groups: [group] });
+        })
+      }
     />
   );
 }

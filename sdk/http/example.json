@@ -1,0 +1,6 @@
+{
+  "sceneCode": "BOX_PRINT",
+  "data": { "code": "BOX-001", "pieces": 2 },
+  "timeZone": "Asia/Shanghai",
+  "output": { "format": "png", "encoding": "base64", "dpi": 203, "scope": "sheet" }
+}

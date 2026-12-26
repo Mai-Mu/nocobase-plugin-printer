@@ -91,7 +91,7 @@ describe('历史打印快照', () => {
     expect(() => restoreBatch(expanded, t)).toThrow('Print.SnapshotMissing');
   });
 
-  it('补打选中记录后只更新履历，无需重新拉取整批明细', async () => {
+  it.each([false, true])('补打使用本次选中的打印方式，成功后只更新履历，静默=%s', async (silent) => {
     const log = { id: 7, recordId: 88, count: 1, printedBy: '补打员', detailIds: [12], createdAt: batch.createdAt };
     const post = vi
       .fn()
@@ -102,6 +102,7 @@ describe('历史打印快照', () => {
     fireEvent.click(await screen.findByText('明细与补打'));
     fireEvent.click(await screen.findByLabelText('选择记录 12'));
     fireEvent.click(screen.getByText('补打选中 (1)'));
+    if (silent) fireEvent.click(await screen.findByLabelText('Helper.Silent'));
     fireEvent.click(await screen.findByText('确认补打'));
     fireEvent.click(await screen.findByText('补打履历 (1)'));
     expect(await screen.findByText('补打员')).toBeTruthy();
@@ -109,6 +110,7 @@ describe('历史打印快照', () => {
       ['record', { id: 88, compact: true }],
       ['reprint', { id: 88, detailIds: [12], logsOnly: true }],
     ]);
+    expect(vi.mocked(printBusiness).mock.calls[0][3]).toBe(silent);
     expect(vi.mocked(printBusiness).mock.calls[0][0]).toMatchObject([
       { ...snapshot, data: [{ serialNo: '037' }], ids: [102] },
     ]);

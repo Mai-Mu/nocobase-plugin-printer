@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Alert, Button, Input, Modal, Space, Typography } from 'antd';
+import { Help } from '../Help';
+import { Alert, Button, Input, Modal, Space } from 'antd';
 import { CodeOutlined, PlayCircleOutlined } from '@ant-design/icons';
 import { useKitTheme } from '@orchisky/client-kit/client';
 import { useT } from '../locale';
@@ -55,7 +56,12 @@ function ScriptDialog({
     <Modal
       open
       width={620}
-      title={t('Date.Advanced')}
+      title={
+        <>
+          {t('Date.Advanced')}
+          <Help title={t('Date.Parameters') + ' ' + t('Date.Return')} />
+        </>
+      }
       onCancel={onCancel}
       confirmLoading={busy}
       okButtonProps={{ 'aria-label': t('应用') }}
@@ -63,9 +69,6 @@ function ScriptDialog({
       onOk={() => run(true)}
     >
       <Space direction="vertical" size="middle" style={{ width: '100%' }}>
-        <Typography.Text type="secondary">
-          {t('Date.Parameters')} {t('Date.Return')}
-        </Typography.Text>
         <Field
           label={
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>

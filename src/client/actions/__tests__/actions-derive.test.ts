@@ -4,6 +4,7 @@ import {
   displayFields,
   displayTitle,
   historyPages,
+  multiIdPath,
   previewPages,
   PrintConfig,
   printRequest,
@@ -138,6 +139,18 @@ describe('打印执行范围', () => {
     );
     await expect(resolveIds([{ id: 1 }, { id: 3 }], lookup, load, t)).rejects.toThrow('关联路径');
   });
+  it('工单按钮只提交工单主键，校验包含多值关系且指向正确的序列号表', async () => {
+    const fetch = vi.fn();
+    expect(multiIdPath(collections[1], 'parts', lookup.fieldName)).toBe(true);
+    expect(multiIdPath(collections[1], 'items', lookup.fieldName)).toBe(false);
+    expect(multiIdPath(collections[1], 'orders', 'id')).toBe(false);
+    const serial = { sourceCollection: 'orders', fieldName: lookup.fieldName };
+    const cfg: PrintConfig = { ...lookup, selectionMode: 'single', serial };
+    expect(await resolveIds([{ id: '001', items: [{ part: { id: 77 } }] }], cfg, fetch, t)).toEqual(['001']);
+    await expect(resolveIds([{ id: 1 }, { id: 2 }], cfg, fetch, t)).rejects.toThrow('一条记录');
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it('预览改选仅作用于当前请求，固定模板和自动直打不受临时选择影响', () => {
     const manual = { ...config, printMode: 'manual' as const };
     expect(printRequest(manual, [1, 2]).templateCode).toBeUndefined();
@@ -218,6 +231,32 @@ describe('打印执行范围', () => {
       records: [{ sourceId: 8 }, { sourceId: 9 }, { sourceId: 10 }],
     });
     expect(pages.at(9)).toMatchObject({ page: 6, records: [{ sourceId: 7 }] });
+  });
+
+  it('多工单拼版按 ID 与张号定位，切换模板保留选中项，合版后一张跨页也能定位', () => {
+    const args = {
+      groups: [
+        { sourceId: 99, title: '已移除', labels: [{ id: 99, text: '无' }] },
+        {
+          sourceId: 2,
+          title: '第二组',
+          labels: [
+            { id: '5', text: 'SN5' },
+            { id: 7, text: 'SN7' },
+          ],
+        },
+        { sourceId: 1, title: '第一组', labels: [{ id: 1, text: 'SN1' }] },
+      ],
+    };
+    const group = { ...mini, ids: [1, 2, 3, 4, 5, 5, 7] };
+    const index = previewPages([group], [], args).serial;
+    expect(index.groups).toHaveLength(2);
+    expect(index.locate()).toMatchObject({ group: 0, index: 0, entry: { id: 5, page: 0, cell: 4 } });
+    const selected = index.locate({ id: '5', copy: 2 });
+    expect(selected).toMatchObject({ group: 0, index: 1, entry: { page: 1, cell: 0, text: 'SN5 · 2/2' } });
+    expect(index.locate({ id: 1, copy: 1 })).toMatchObject({ group: 1, index: 0, entry: { page: 0, cell: 0 } });
+    const single = previewPages([{ ...group, layout: null }], [], args).serial;
+    expect(single.locate(selected.entry)).toMatchObject({ group: 0, index: 1, entry: { page: 5 } });
   });
 
   it('万条记录按 5 × 2 拼版，跳页只读取要显示的十条，不遍历或复制整批标签', () => {

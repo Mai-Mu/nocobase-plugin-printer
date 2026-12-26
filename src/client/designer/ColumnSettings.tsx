@@ -1,4 +1,5 @@
 import React from 'react';
+import { Help } from '../Help';
 import { Checkbox, Collapse, Input, InputNumber } from 'antd';
 import { useKitTheme } from '@orchisky/client-kit/client';
 import { useT } from '../locale';
@@ -30,7 +31,7 @@ export function ColumnSettings({
   const body = tableSection(table, false);
   function select(key: string, label: string, options: Record<string, string>, fallback: string, inherited = false) {
     return (
-      <Field label={t(label)}>
+      <Field label={t(label)} hint={key === 'tableSummary' && t('Column.SummaryHint')}>
         <PropertySelect
           aria-label={t(label)}
           allowClear
@@ -207,9 +208,6 @@ export function ColumnSettings({
         )}
         {column.tableSummary && select('tableSummaryAlign', '汇总对齐', align, column.align || body.textAlign, true)}
       </div>
-      {column.tableSummary && (
-        <span style={{ gridColumn: '1/-1', fontSize: 12, color: theme.textSecondary }}>{t('Column.SummaryHint')}</span>
-      )}
       <Collapse
         size="small"
         ghost
@@ -218,10 +216,14 @@ export function ColumnSettings({
         items={[
           {
             key: 'scripts',
-            label: t('单元格函数'),
+            label: (
+              <>
+                {t('单元格函数')}
+                <Help title={t('Column.Args')} />
+              </>
+            ),
             children: (
               <>
-                <p style={{ color: theme.textSecondary, fontSize: 12 }}>{t('Column.Args')}</p>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
                   {hook('cellFormatter')}
                   {hook('cellStyler')}

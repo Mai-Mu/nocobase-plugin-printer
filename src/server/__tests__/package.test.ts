@@ -1,0 +1,236 @@
+/** 必须在任何 import 之前强制 sqlite，否则 .env.dev 的共享 MySQL 会被清库（仓库红线） */
+process.env.DB_DIALECT = 'sqlite';
+process.env.DB_STORAGE = ':memory:';
+delete process.env.DB_DATABASE;
+delete process.env.DB_HOST;
+delete process.env.DB_PORT;
+delete process.env.DB_USER;
+delete process.env.DB_PASSWORD;
+delete process.env.DB_TABLE_PREFIX;
+delete process.env.DB_SCHEMA;
+delete process.env.DB_TEST_PREFIX;
+
+import { mockServer } from '@nocobase/test';
+import * as server from '@nocobase/server';
+import * as actions from '@nocobase/actions';
+import * as dbModule from '@nocobase/database';
+import * as core from '@orchisky/core';
+import { beforeAll, afterAll, describe, it, expect } from 'vitest';
+import { join, resolve, dirname, basename } from 'node:path';
+import { mkdtempSync, mkdirSync, writeFileSync, readdirSync, cpSync, existsSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
+import { integrationTables, tables, mcpTables } from '../tables';
+
+const current = process.env.PRINTER_TEST_PACKAGE;
+const previous = process.env.PRINTER_TEST_PREVIOUS;
+const template = {
+  panels: [
+    {
+      width: 50,
+      height: 50,
+      printElements: [
+        {
+          printElementType: { type: 'text' },
+          options: { field: 'code', title: '箱号', width: 105, height: 20, left: 5, top: 8 },
+        },
+      ],
+    },
+  ],
+};
+
+// 源码工作区没有编译后的宿主 peer 包。只在临时目录将四个外部依赖指向本次实际加载的宿主模块。
+// 安装包按原样解开，打印插件的处理程序、表定义及渲染驱动均从该目录读取。
+describe.runIf(!!current)('校验待交付的安装包', () => {
+  const cache = resolve(__dirname, '../../../.cache');
+  let dir: string;
+  const peerKey = Symbol.for('orchisky-printer-installed-peers');
+  function extract(file: string, part: string) {
+    const dest = join(dir, part);
+    mkdirSync(dest);
+    if (file === 'dist') {
+      const root = resolve(cache, '..');
+      for (const entry of ['package.json', 'dist']) cpSync(join(root, entry), join(dest, entry), { recursive: true });
+    } else {
+      require('tar').x({ cwd: dest, file: resolve(file), sync: true, strict: true });
+    }
+    const pkg = require(join(dest, 'package.json'));
+    expect(pkg.name).toBe('@orchisky/plugin-printer');
+    expect(require(join(dest, 'dist/node_modules/playwright-core/package.json')).version).toBe(
+      pkg.dependencies['playwright-core'],
+    );
+    return dest;
+  }
+  let pkg: string, old: string;
+  beforeAll(() => {
+    mkdirSync(cache, { recursive: true });
+    dir = mkdtempSync(join(cache, 'installed-'));
+    const peers = {
+      '@nocobase/actions': actions,
+      '@nocobase/server': server,
+      '@nocobase/database': dbModule,
+      '@orchisky/core': core,
+    };
+    globalThis[peerKey] = peers;
+    for (const name of Object.keys(peers)) {
+      const item = join(dir, 'node_modules', name);
+      mkdirSync(item, { recursive: true });
+      writeFileSync(
+        join(item, 'index.js'),
+        "module.exports=globalThis[Symbol.for('orchisky-printer-installed-peers')][" + JSON.stringify(name) + '];',
+      );
+    }
+    pkg = extract(current, 'current');
+    if (previous) old = extract(previous, 'previous');
+  }, 30000);
+  afterAll(async () => {
+    delete globalThis[peerKey];
+    // 子进程退出的文件句柄回收在 Windows 上可能晚于 app.destroy()，异步重试以便事件循环继续。
+    if (dir && dirname(dir) === cache && basename(dir).startsWith('installed-') && existsSync(dir))
+      await rm(dir, { recursive: true, force: true, maxRetries: 8, retryDelay: 160 });
+  }, 30000);
+
+  it.runIf(!!previous).each([false, true])(
+    '从上版表定义同步，保留模板、版本和 MCP 设置（下划线 %s）',
+    async (underscored) => {
+      const db = dbModule.mockDatabase({
+        dialect: 'sqlite',
+        storage: ':memory:',
+        tablePrefix: 'isolated_',
+        underscored,
+      });
+      try {
+        const definitions = (root: string) => {
+          const dir = join(root, 'dist/server/collections');
+          return readdirSync(dir)
+            .filter((f) => f.endsWith('.js'))
+            .map((f) => require(join(dir, f)).default);
+        };
+        const earlier = definitions(old);
+        expect(earlier.length).toBeGreaterThan(10);
+        for (const def of earlier) db.collection(def);
+        await db.sync();
+        const entry = await db
+          .getRepository(tables.template)
+          .create({ values: { name: '已发布', code: 'RETAIN', publishedVersion: 3, template, enabled: true } });
+        const archived = {
+          templateId: entry.get('id'),
+          publishedVersion: 3,
+          template,
+          note: '保留旧版',
+          publishedBy: 'tester',
+        };
+        await db.getRepository(tables.templateVersion).create({ values: archived });
+        await db
+          .getRepository(mcpTables.settings)
+          .create({ values: { name: 'global', enabled: true, identity: { target: 'demo.test' } } });
+        const latest = definitions(pkg);
+        const additions = latest.filter((d) => !db.getCollection(d.name));
+        expect(additions.map((d) => d.name).sort()).toEqual(Object.values(integrationTables).sort());
+        for (const def of additions) db.collection(def);
+        await db.sync();
+        await db.sync();
+        for (const name of Object.values(integrationTables)) expect(await db.getRepository(name).count()).toBe(0);
+        expect(
+          (await db.getRepository(tables.template).findOne({ filterByTk: entry.get('id') })).toJSON(),
+        ).toMatchObject({ code: 'RETAIN', publishedVersion: 3, enabled: true, template });
+        expect(
+          (await db.getRepository(tables.templateVersion).findOne({ filter: { publishedVersion: 3 } })).toJSON(),
+        ).toMatchObject(archived);
+        expect((await db.getRepository(mcpTables.settings).findOne({ filterByTk: 'global' })).toJSON()).toMatchObject({
+          enabled: true,
+          identity: { target: 'demo.test' },
+        });
+      } finally {
+        await db.close();
+      }
+    },
+  );
+
+  it('从已解压的 server 入口安装，使用包内驱动完成外部应用试渲染', async () => {
+    const app = mockServer({
+      database: { dialect: 'sqlite', storage: ':memory:' },
+      registerActions: true,
+      acl: true,
+      plugins: [
+        'acl',
+        'error-handler',
+        'field-sort',
+        'users',
+        'ui-schema-storage',
+        'data-source-main',
+        'auth',
+        'data-source-manager',
+        'collection-tree',
+        'system-settings',
+        'client',
+        [
+          join(pkg, 'dist/server/index.js'),
+          { name: '@orchisky/plugin-printer', packageName: join(pkg, 'dist/server/index.js') },
+        ],
+      ],
+    });
+    if (app.db.sequelize.getDialect() !== 'sqlite' || app.db.options.storage !== ':memory:')
+      throw new Error('测试只允许使用内存 SQLite');
+    try {
+      await app.runCommandThrowError('install');
+      await app.runCommandThrowError('start');
+      expect(app.pm.get('@orchisky/plugin-printer').constructor).toBe(require(pkg).default);
+      const root = await app.agent().login(await app.db.getRepository('users').create({ values: { roles: ['root'] } }));
+      const props = { pageUid: 'prPage', blockUid: 'prBlock' };
+      await app.db.getRepository('desktopRoutes').create({
+        values: {
+          type: 'page',
+          schemaUid: props.pageUid,
+          children: [{ type: 'tabs', schemaUid: 'prTab', hidden: true }],
+        },
+      });
+      await app.db.getRepository<any>('uiSchemas').insert({
+        'x-uid': props.pageUid,
+        'x-component': 'Page',
+        properties: {
+          tab: {
+            'x-uid': 'prTab',
+            'x-component': 'Grid',
+            'x-async': true,
+            properties: { block: { 'x-uid': props.blockUid, 'x-component': 'PrinterBlock' } },
+          },
+        },
+      });
+      await app.db
+        .getRepository(tables.templateType)
+        .create({ values: { name: '装箱', code: 'BOX', sourceName: 'boxes', mode: 'DATABASE' } });
+      await app.db.getRepository(tables.template).create({
+        values: {
+          code: 'TEST',
+          name: '测试',
+          enabled: true,
+          template,
+          publishedVersion: 1,
+          typeCode: 'BOX',
+          templateFields: ['code'],
+          requiredFields: ['code'],
+        },
+      });
+      const save = async (kind: string, item: any) => {
+        const res = await root.resource('printer').saveIntegration({ ...props, values: { kind, item } });
+        expect(res.status, JSON.stringify(res.body?.errors)).toBe(200);
+        return res.body.data;
+      };
+      await save('scene', {
+        code: 'PACKAGE',
+        name: '测试',
+        typeCode: 'BOX',
+        enabled: true,
+        input: 'data',
+        dataFields: ['code'],
+        formats: ['png'],
+      });
+      const res = await root.post('/printerApi:render').send({ sceneCode: 'PACKAGE', data: { code: 'SAMPLE' } });
+      expect(res.status, JSON.stringify(res.body?.errors)).toBe(200);
+      expect(Buffer.from(res.body.data.files[0].base64, 'base64').readUInt32BE(16)).toBe(591);
+      expect(await app.db.getRepository(tables.record).count()).toBe(0);
+    } finally {
+      await app.destroy();
+    }
+  }, 90000);
+});

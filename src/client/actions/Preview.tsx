@@ -7,6 +7,9 @@ import { useT } from '../locale';
 import { BusinessPreview } from '../print';
 import { ExportButtons } from '../print/ExportButtons';
 import type { ExportSource } from '../print/export-derive';
+import { Help } from '../Help';
+import type { LabelChoice } from '../../common/serial';
+import { SerialPicker } from './SerialPicker';
 import { displayTitle, Match, previewPages } from './actions-derive';
 import { usePrinterCollections } from '../usePrinter';
 
@@ -61,7 +64,12 @@ export function ChooseTemplate({
   return (
     <Modal
       open
-      title={t('选择打印模板')}
+      title={
+        <>
+          {t('选择打印模板')}
+          <Help title={t('匹配数按模板统计，选择的模板将用于整批记录。')} />
+        </>
+      }
       width={560}
       onCancel={onClose}
       closable={!busy}
@@ -74,7 +82,6 @@ export function ChooseTemplate({
       onOk={() => onSelect(choice)}
     >
       <Space direction="vertical" size={14} style={{ width: '100%', marginBlock: 12 }}>
-        <Typography.Text type="secondary">{t('匹配数按模板统计，选择的模板将用于整批记录。')}</Typography.Text>
         <TemplateSelect selection={{ matches, code: choice, onSelect: setChoice }} disabled={busy} />
         {selected && (
           <Alert
@@ -96,6 +103,9 @@ function valueText(value: unknown) {
 }
 
 interface PreviewProps extends DialogProps {
+  count?: boolean;
+  scene?: boolean;
+  printServer?: boolean;
   items?: ReturnType<typeof previewPages>;
   selection?: Selection;
   error?: string;
@@ -105,6 +115,7 @@ interface PreviewProps extends DialogProps {
   history?: boolean;
   exportSource?: (index: number) => ExportSource;
   onPrint: (index: number) => void;
+  onPrintCurrent?: (choice: LabelChoice) => void;
 }
 
 export function Preview({
@@ -115,16 +126,24 @@ export function Preview({
   collectionName,
   initialPage = 0,
   history,
+  count = true,
+  scene,
+  printServer,
   busy: printing,
   onClose,
   onPrint,
+  onPrintCurrent,
   exportSource,
 }: PreviewProps) {
   const [exporting, setExporting] = useState(false);
   const busy = printing || exporting;
   const ut = useKitTheme();
   const t = useT();
-  const [index, setIndex] = useState(initialPage);
+  const [pageIndex, setIndex] = useState(initialPage);
+  const [bookmark, setBookmark] = useState<LabelChoice>();
+  const position = items?.serial?.locate(bookmark);
+  const chosen = position?.entry;
+  const index = chosen?.page ?? pageIndex;
   const [jump, setJump] = useState<string>();
   const [ready, setReady] = useState(false);
   const current = useMemo(() => items?.at(index), [items, index]);
@@ -136,7 +155,7 @@ export function Preview({
     [item, records, history],
   );
   const layout = item?.category === 'LABEL' && item.layout?.enabled === true ? item.layout : undefined;
-  const unit = items?.joined ? t('Print.Page') : t('记录');
+  const unit = items?.joined ? t('Print.Page') : t(scene && item?.category === 'LABEL' ? '标签' : '记录');
   const parsed = useMemo(() => {
     if (!item) return {};
     try {
@@ -151,6 +170,7 @@ export function Preview({
   const showRecords = records && (multiple || Object.keys(records[0].display).length > 0);
   function select(code: string) {
     if (busy || code === selection.code) return;
+    if (chosen) setBookmark({ id: chosen.id, copy: chosen.copy });
     setReady(false);
     setIndex(0);
     setJump(undefined);
@@ -166,7 +186,32 @@ export function Preview({
     <Modal
       open
       width={960}
-      title={history ? t('历史快照') : t('打印预览')}
+      title={
+        <>
+          {history ? t('历史快照') : t('打印预览')}
+          {printServer && (
+            <Tag color="processing" style={{ marginInlineStart: 8 }}>
+              {t('Helper.Silent')}
+            </Tag>
+          )}
+          {items && (
+            <Help
+              title={
+                (exportSource ? t(history ? 'Export.SingleHistory' : 'Export.Batch') + ' ' : '') +
+                t(
+                  count
+                    ? printServer
+                      ? 'Helper.Count'
+                      : '提交后将记录打印次数，取消浏览器打印不会撤销记录。'
+                    : 'SDK.NoCount',
+                ) +
+                (printServer ? ' ' + t('Helper.Hint') : '') +
+                (chosen ? ' ' + t('Serial.CurrentHint') : '')
+              }
+            />
+          )}
+        </>
+      }
       onCancel={onClose}
       maskClosable={!busy}
       keyboard={!busy}
@@ -182,42 +227,48 @@ export function Preview({
               gap: 12,
             }}
           >
-            <Space>
-              <Button
-                icon={<LeftOutlined />}
-                aria-label={items.joined ? t('Print.Previous') : t('上一条')}
-                disabled={busy || !index}
-                onClick={() => change(index - 1)}
-              />
-              {unit}
-              {items.length > 10 ? (
-                <Input
-                  aria-label={unit}
-                  size="small"
-                  inputMode="numeric"
-                  disabled={busy}
-                  value={jump ?? String(index + 1)}
-                  style={{ width: 74, textAlign: 'center' }}
-                  onFocus={(event) => event.target.select()}
-                  onChange={(event) => setJump(event.target.value.replace(/\D/g, ''))}
-                  onPressEnter={(event) => event.currentTarget.blur()}
-                  onBlur={(event) => {
-                    setJump(undefined);
-                    change(Number(event.target.value) - 1);
-                  }}
+            {chosen ? (
+              <Typography.Text type="secondary">
+                {t('Print.Page')} {index + 1} / {items.length}
+              </Typography.Text>
+            ) : (
+              <Space>
+                <Button
+                  icon={<LeftOutlined />}
+                  aria-label={items.joined ? t('Print.Previous') : t('上一条')}
+                  disabled={busy || !index}
+                  onClick={() => change(index - 1)}
                 />
-              ) : (
-                index + 1
-              )}
-              / {items.length}
-              <Button
-                icon={<RightOutlined />}
-                aria-label={items.joined ? t('Print.Next') : t('下一条')}
-                disabled={busy || index === items.length - 1}
-                onClick={() => change(index + 1)}
-              />
-            </Space>
-            <Space>
+                {unit}
+                {items.length > 10 ? (
+                  <Input
+                    aria-label={unit}
+                    size="small"
+                    inputMode="numeric"
+                    disabled={busy}
+                    value={jump ?? String(index + 1)}
+                    style={{ width: 74, textAlign: 'center' }}
+                    onFocus={(event) => event.target.select()}
+                    onChange={(event) => setJump(event.target.value.replace(/\D/g, ''))}
+                    onPressEnter={(event) => event.currentTarget.blur()}
+                    onBlur={(event) => {
+                      setJump(undefined);
+                      change(Number(event.target.value) - 1);
+                    }}
+                  />
+                ) : (
+                  index + 1
+                )}
+                / {items.length}
+                <Button
+                  icon={<RightOutlined />}
+                  aria-label={items.joined ? t('Print.Next') : t('下一条')}
+                  disabled={busy || index === items.length - 1}
+                  onClick={() => change(index + 1)}
+                />
+              </Space>
+            )}
+            <Space wrap>
               <Button disabled={busy} onClick={onClose}>
                 {t('关闭')}
               </Button>
@@ -228,6 +279,15 @@ export function Preview({
                   disabled={!ready || !!parsed.error || busy}
                   onBusy={setExporting}
                 />
+              )}
+              {chosen && onPrintCurrent && (
+                <Button
+                  icon={<PrinterOutlined />}
+                  disabled={busy || !ready || !!parsed.error}
+                  onClick={() => onPrintCurrent({ id: chosen.id, copy: chosen.copy })}
+                >
+                  {t('Serial.PrintOne')}
+                </Button>
               )}
               <Button
                 type="primary"
@@ -276,6 +336,18 @@ export function Preview({
             </div>
           )}
         </div>
+        {chosen && (
+          <SerialPicker
+            serial={items.serial}
+            group={position.group}
+            index={position.index}
+            busy={busy}
+            choose={(next) => {
+              if (next.page !== index) setReady(false);
+              setBookmark({ id: next.id, copy: next.copy });
+            }}
+          />
+        )}
         {match && match.count < match.total && (
           <Alert
             type="warning"
@@ -333,7 +405,8 @@ export function Preview({
               >
                 {multiple && (
                   <Typography.Text type="secondary">
-                    #{i + 1} {sourceId != null && t('数据 ID') + ' · ' + sourceId}
+                    {chosen?.cell === i && <Tag color="processing">{t('Serial.Current')}</Tag>}#{i + 1}{' '}
+                    {sourceId != null && t('数据 ID') + ' · ' + sourceId}
                   </Typography.Text>
                 )}
                 {Object.entries(display).map(([key, value]) => (
@@ -361,12 +434,6 @@ export function Preview({
               onReady={setReady}
             />
           ))}
-        {items && (
-          <Typography.Text type="secondary">
-            {exportSource && t(history ? 'Export.SingleHistory' : 'Export.Batch') + ' '}
-            {t('提交后将记录打印次数，取消浏览器打印不会撤销记录。')}
-          </Typography.Text>
-        )}
       </div>
     </Modal>
   );

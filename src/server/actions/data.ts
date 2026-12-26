@@ -1,7 +1,8 @@
 import type { Context } from '@nocobase/actions';
 import type { Id } from '../../common/contracts';
 import { denyAccess } from './access';
-import { invalidSource, options, pathName } from './validation';
+import { renderLimits } from '../../common/render';
+import { fail, invalidSource, options, pathName } from './validation';
 
 export function businessTable(ctx: Context, name: string) {
   if (typeof name !== 'string' || name.includes('.') || name.startsWith('o_printer_')) invalidSource(ctx);
@@ -51,15 +52,24 @@ export async function visibleRows(
   name: string,
   ids: Id[],
   paths: string[],
+  mode: { restrictFields?: boolean; serialTable?: string } = {},
   root = true,
 ): Promise<Record<string, any>[]> {
+  const { restrictFields, serialTable } = mode;
   const table = businessTable(ctx, name);
   const key = table.model.primaryKeyAttribute;
   if (root && key !== 'id') invalidSource(ctx);
   const { filter, access } = await listScope(ctx, name, key, ids);
+  // 序列号显示名的回退值只在有字段权限时读取，和正式打印字段分开。
+  const needed = new Set(paths.map((path) => path.split('.')[0]));
+  if (serialTable === name) {
+    needed.add('code');
+    needed.add('barcode');
+  }
   const fields = Object.keys(table.model.rawAttributes).filter(
     (f) =>
       table.getField(f)?.type !== 'password' &&
+      (!restrictFields || f === key || needed.has(f)) &&
       !access.except?.includes(f) &&
       (!access.fields || access.fields.includes(f) || f === key),
   );
@@ -106,10 +116,12 @@ export async function visibleRows(
         ),
       ),
     ];
+    if (serialTable === target.name && subIds.length > renderLimits.records) fail(ctx, 413, 'Export.RecordLimit');
     const data: Record<string, any>[] = subIds.length
-      ? await visibleRows(ctx, target.name, subIds, subpaths, false)
+      ? await visibleRows(ctx, target.name, subIds, subpaths, mode, false)
       : [];
     const byId = new Map(data.map((v) => [String(v[pk]), v]));
+    if (serialTable && subIds.some((id) => !byId.has(String(id)))) denyAccess(ctx);
     const resolve = (value: any) => byId.get(String(value?.[pk])) ?? null;
     for (const row of rows)
       row[field] = Array.isArray(row[field]) ? row[field].map(resolve).filter(Boolean) : resolve(row[field]);

@@ -6,17 +6,24 @@ import { defaults } from '../../print/layout-derive';
 import { drawSheets } from '../../print/sheets';
 import { registerPrinterActions } from '../index';
 import '../BusinessDialog';
+import Configure from '../Configure';
 import type { PrintConfig } from '../actions-derive';
 
 const api = { post: vi.fn(), download: vi.fn() };
 const submitted = vi.fn();
 const refresh = vi.fn();
+const printScene = vi.fn();
+const actionReturn = vi.fn();
+const outputMode = vi.fn();
+const ensure = vi.fn();
+const registered = { printer: { print: printScene, scenes: async () => [] } };
+vi.mock('../../silent/connection', () => ({ ensurePrintHelper: (...args) => ensure(...args) }));
 
 vi.mock('@formily/react', () => ({ useField: () => ({}), useFieldSchema: () => ({ 'x-uid': 'action' }) }));
 vi.mock('@nocobase/client', () => ({
   Plugin: class {},
   Action: ({ onClick, loading }) => (
-    <button disabled={loading} onClick={onClick}>
+    <button disabled={loading} onClick={() => actionReturn(onClick())}>
       执行
     </button>
   ),
@@ -32,13 +39,20 @@ vi.mock('@nocobase/client', () => ({
   usePerformanceTableBlockContext: () => ({ selectedRowData: [{ id: 1 }, { id: 2 }] }),
   useDataBlockRequest: () => ({ refresh }),
   useAPIClient: () => ({}),
+  usePlugin: () => registered,
 }));
 vi.mock('../History', () => ({ History: () => null }));
 vi.mock('../../locale', () => ({ useT: () => String }));
-vi.mock('../../usePrinter', () => ({ usePrinterAPI: () => api, usePrinterCollections: () => [] }));
+vi.mock('../../usePrinter', () => ({
+  usePrinterAPI: () => api,
+  usePrinterCollections: () => [
+    { name: 'items', title: '物料', fields: [{ value: 'code', label: '编码', type: 'string' }] },
+  ],
+}));
 vi.mock('../../print', async () => ({
   ...(await vi.importActual<typeof import('../../print')>('../../print')),
-  printBusiness: async (groups, _t, beforePrint) => {
+  printBusiness: async (groups, _t, beforePrint, printServer) => {
+    outputMode(printServer);
     await beforePrint();
     submitted(groups);
   },
@@ -65,7 +79,12 @@ function prepared(code: string, candidates = matches) {
   return { groups: [group], snapshot: { at: 'now', digest: code }, matches: candidates };
 }
 
-function start(printMode: PrintConfig['printMode'], previewBeforePrint = true) {
+function start(
+  printMode: PrintConfig['printMode'],
+  previewBeforePrint = true,
+  sceneCode?: string,
+  printServer?: boolean,
+) {
   let Action;
   registerPrinterActions({
     addComponents: ({ PrinterAction }) => {
@@ -75,6 +94,8 @@ function start(printMode: PrintConfig['printMode'], previewBeforePrint = true) {
     schemaInitializerManager: { addItem: vi.fn() },
   });
   const printConfig: PrintConfig = {
+    sceneCode,
+    printServer,
     title: '测试',
     typeCode: 't',
     printMode,
@@ -89,6 +110,49 @@ function start(printMode: PrintConfig['printMode'], previewBeforePrint = true) {
   render(<Action printConfig={printConfig} />);
   fireEvent.click(screen.getByText('执行'));
 }
+
+it('场景预览等待用户时立即释放平台 Action 的全屏遮罩，仅锁住当前按钮', async () => {
+  let finish: () => void;
+  printScene.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = () => resolve({ status: 'cancelled' });
+      }),
+  );
+  start('auto', true, 'BOX_PRINT01');
+  await waitFor(() => expect(printScene).toHaveBeenCalledTimes(1));
+  expect(actionReturn).toHaveBeenCalledWith(undefined);
+  expect(screen.getByText('执行')).toHaveProperty('disabled', true);
+  fireEvent.click(screen.getByText('执行'));
+  expect(printScene).toHaveBeenCalledTimes(1);
+  await act(async () => finish());
+  await waitFor(() => expect(screen.getByText('执行')).toHaveProperty('disabled', false));
+  expect(refresh).not.toHaveBeenCalled();
+});
+
+it('按钮绑定场景时按当前表 ID 调用 SDK，取消不刷新，提交后刷新', async () => {
+  printScene.mockResolvedValueOnce({ status: 'cancelled' }).mockResolvedValueOnce({ status: 'submitted' });
+  start('auto', true, 'BOX');
+  await waitFor(() =>
+    expect(printScene).toHaveBeenCalledWith({ sceneCode: 'BOX', recordIds: [1, 2], expectedCollection: 'items' }),
+  );
+  expect(refresh).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('执行'));
+  await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+  expect(api.post).not.toHaveBeenCalled();
+});
+
+it('场景静默打印已记账后助手失败仍刷新，重放不重复刷新', async () => {
+  printScene
+    .mockRejectedValueOnce(Object.assign(new Error('已断开'), { receipt: { replayed: false } }))
+    .mockRejectedValueOnce(Object.assign(new Error('已提交'), { receipt: { replayed: true } }));
+  start('auto', true, 'BOX');
+  await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+  fireEvent.click(screen.getByText('执行'));
+  await waitFor(() => expect(screen.getByText('执行')).toHaveProperty('disabled', false));
+  expect(printScene).toHaveBeenCalledTimes(2);
+  expect(refresh).toHaveBeenCalledOnce();
+});
 
 async function choose(code: string) {
   const box = await screen.findByRole('combobox', { name: '当前模板' });
@@ -117,6 +181,41 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.clearAllMocks();
   api.post.mockReset();
+});
+
+it('序列号预览按工单定位，切换为拼版后仍只打印选中的一张', async () => {
+  api.post.mockImplementation(async (action, input) => {
+    if (action !== 'prepare') return {};
+    return {
+      ...prepared(input.templateCode || 'A'),
+      serial: {
+        labelTitle: '产品号',
+        groups: [
+          { sourceId: 101, title: '工单-1', labels: [{ id: 1, text: 'SN-01' }] },
+          { sourceId: 102, title: '工单-2', labels: [{ id: 2, text: 'SN-02' }] },
+        ],
+      },
+    };
+  });
+  start('auto');
+  await ready();
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Serial.Order' }));
+  fireEvent.click(await screen.findByText('工单-2 (1)'));
+  await screen.findByText('A2');
+  await choose('B');
+  await screen.findByText('B2');
+  await ready();
+  expect(screen.getByText('SN-02')).toBeTruthy();
+  fireEvent.click(screen.getByText('Serial.PrintOne'));
+  await waitFor(() => expect(submitted).toHaveBeenCalledTimes(1));
+  expect(submitted.mock.calls[0][0][0]).toMatchObject({ code: 'B', ids: [2], data: [{ qr: 'B2' }] });
+  expect(api.post).toHaveBeenLastCalledWith(
+    'issue',
+    expect.objectContaining({
+      selection: { id: 2, copy: 1 },
+      snapshot: { at: 'now', digest: 'B' },
+    }),
+  );
 });
 
 it('自动预览直接打开，翻页后切换到拼版，PDF、PNG、打印与提交用同一份新快照', async () => {
@@ -268,10 +367,61 @@ it.each(['auto', 'manual', 'fixed'] as const)('仅一个可选模板时 %s 直�
 it('关闭预览的手动按钮保留选择确认，不自动打印', async () => {
   api.post.mockImplementation(async (action, input) => (action === 'match' ? matches : prepared(input.templateCode)));
   start('manual', false);
-  await screen.findByRole('dialog', { name: '选择打印模板' });
+  await screen.findByRole('dialog', { name: /^选择打印模板/ });
   expect(api.post).toHaveBeenCalledTimes(1);
   await choose('B');
   fireEvent.click(screen.getByText('打印整批'));
   await waitFor(() => expect(submitted).toHaveBeenCalledWith(prepared('B').groups));
   expect(screen.queryByText('打印预览')).toBeNull();
+});
+
+it('普通按钮保存静默方式，打印前预览仍由独立开关决定', async () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addListener: vi.fn(), removeListener: vi.fn() }));
+  const save = vi.fn();
+  api.post.mockResolvedValue({
+    types: [{ name: '物料', code: 't', mode: 'DATABASE', sourceName: 'items' }],
+    templates: [],
+    mappings: [],
+  });
+  const initial: PrintConfig = {
+    title: '物料',
+    printMode: 'auto',
+    typeCode: 't',
+    collectionName: 'items',
+    fieldName: 'id',
+    source: '物料',
+    previewBeforePrint: true,
+    previewFields: [],
+    selectionMode: 'multiple',
+  };
+  render(<Configure initial={initial} collection="items" api={api} onSave={save} onClose={vi.fn()} />);
+  expect(((await screen.findByLabelText('Helper.Browser')) as HTMLInputElement).checked).toBe(true);
+  fireEvent.click(screen.getByLabelText('Helper.Silent'));
+  fireEvent.click(screen.getByText('保存配置'));
+  await waitFor(() => expect(save).toHaveBeenCalledWith({ ...initial, printServer: true }));
+});
+
+it('静默方式预览时不依赖助手，印前关闭不提交，确认后交给所选方式', async () => {
+  api.post.mockImplementation(async () => prepared('A'));
+  start('auto', true, undefined, true);
+  await ready();
+  expect(screen.getByText('Helper.Silent')).toBeTruthy();
+  expect(ensure).not.toHaveBeenCalled();
+  expect(outputMode).not.toHaveBeenCalled();
+  fireEvent.click(button());
+  await waitFor(() => expect(outputMode).toHaveBeenCalledWith(true));
+  expect(submitted).toHaveBeenCalledOnce();
+  expect(refresh).toHaveBeenCalledOnce();
+});
+
+it('普通按钮跳过预览时先检查助手，连接失败不准备、不提交，按钮允许重试', async () => {
+  ensure.mockRejectedValueOnce(new Error('未连接'));
+  api.post.mockImplementation(async () => prepared('A'));
+  start('auto', false, undefined, true);
+  await waitFor(() => expect((screen.getByText('执行') as HTMLButtonElement).disabled).toBe(false));
+  expect(ensure).toHaveBeenCalledOnce();
+  expect(api.post).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('执行'));
+  await waitFor(() => expect(outputMode).toHaveBeenCalledWith(true));
+  expect(api.post.mock.calls.map(([action]) => action)).toEqual(['prepare', 'issue']);
 });

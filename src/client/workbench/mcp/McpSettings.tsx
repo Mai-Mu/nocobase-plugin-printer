@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { Help } from '../../Help';
 import { AimOutlined, ApiOutlined, CodeOutlined, CopyOutlined, KeyOutlined, PlusOutlined } from '@ant-design/icons';
 import { useApp } from '@nocobase/client';
 import { useKitTheme } from '@orchisky/client-kit/client';
@@ -79,7 +80,7 @@ function IdentityFields({
           {t('MCP.Production')}
         </Checkbox>
         {detected && <Typography.Text type="warning">{t('MCP.Detected')}</Typography.Text>}
-        <Typography.Text type="secondary">{t('MCP.CodeHint')}</Typography.Text>
+        <Help title={t('MCP.CodeHint')} />
       </Space>
     </>
   );
@@ -227,7 +228,12 @@ export default function McpSettings({ api, revision }: { api: PrinterAPI; revisi
         <>
           <DrawerSection
             first
-            title={t('MCP.Identity')}
+            title={
+              <>
+                {t('MCP.Identity')}
+                {!saved && <Help title={t('MCP.IdentityRequired')} />}
+              </>
+            }
             icon={<AimOutlined />}
             extra={
               <Space>
@@ -246,11 +252,7 @@ export default function McpSettings({ api, revision }: { api: PrinterAPI; revisi
               </Space>
             }
           >
-            {saved ? (
-              <CurrentTarget identity={saved} />
-            ) : (
-              <Typography.Paragraph type="secondary">{t('MCP.IdentityRequired')}</Typography.Paragraph>
-            )}
+            {saved && <CurrentTarget identity={saved} />}
             <IdentityFields value={draft ?? saved ?? emptyIdentity} disabled={busy} onChange={setDraft} />
             {draft &&
             !normalized &&
@@ -266,7 +268,12 @@ export default function McpSettings({ api, revision }: { api: PrinterAPI; revisi
             ) : null}
           </DrawerSection>
           <DrawerSection
-            title={t('MCP.Service')}
+            title={
+              <>
+                {t('MCP.Service')}
+                <Help title={t('MCP.Scope')} />
+              </>
+            }
             icon={<ApiOutlined />}
             extra={
               <Switch
@@ -279,7 +286,6 @@ export default function McpSettings({ api, revision }: { api: PrinterAPI; revisi
               />
             }
           >
-            <Typography.Paragraph type="secondary">{t('MCP.Scope')}</Typography.Paragraph>
             {examples && (
               <Space.Compact style={{ width: '100%' }}>
                 <Input
@@ -293,7 +299,12 @@ export default function McpSettings({ api, revision }: { api: PrinterAPI; revisi
             )}
           </DrawerSection>
           <DrawerSection
-            title={t('MCP.Keys') + ' · ' + keys.length}
+            title={
+              <>
+                {t('MCP.Keys') + ' · ' + keys.length}
+                <Help title={t(status.enabled ? 'MCP.KeysHint' : 'MCP.Disabled')} />
+              </>
+            }
             icon={<KeyOutlined />}
             extra={
               <Button
@@ -306,9 +317,6 @@ export default function McpSettings({ api, revision }: { api: PrinterAPI; revisi
               </Button>
             }
           >
-            <Typography.Paragraph type="secondary">
-              {t(status.enabled ? 'MCP.KeysHint' : 'MCP.Disabled')}
-            </Typography.Paragraph>
             {(keys.length > 20 || search) && (
               <Input
                 allowClear
@@ -350,11 +358,24 @@ export default function McpSettings({ api, revision }: { api: PrinterAPI; revisi
             )}
           </DrawerSection>
           {examples && saved && (
-            <DrawerSection title={t('MCP.Setup')} icon={<CodeOutlined />}>
+            <DrawerSection
+              title={
+                <>
+                  {t('MCP.Setup')}
+                  <Help
+                    title={
+                      t('MCP.SetupHint', { variable: examples.variable }) +
+                      ' ' +
+                      t('MCP.Usage', { customer: saved.customerName, environment: saved.environmentName })
+                    }
+                  />
+                </>
+              }
+              icon={<CodeOutlined />}
+            >
               <Typography.Paragraph>
                 {t('MCP.Connection')} <Typography.Text code>{examples.serverName}</Typography.Text>
               </Typography.Paragraph>
-              <Typography.Text type="secondary">{t('MCP.SetupHint', { variable: examples.variable })}</Typography.Text>
               <Tabs
                 size="small"
                 items={(['codex', 'claude'] as const).map((client) => ({
@@ -381,9 +402,6 @@ export default function McpSettings({ api, revision }: { api: PrinterAPI; revisi
                   ),
                 }))}
               />
-              <Typography.Text type="secondary">
-                {t('MCP.Usage', { customer: saved.customerName, environment: saved.environmentName })}
-              </Typography.Text>
             </DrawerSection>
           )}
         </>
