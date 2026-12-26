@@ -8,6 +8,8 @@ node_modules/
 /esm/
 /es/
 /coverage/
+# HTTP 示例的本地导出结果可能含业务数据
+printer-output/
 /.cache/
 *.tsbuildinfo
 *.tgz

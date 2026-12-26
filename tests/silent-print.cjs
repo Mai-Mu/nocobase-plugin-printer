@@ -8,7 +8,7 @@ const { build } = require('esbuild');
 const { PDFDocument } = require('pdf-lib');
 const { PNG } = require('pngjs');
 const zxing = require('html5-qrcode/third_party/zxing-js.umd');
-const { startHelper } = require('./helper-server.cjs');
+const { startHelper } = require('./support/helper-server.cjs');
 
 const root = process.env.PRINTER_TEST_HELPER;
 const outputs = path.resolve(__dirname, '../.cache/silent-output');
@@ -71,8 +71,8 @@ async function run(t) {
     },
     define: { 'process.env.NODE_ENV': '"production"' },
     alias: {
-      '@nocobase/client': path.join(__dirname, 'client-adapter.ts'),
-      '@formily/react': path.join(__dirname, 'client-adapter.ts'),
+      '@nocobase/client': path.join(__dirname, 'support/client-adapter.ts'),
+      '@formily/react': path.join(__dirname, 'support/client-adapter.ts'),
       '@orchisky/client-kit/client': path.resolve(__dirname, '../../client-kit/src/client/index.ts'),
     },
     target: 'es2020',

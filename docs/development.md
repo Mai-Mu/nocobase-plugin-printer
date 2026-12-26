@@ -1,6 +1,6 @@
 # 开发与测试
 
-[返回 README](../README.md) · [从源码构建](../README.md#从源码构建) · [目录导航](#目录导航) · [验证命令](#验证命令) · [首次打开编辑器的性能对照](#首次打开编辑器的性能对照)
+[返回 README](../README.md) · [从源码构建](operations.md#从源码构建) · [目录导航](#目录导航) · [验证命令](#验证命令) · [首次打开编辑器的性能对照](#首次打开编辑器的性能对照)
 
 以下路径以插件仓库为起点，构建和测试命令在定制 NocoBase 宿主根目录运行。
 
@@ -33,12 +33,14 @@
 | [src/server](../src/server) | 插件生命周期、资源、权限检查、集合和升级迁移 |
 | [src/server/actions/integration](../src/server/actions/integration) | 场景配置、平台身份、匹配与提交、请求去重、结果校验 |
 | [src/server/actions/serial.ts](../src/server/actions/serial.ts)、[src/common/serial.ts](../src/common/serial.ts) | 校验工单关联、按权限展开序列号、预览分组与单张选择 |
-| [接口契约](openapi.json)、[联调模板](examples/BOX_PRINT.json) | 两类调用身份、11 个动作的请求与响应、可导入的 50 mm 标签 |
+| [接口契约](openapi.json)、[联调模板](examples/BOX_PRINT.json) | 平台 SDK 和第三方 HTTP 接口共 11 个动作的请求与响应、可导入的 50 mm 标签 |
 | [templates.ts](../src/server/actions/templates.ts)、[version-store.ts](../src/server/actions/version-store.ts) | 模板草稿、正式发布、乐观锁、历史恢复和归档校验 |
 | [snapshots.ts](../src/server/actions/snapshots.ts) | 打印快照去重、完整性检查和补打读取 |
 | [导出入口](../src/server/actions/render.ts)、[队列](../src/server/render-queue.ts) | 权限、业务取数、输出限制、排队和进程回收 |
 | [renderer/worker.cjs](../renderer/worker.cjs)、[renderer/page.ts](../renderer/page.ts) | 启动浏览器并生成文件，浏览器内的页面复用插件排版代码 |
 | [src/server/mcp](../src/server/mcp) | Streamable HTTP、专用密钥、标签编译和草稿去重 |
+| [docs/operations.md](operations.md) | 构建与升级、打印记录、补打、主库集合和常见问题 |
+| [SDK 目录](../sdk/README.md)、[打印场景](scenes.md) | 场景配置、联调样例、Web、Android 和第三方 API 接入 |
 | [docs/business.md](business.md) | 销售订单示例、业务表映射、匹配与选版规则 |
 | [docs/export.md](export.md) | 下载入口、平台接口、安装条件和资源限制 |
 | [docs/changelog.md](changelog.md) | 按日期查看已交付的变更和升级注意事项 |
@@ -49,6 +51,8 @@
 | [src/locale](../src/locale) | 简体中文和英文资源 |
 | [模板管理测试](../src/client/workbench/__tests__)、[业务操作测试](../src/client/actions/__tests__) | 模板库、编辑器、发布历史、预览内选版、历史补打 |
 | [服务端测试](../src/server/__tests__) | 集合与迁移、接口权限、打印归档、MCP 和渲染队列 |
+| [tests/support](../tests/support) | 浏览器联调页面、平台适配、OpenAPI 校验和模拟工位。由回归脚本和服务端集成用例加载 |
+| [tests/silent-print.cjs](../tests/silent-print.cjs) | PrintHelper 3.0 连接、纸页分包、打印顺序与错误处理 |
 | [tests/export.cjs](../tests/export.cjs) | 校验安装包驱动、五列拼版、PDF 尺寸、PNG 分辨率及预览与导出的文字换行 |
 | [tests/qr-preview.cjs](../tests/qr-preview.cjs) | Chrome 微型 QR Code 与 Data Matrix 的预览、拼版和打印裁切 |
 | [tests/document-print.cjs](../tests/document-print.cjs) | Chrome 单据页脚、明细排序及换页、合计与小计、时区、打印提交顺序 |
@@ -88,13 +92,13 @@ $env:PRINTER_TEST_BATCH = '1'
 node --test packages/plugins/@orchisky/plugin-printer/tests/silent-print.cjs
 ```
 
-[模拟工位](../tests/helper-server.cjs)加载助手原有的 Socket.IO 处理器和打印方法，模拟 Electron 窗口、系统打印机和日志。Chrome 只接入本次测试的回环随机端口。测试覆盖微型二维码、Data Matrix、A4 页眉页脚、混合尺寸、试印、拒绝和断线。批量开关增加 1,000 张拼版及分包校验。诊断样张放在 `.cache/silent-output`。服务端场景集成测试同时指定 `PRINTER_TEST_HELPER` 和 `PRINTER_TEST_UI=1` 时，额外验证配置、预览、Web SDK、序列号和回执重放。结束后清除这三个测试环境变量。实际驱动走纸须由工位单独试印。
+[模拟工位](../tests/support/helper-server.cjs)加载助手原有的 Socket.IO 处理器和打印方法，模拟 Electron 窗口、系统打印机和日志。Chrome 只接入本次测试的回环随机端口。测试覆盖微型二维码、Data Matrix、A4 页眉页脚、混合尺寸、试印、拒绝和断线。批量开关增加 1,000 张拼版及分包校验。诊断样张放在 `.cache/silent-output`。服务端场景集成测试同时指定 `PRINTER_TEST_HELPER` 和 `PRINTER_TEST_UI=1` 时，额外验证配置、预览、Web SDK、序列号和回执重放。结束后清除这三个测试环境变量。实际驱动走纸须由工位单独试印。
 
 浏览器测试使用模拟数据，不连接业务库或打印机。微型标签用例在 125% 显示缩放下比对 5 mm 试打印截图与二维码 SVG。五列拼版用例使用 10,003 条模拟数据检查首尾页按需读取，并将整批输出的 8 个示例码与原始码图逐点比较。
 
 前端用例覆盖模板解析、字段绑定、设计器、拼版及多画板输出。服务端用例覆盖集合登记、升级、权限、模板版本、业务取数、打印计数和补打。MCP 用例覆盖多实例配置、目标核对、生产确认、权限撤销、草稿去重、文字对齐和设计器链接。交付前还应在目标环境用低权限账号核对业务按钮，并用实际打印机验证尺寸和扫码率。
 
-源码仓库忽略 `node_modules/`、`dist/`、生成的运行时、环境文件和本机数据库。修改打印引擎依赖后重新构建，让 `beforeBuild` 刷新运行时。不要手工编辑生成文件。
+源码仓库忽略 `node_modules/`、`dist/`、生成的运行时、环境文件、本机数据库和 HTTP 示例的 `printer-output/`。宿主按 `package.json` 的 `files` 打包，新增 HTTP 示例时请同步维护文件清单和安装包测试，避免将本地出图结果带入安装包。修改打印引擎依赖后重新构建，让 `beforeBuild` 刷新运行时。不要手工编辑生成文件。
 
 QuickJS 通过 `/ffi` 和 `/emscripten-module` 两个公开子路径按需加载，避免宿主再次压缩默认入口时损坏内嵌的 WASM。标准构建会在生成安装包前检查前端脚本语法。升级 QuickJS 或构建工具后，请用新包试印包含格式化函数和样式函数的模板。
 
@@ -120,7 +124,7 @@ yarn test:server "$p/src/server/__tests__/integration.test.ts"
 - `PRINTER_TEST_WEB_PACKAGE` 可指向离线安装后的 `node_modules/@orchisky/printer-sdk` 目录。不设置则直接使用网页 SDK 源码。
 - `PRINTER_TEST_SAMPLES` 将 HTTP 示例返回的 PNG 与 PDF 放到 `.cache/samples`。测试用例同时校验 [OpenAPI](openapi.json) 与宿主实际请求和响应。
 - `PRINTER_TEST_JVM` 指向离线脚本的运行参数文件。在回环地址启用临时服务，由编译的 Android SDK 使用内存用户完成端到端请求。
-- `PRINTER_TEST_PACKAGE` 和 `PRINTER_TEST_PREVIOUS` 分别设为可信的新旧安装包绝对路径，再执行 `yarn test:server "$p/src/server/__tests__/package.test.ts"`。测试会在临时目录解包，提供宿主已加载的 peer 模块，校验新增集合、保留原数据以及新装后的真实 PNG 响应。旧包应为第二期版本。
+- `PRINTER_TEST_PACKAGE` 和 `PRINTER_TEST_PREVIOUS` 分别设为可信的新旧安装包绝对路径，再执行 `yarn test:server "$p/src/server/__tests__/package.test.ts"`。测试会在临时目录解包，提供宿主已加载的 peer 模块，校验文档及 HTTP 示例文件清单、新增集合、保留原数据以及新装后的真实 PNG 响应。旧包应为第二期版本。
 
 ### 预览与导出回归
 
@@ -132,7 +136,7 @@ yarn test:server "$p/src/server/__tests__/integration.test.ts"
 
 1. 在隔离库发布 V1 并生成业务预览。只保存草稿时，该预览仍可提交。用另一条记录预览后发布 V2，旧预览应被拦截，计数和记录不变。
 2. 将 V1 恢复为草稿并发布成 V3。检查 V1、V2 仍可查看，V3 与 V1 的版式相同时，V1 的旧预览也不能提交。补打 V1 记录应按原快照输出。
-3. 升级测试覆盖驼峰和下划线列名、分批迁移、失败重试及旧快照校验。使用真实数据库演练前，按[从旧版升级](../README.md#从旧版升级)备份。
+3. 升级测试覆盖驼峰和下划线列名、分批迁移、失败重试及旧快照校验。使用真实数据库演练前，按[从旧版升级](operations.md#从旧版升级)备份。
 
 ## 首次打开编辑器的性能对照
 

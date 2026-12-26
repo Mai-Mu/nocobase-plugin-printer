@@ -553,7 +553,7 @@ describe('打印场景与开发接口', () => {
   it.runIf(process.env.PRINTER_TEST_CHROME === '1')(
     'OpenAPI 的 11 个操作与宿主实际响应和请求示例一致',
     async () => {
-      const { check, done } = require('../../../tests/openapi.cjs').createCheck();
+      const { check, done } = require('../../../tests/support/openapi.cjs').createCheck();
 
       const before = await count();
       const doc = { sceneCode: scene.code, data: { code: 'SAMPLE', pieces: 1 } };
@@ -584,7 +584,7 @@ describe('打印场景与开发接口', () => {
   it.runIf(process.env.PRINTER_TEST_UI === '1')(
     '浏览器校验工作台调试、切换模板、取消和响应式布局',
     async () => {
-      const testBrowser = require('../../../tests/integration-browser.cjs');
+      const testBrowser = require('../../../tests/support/integration-browser.cjs');
       const before = await count();
       let issued: any;
       const serialJobs = [];

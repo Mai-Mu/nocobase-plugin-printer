@@ -3,11 +3,11 @@ import { createRoot } from 'react-dom/client';
 import { ConfigProvider, Button, Space, Card } from 'antd';
 import zh from 'antd/locale/zh_CN';
 import { app, t } from './client-adapter';
-import { createPrinter } from '../src/client/sdk/service';
-import { PrinterProvider } from '../src/client/sdk/Provider';
-import { registerPrinterActions } from '../src/client/actions';
-import { PrinterButton } from '../sdk/web';
-import Integration from '../src/client/workbench/integration';
+import { createPrinter } from '../../src/client/sdk/service';
+import { PrinterProvider } from '../../src/client/sdk/Provider';
+import { registerPrinterActions } from '../../src/client/actions';
+import { PrinterButton } from '../../sdk/web';
+import Integration from '../../src/client/workbench/integration';
 
 let SceneAction;
 registerPrinterActions({

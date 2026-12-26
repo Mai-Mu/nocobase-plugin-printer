@@ -1,7 +1,7 @@
 // 按随包 OpenAPI 的请求、响应 schema 核对联调用例，避免文档和三个入口各自漂移。
 const assert = require('node:assert/strict');
 const Ajv = require('ajv');
-const spec = require('../docs/openapi.json');
+const spec = require('../../docs/openapi.json');
 
 function createCheck() {
   const seen = new Set();

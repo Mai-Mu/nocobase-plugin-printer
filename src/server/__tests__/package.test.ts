@@ -89,6 +89,13 @@ describe.runIf(!!current)('校验待交付的安装包', () => {
       await rm(dir, { recursive: true, force: true, maxRetries: 8, retryDelay: 160 });
   }, 30000);
 
+  it.runIf(current !== 'dist')('安装包保留联调文档，HTTP 示例目录不夹带本地输出', () => {
+    for (const file of ['README.md', 'docs/operations.md', 'docs/openapi.json', 'sdk/README.md']) {
+      expect(existsSync(join(pkg, file)), file).toBe(true);
+    }
+    expect(readdirSync(join(pkg, 'sdk/http')).sort()).toEqual(['example.json', 'printer.cjs', 'records.json']);
+  });
+
   it.runIf(!!previous).each([false, true])(
     '从上版表定义同步，保留模板、版本和 MCP 设置（下划线 %s）',
     async (underscored) => {

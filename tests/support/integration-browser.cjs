@@ -6,7 +6,7 @@ const esbuild = require('esbuild');
 const assert = require('node:assert/strict');
 
 module.exports = async function testBrowser(request) {
-  const root = path.resolve(__dirname, '..');
+  const root = path.resolve(__dirname, '../..');
   const target = path.join(root, '.cache', 'screens');
   fs.mkdirSync(target, { recursive: true });
   const built = await esbuild.build({
@@ -21,7 +21,7 @@ module.exports = async function testBrowser(request) {
           {
             name: 'installed-printer-sdk',
             setup(builder) {
-              builder.onResolve({ filter: /^\.\.\/sdk\/web$/ }, () => ({
+              builder.onResolve({ filter: /^\.\.\/\.\.\/sdk\/web$/ }, () => ({
                 path: require.resolve(path.resolve(process.env.PRINTER_TEST_WEB_PACKAGE)),
               }));
             },
@@ -55,7 +55,7 @@ module.exports = async function testBrowser(request) {
   };
   try {
     if (process.env.PRINTER_TEST_HELPER) {
-      helper = await require(path.join(root, 'tests/helper-server.cjs')).startHelper(process.env.PRINTER_TEST_HELPER);
+      helper = await require('./helper-server.cjs').startHelper(process.env.PRINTER_TEST_HELPER);
       await helper.isolate(page);
     } else {
       await page.routeWebSocket('**', (socket) => socket.close());

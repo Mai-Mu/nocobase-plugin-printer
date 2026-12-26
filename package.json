@@ -8,9 +8,12 @@
   "files": [
     "dist",
     "docs",
+    "sdk/README.md",
     "sdk/web",
     "sdk/android/src/main",
-    "sdk/http",
+    "sdk/http/printer.cjs",
+    "sdk/http/example.json",
+    "sdk/http/records.json",
     "skills/orchisky-printer-label",
     "build.config.js",
     "client.js",

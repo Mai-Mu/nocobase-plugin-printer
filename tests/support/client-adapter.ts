@@ -1,6 +1,6 @@
 import React from 'react';
 import { Button } from 'antd';
-import zh from '../src/locale/zh-CN.json';
+import zh from '../../src/locale/zh-CN.json';
 export class Plugin {}
 export const t = (key: string, values?: any) =>
   (zh[key] ?? key).replace(/{{(\w+)}}/g, (raw, param) => values?.[param] ?? raw);

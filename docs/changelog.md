@@ -1,6 +1,6 @@
 # 打印插件更新记录
 
-[返回 README](../README.md) · [升级说明](../README.md#从旧版升级) · [后续计划](roadmap.md)
+[返回 README](../README.md) · [升级说明](operations.md#从旧版升级) · [后续计划](roadmap.md)
 
 日期按功能变更记录。文中的 V1、V2 指单个打印模板的发布版本，与插件安装包的版本号分开。
 
