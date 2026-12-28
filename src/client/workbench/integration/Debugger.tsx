@@ -5,13 +5,26 @@ import { DownloadOutlined, PlayCircleOutlined, SearchOutlined } from '@ant-desig
 import { useKitTheme } from '@orchisky/client-kit/client';
 import { Help } from '../../Help';
 import { inputCollection, type PrintInput, type Scene } from '../../../common/integration';
-import { exportDpis } from '../../../common/render';
-import type { FileResult, Matches } from '../../../../sdk/web/types';
+import { exportDpis, type OutputFormat, type RenderPage } from '../../../common/render';
+import type { Match } from '../../actions/actions-derive';
+import { newRequestId } from '../../scene/request-id';
 import { useT } from '../../locale';
 import { codeOptions, selectProps } from '../../fields-derive';
 import { errorText } from '../../library-derive';
 import { Copy } from './shared';
 import { examples, sample, readExample } from './examples';
+
+type Matches = { matches: Match[] };
+type FileResult = {
+  jobId: string;
+  format: OutputFormat;
+  mimeType: string;
+  pageCount: number;
+  templates: { code: string; publishedVersion?: number }[];
+  pages: RenderPage[];
+  files: { name: string; base64: string }[];
+  warning?: string;
+};
 
 export function Debugger({ scenes, initialScene }: { scenes: Scene[]; initialScene?: string }) {
   const t = useT();
@@ -42,7 +55,6 @@ function Console({ scene }: { scene: Scene }) {
   const t = useT();
   const ut = useKitTheme();
   const client = useAPIClient();
-  const app = useApp();
   const [records, setRecords] = useState(scene.input !== 'data');
   const [text, setText] = useState(records ? '' : sample(scene));
   const [template, setTemplate] = useState<string>();
@@ -76,7 +88,6 @@ function Console({ scene }: { scene: Scene }) {
       return undefined;
     }
   }, [scene, records, text, template, fmt, scope, dpi]);
-  const snippets = input && examples(input, app.getApiUrl('printerApi:render'), app.getName());
   async function send(action: 'match' | 'render') {
     if (active.current) return;
     reset();
@@ -92,7 +103,7 @@ function Console({ scene }: { scene: Scene }) {
       const { output, ...values } = input;
       const reply = await client.request<{ data: FileResult | Matches }>({
         method: 'post',
-        url: 'printerSdk:' + action,
+        url: 'printerScene:' + action,
         timeout: 105000,
         signal: ctrl.signal,
         skipNotify: true,
@@ -267,45 +278,93 @@ function Console({ scene }: { scene: Scene }) {
           )}
         </div>
       </div>
-      <div style={{ marginTop: 20 }}>
+      <Examples input={input} canRender={canRender} />
+    </>
+  );
+}
+
+function Examples({ input, canRender }: { input?: PrintInput; canRender: boolean }) {
+  const t = useT();
+  const ut = useKitTheme();
+  const app = useApp();
+  const [action, setAction] = useState<'render' | 'submit'>('render');
+  const method = canRender ? action : 'match';
+  const body = useMemo(() => {
+    if (!input) return;
+    if (method === 'match') {
+      const { output, templateCode, ...source } = input;
+      return source;
+    }
+    return method === 'submit' ? { ...input, requestId: newRequestId('example') } : input;
+  }, [input, method]);
+  const snippets = body && examples(body, app.getApiUrl('printerApi:' + method), app.getName());
+  return (
+    <div style={{ marginTop: 20 }}>
+      <Space wrap style={{ width: '100%', justifyContent: 'space-between' }}>
         <Space wrap>
           <Typography.Text strong>{t('SDK.Examples')}</Typography.Text>
           <Help title={t('SDK.ExampleHint')} />
+          {snippets && canRender && (
+            <Radio.Group
+              size="small"
+              optionType="button"
+              value={action}
+              onChange={(event) => setAction(event.target.value)}
+              options={[
+                { value: 'render', label: t('SDK.RenderExample') },
+                { value: 'submit', label: t('SDK.SubmitExample') },
+              ]}
+            />
+          )}
         </Space>
-        {!snippets ? (
-          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('SDK.FillExample')} />
-        ) : (
+        {snippets && (
+          <Space wrap>
+            <Copy text={snippets.HTTP} label={t('SDK.CopyHTTP')} />
+            <Copy text={snippets.cURL} label={t('SDK.CopyCurl')} />
+          </Space>
+        )}
+      </Space>
+      {!snippets ? (
+        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('SDK.FillExample')} />
+      ) : (
+        <>
+          <div style={{ marginTop: 8 }}>
+            <Typography.Text type={method === 'submit' ? 'warning' : 'secondary'}>
+              {t(
+                method === 'submit'
+                  ? 'SDK.SubmitExampleHint'
+                  : method === 'match'
+                    ? 'SDK.MatchExampleHint'
+                    : 'SDK.RenderExampleHint',
+              )}
+            </Typography.Text>
+          </div>
           <Tabs
             size="small"
             items={Object.entries(snippets).map(([key, code]) => ({
               key,
               label: key,
               children: (
-                <div style={{ position: 'relative' }}>
-                  <div style={{ position: 'absolute', insetInlineEnd: 8, top: 8 }}>
-                    <Copy text={code} label={t('SDK.Copy')} />
-                  </div>
-                  <pre
-                    style={{
-                      borderRadius: ut.radiusSm,
-                      fontFamily: ut.fontMono,
-                      whiteSpace: 'pre-wrap',
-                      overflowWrap: 'anywhere',
-                      padding: '14px 100px 14px 12px',
-                      background: ut.surfaceSubtle,
-                      maxHeight: 340,
-                      overflow: 'auto',
-                    }}
-                  >
-                    {code}
-                  </pre>
-                </div>
+                <pre
+                  style={{
+                    borderRadius: ut.radiusSm,
+                    fontFamily: ut.fontMono,
+                    whiteSpace: 'pre-wrap',
+                    overflowWrap: 'anywhere',
+                    padding: 14,
+                    background: ut.surfaceSubtle,
+                    maxHeight: 340,
+                    overflow: 'auto',
+                  }}
+                >
+                  {code}
+                </pre>
               ),
             }))}
           />
-        )}
-      </div>
-    </>
+        </>
+      )}
+    </div>
   );
 }
 
@@ -315,7 +374,6 @@ function Output({ result }: { result: FileResult }) {
   const [url, setUrl] = useState<string>();
   const file = result.files[page - 1];
   const size = result.pages[page - 1];
-  const pdf = result.format === 'pdf';
   useEffect(() => {
     const bytes = Uint8Array.from(atob(file.base64), (c) => c.charCodeAt(0));
     const link = URL.createObjectURL(new Blob([bytes], { type: result.mimeType }));
@@ -334,7 +392,9 @@ function Output({ result }: { result: FileResult }) {
       </Space>
       {result.warning && <Alert type="warning" showIcon message={result.warning} />}
       {url &&
-        (pdf ? (
+        (result.format === 'html' ? (
+          <iframe title="HTML" sandbox="" src={url} style={{ border: 0, width: '100%', height: 350 }} />
+        ) : result.format === 'pdf' ? (
           <iframe title="PDF" src={url} style={{ border: 0, width: '100%', height: 350 }} />
         ) : (
           <img
@@ -358,7 +418,9 @@ function Output({ result }: { result: FileResult }) {
           {result.pageCount} {t('SDK.Pages')} · {size.width} × {size.height} mm{' '}
           {size.widthPx && ' · ' + size.widthPx + ' × ' + size.heightPx + ' px'}
         </Typography.Text>
-        <Typography.Text type="secondary">{result.jobId}</Typography.Text>
+        <Typography.Text type="secondary" style={{ overflowWrap: 'anywhere' }}>
+          {t('SDK.PreviewJob')} <span>{result.jobId}</span>
+        </Typography.Text>
       </Space>
     </>
   );

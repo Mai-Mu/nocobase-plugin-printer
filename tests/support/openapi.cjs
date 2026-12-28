@@ -1,9 +1,13 @@
-// 按随包 OpenAPI 的请求、响应 schema 核对联调用例，避免文档和三个入口各自漂移。
+// 按随包 OpenAPI 的请求、响应 schema 核对联调用例，避免文档和接口实现各自漂移。
 const assert = require('node:assert/strict');
 const Ajv = require('ajv');
 const spec = require('../../docs/openapi.json');
 
 function createCheck() {
+  assert.deepEqual(
+    Object.keys(spec.paths).sort(),
+    ['match', 'render', 'status', 'submit'].map((action) => '/printerApi:' + action),
+  );
   const seen = new Set();
   const validators = new Map();
   const ajv = new Ajv({ nullable: true, allErrors: true });

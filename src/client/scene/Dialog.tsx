@@ -1,23 +1,18 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { PrinterAPI } from '../../common/contracts';
-import type { SceneInfo, Receipt, Match } from '../../../sdk/web/types';
+import type { PublicScene } from '../../common/integration';
 import { printBusiness } from '../print';
 import { ensurePrintHelper } from '../silent/connection';
 import { errorText } from '../library-derive';
 import { useT } from '../locale';
 import { ChooseTemplate } from '../actions/Preview';
 import BusinessDialog from '../actions/BusinessDialog';
-import type { PreparedJob, PrintRequest } from '../actions/actions-derive';
-import type { Runtime, Invocation } from './service';
-
-function newRequestId() {
-  return (
-    'web-' + Array.from(crypto.getRandomValues(new Uint8Array(16)), (v) => v.toString(16).padStart(2, '0')).join('')
-  );
-}
+import type { Match, PreparedJob, PrintRequest } from '../actions/actions-derive';
+import type { Runtime, Invocation, Receipt } from './service';
+import { newRequestId } from './request-id';
 
 type Selection = {
-  scene: SceneInfo;
+  scene: PublicScene;
   request: PrintRequest;
   matches: Match[];
   api: PrinterAPI;
@@ -40,7 +35,7 @@ export default function Dialog({ call, runtime, close }: { call: Invocation; run
       call.reject(Object.assign(new Error(errorText(error)), { cause: error }));
     };
     async function start() {
-      const { scene, matches } = await runtime.printer.match(input, signal);
+      const { scene, matches } = await runtime.post<{ scene: PublicScene; matches: Match[] }>('match', input, signal);
       if (signal.aborted) return;
       const manual = scene.printMode === 'manual';
       if (manual && !matches.length) throw new Error(t('SDK.NoCommon'));
@@ -49,12 +44,11 @@ export default function Dialog({ call, runtime, close }: { call: Invocation; run
         typeCode: scene.typeCode,
         printMode: scene.printMode,
         source: scene.code,
-        ids: input.recordIds || [],
-        previewFields: input.recordIds ? scene.previewFields : [],
-        templateCode: input.templateCode ?? (manual && scene.preview ? matches[0]?.code : undefined),
+        ids: input.recordIds,
+        previewFields: scene.previewFields,
+        templateCode: manual && scene.preview ? matches[0]?.code : undefined,
       };
       const { requestId, ...base } = input;
-      // 类型/模板简写只用于首次定位。后续选择不能跳到另一条恰好版本号相同的场景。
       const values = (choice: PrintRequest) => ({
         ...base,
         sceneCode: scene.code,
@@ -83,7 +77,7 @@ export default function Dialog({ call, runtime, close }: { call: Invocation; run
         lock.current = true;
         setBusy(true);
         let receipt: Receipt;
-        const id = requestId ?? newRequestId();
+        const id = requestId ?? newRequestId('web');
         try {
           if (!prepared && scene.printServer === true) await ensurePrintHelper(t);
           signal.throwIfAborted();
@@ -118,8 +112,7 @@ export default function Dialog({ call, runtime, close }: { call: Invocation; run
           call.reject(Object.assign(new Error(text), { requestId: id, receipt, cause: error }));
         }
       }
-      if (scene.preview || (manual && !input.templateCode))
-        setJob({ scene: { ...scene, count: scene.count && !!input.recordIds }, request: draft, matches, api, issue });
+      if (scene.preview || manual) setJob({ scene, request: draft, matches, api, issue });
       else await issue(draft);
     }
     void start().catch(fail);

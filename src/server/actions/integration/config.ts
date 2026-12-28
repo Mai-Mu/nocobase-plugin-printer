@@ -3,7 +3,7 @@ import type { Context } from '@nocobase/actions';
 import { withTransaction } from '@orchisky/core';
 import { integrationCode, type Scene } from '../../../common/integration';
 import { isV1 } from '../../../common/template-protocol';
-import { exportDpis } from '../../../common/render';
+import { exportDpis, outputFormats } from '../../../common/render';
 import { integrationTables as db, tables } from '../../tables';
 import { readSerialConfig } from '../serial';
 import { businessTable, checkPath } from '../data';
@@ -97,8 +97,8 @@ async function readScene(ctx: Context, input: any, code: string, revision: numbe
     if (type.mode === 'MODEL' && !(await fieldMapping(ctx, typeCode, collectionName)).length) invalidSource(ctx);
     for (const field of [...previewFields, copiesField].filter(Boolean)) checkPath(ctx, collectionName, field);
   }
-  const formats = list(ctx, input.formats ?? ['png', 'pdf']) as Scene['formats'];
-  if (formats.some((f) => f !== 'pdf' && f !== 'png')) fail(ctx, 400, 'SDK.Formats');
+  const formats = list(ctx, input.formats ?? outputFormats) as Scene['formats'];
+  if (formats.some((f) => !outputFormats.includes(f))) fail(ctx, 400, 'SDK.Formats');
   if (input.serial && inputMode !== 'records') fail(ctx, 400, 'Serial.RecordsOnly');
   const serial = input.serial ? readSerialConfig(ctx, collectionName, input.serial) : undefined;
   return {

@@ -232,15 +232,15 @@
 将插件解压，在包含 `package.json` 的插件根目录运行以下命令。已构建的安装包只需要 Node.js 18 或以上，无需浏览器、数据库或安装开发依赖。输出每个模板的画板数、元素数、取数字段和必填字段。失败时打印错误原因和路径并以非零状态退出。校验不运行模板脚本，也不出纸。
 
 ```sh
-node sdk/template/check.cjs
-node sdk/template/check.cjs docs/examples/BOX_PRINT.json docs/examples/DELIVERY_NOTE.json
+node tools/template/check.cjs
+node tools/template/check.cjs docs/examples/BOX_PRINT.json docs/examples/DELIVERY_NOTE.json
 ```
 
 省略文件名时同时验证四套内置模板与本文的两个完整样例。配套的 `*.data.json` 和 `*.layout.json` 由各自的数据或拼版入口接收。集成时可使用 [TemplateV1 类型](template-v1.d.ts)。类型检查覆盖结构，数字范围和语义关系由运行时校验。
 
 ### 离线试排
 
-在解压的插件根目录运行 `node sdk/template/preview.cjs preview.html`，选择尚不存在的输出文件名。生成的 HTML 可单独复制，在 Chrome 或 Edge 中双击打开。源码目录须先完成插件构建，生成器会直接读取本次构建的 `dist/server/renderer/page.js`。
+在解压的插件根目录运行 `node tools/template/preview.cjs preview.html`，选择尚不存在的输出文件名。生成的 HTML 可单独复制，在 Chrome 或 Edge 中双击打开。源码目录须先完成插件构建，生成器会直接读取本次构建的 `dist/server/renderer/page.js`。
 
 1. 选择交货、装箱、五列微标或 A4 送货单。试排自定义版式时先选对应的标签或单据类型。单标签不需要拼版时，将拼版页签设为 `null`。
 2. 分别粘贴或打开模板、数据及拼版 JSON，按 Ctrl + Enter 或 Command + Enter 重新排版。翻页检查内容，使用下载按钮保存各页签。刷新或关闭页面将丢弃未保存的修改。

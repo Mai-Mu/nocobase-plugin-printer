@@ -2,8 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { CheckOutlined } from '@ant-design/icons';
 import { Alert, Button, Drawer, Form, Input, Radio, Select, Space, Spin, Switch, Typography } from 'antd';
 import { useKitTheme } from '@orchisky/client-kit/client';
-import { usePlugin } from '@nocobase/client';
-import type { Printer, SceneInfo } from '../../../sdk/web/types';
+import { useScenePrinter } from '../scene/Provider';
+import type { PublicScene } from '../../common/integration';
 import type { PrinterAPI, Settings } from '../../common/contracts';
 import { useT } from '../locale';
 import { errorText } from '../library-derive';
@@ -39,14 +39,14 @@ export default function Configure({ collection, api, initial, onSave, onClose }:
   const [form] = Form.useForm<PrintConfig & { serialOn: boolean }>();
   const path = Form.useWatch('fieldName', form);
   const serialOn = Form.useWatch('serialOn', form);
-  const plugin = usePlugin<{ printer: Printer }>('@orchisky/plugin-printer');
-  const [scenes, setScenes] = useState<SceneInfo[]>([]);
+  const printer = useScenePrinter();
+  const [scenes, setScenes] = useState<PublicScene[]>([]);
   const sceneCode = Form.useWatch('sceneCode', form);
   const scene = scenes.find((row) => row.code === sceneCode);
   useEffect(() => {
     const ctrl = new AbortController();
-    plugin.printer
-      .scenes(ctrl.signal)
+    printer
+      .post<PublicScene[]>('scenes', {}, ctrl.signal)
       .then((rows) => {
         if (!ctrl.signal.aborted)
           setScenes(rows.filter((row) => row.input !== 'data' && row.collectionName === collection));
@@ -55,7 +55,7 @@ export default function Configure({ collection, api, initial, onSave, onClose }:
         /* 旧按钮在场景不可用时仍可配置 */
       });
     return () => ctrl.abort();
-  }, [plugin, collection]);
+  }, [printer, collection]);
   const mode = Form.useWatch('printMode', form) || initial?.printMode || 'auto';
   const templateCode = Form.useWatch('templateCode', form);
   const typeCode = Form.useWatch('typeCode', form);

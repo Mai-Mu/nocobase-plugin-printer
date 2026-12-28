@@ -2,7 +2,16 @@ import type { Context, Next } from '@nocobase/actions';
 import { transactionProxy } from '@orchisky/core';
 import { randomUUID } from 'node:crypto';
 import type { PrintGroup } from '../../common/contracts';
-import { exportDpis, renderLimits, type RenderJob, type RenderOutput, type RenderResult } from '../../common/render';
+import {
+  exportDpis,
+  fileTypes,
+  htmlPolicy,
+  outputFormats,
+  renderLimits,
+  type RenderJob,
+  type RenderOutput,
+  type RenderResult,
+} from '../../common/render';
 import { reprintGroups } from '../../common/reprint';
 import { missingFields } from '../../common/resolve';
 import { legacyFields } from '../dependencies';
@@ -31,7 +40,7 @@ export function readOutput(ctx: Context, output: any): RenderOutput {
   if (!object(output)) fail(ctx);
   const { format, encoding = 'binary', scope = 'sheet', dpi = 300 } = output;
   if (
-    !['pdf', 'png'].includes(format) ||
+    !outputFormats.includes(format) ||
     !['binary', 'base64'].includes(encoding) ||
     !['sheet', 'label'].includes(scope) ||
     !exportDpis.includes(dpi)
@@ -179,7 +188,7 @@ export function respond(ctx: Context, job: RenderJob, result: RenderResult, id: 
   const multiple = format === 'png' && pages.length > 1;
   const templates = job.groups.map(({ code, publishedVersion }) => ({ code, publishedVersion }));
   const ext = multiple && encoding === 'binary' ? 'zip' : format;
-  const mimeType = { pdf: 'application/pdf', png: 'image/png', zip: 'application/zip' }[ext];
+  const mimeType = fileTypes[ext];
   const base = 'print-' + id.slice(0, 8);
   ctx.set('Cache-Control', 'private, no-store');
   ctx.set('X-Content-Type-Options', 'nosniff');
@@ -190,6 +199,7 @@ export function respond(ctx: Context, job: RenderJob, result: RenderResult, id: 
   if (warning) ctx.set('X-Printer-Warning', encodeURIComponent(Array.from(warning).slice(0, 300).join('')));
   if (encoding === 'binary') {
     ctx.attachment(base + '.' + ext);
+    if (format === 'html') ctx.set('Content-Security-Policy', 'sandbox; ' + htmlPolicy);
     ctx.type = mimeType;
     ctx.body = files[0];
   } else {

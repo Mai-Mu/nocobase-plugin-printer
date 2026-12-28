@@ -2,7 +2,7 @@ import React from 'react';
 import { ApartmentOutlined, DatabaseOutlined, FileTextOutlined } from '@ant-design/icons';
 import { Checkbox, Form, Input, InputNumber, Radio, Select, Switch } from 'antd';
 import { integrationCode, type Scene } from '../../../common/integration';
-import { exportDpis } from '../../../common/render';
+import { exportDpis, outputFormats } from '../../../common/render';
 import { useT } from '../../locale';
 import { PrintMethod } from '../../silent/PrintMethod';
 import { SerialFields } from '../../actions/SerialFields';
@@ -16,7 +16,7 @@ const defaults: Partial<Scene> = {
   printServer: false,
   preview: true,
   count: true,
-  formats: ['png', 'pdf'],
+  formats: [...outputFormats],
   dpi: 300,
   scope: 'sheet',
   copies: 1,
@@ -321,12 +321,7 @@ export function SceneEditor({ settings, collections, initial, busy, save, close 
               <Radio.Group options={labels(['sheet', 'label'])} />
             </Form.Item>
             <Form.Item style={itemStyle} name="formats" label={t('SDK.FormatsLabel')} tooltip={t('SDK.FormatsHint')}>
-              <Checkbox.Group
-                options={[
-                  { label: 'PNG', value: 'png' },
-                  { label: 'PDF', value: 'pdf' },
-                ]}
-              />
+              <Checkbox.Group options={outputFormats.map((value) => ({ value, label: value.toUpperCase() }))} />
             </Form.Item>
             {formats.includes('png') && (
               <Form.Item style={itemStyle} name="dpi" label={t('SDK.Dpi')}>

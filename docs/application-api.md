@@ -1,6 +1,6 @@
-# 第三方应用 API 对接手册
+# 打印场景 HTTP API 接入手册
 
-适用于 ERP、MES、外部网站的后台服务。输入场景和业务数据，取得匹配模板、出图文件或正式批次。所有接口使用 HTTP POST，契约为 v1。机器可读的 [OpenAPI 3.0.3](openapi.json) 收录第三方的四个动作及平台 SDK 的七个动作。外部系统只需使用「第三方应用」分组下的 `printerApi` 路由。
+自定义网页、Android / PDA、ERP、MES 和后台服务使用同一套 HTTP POST 接口。用客户端已有的 HTTP 能力即可。接口版本为 v1，[OpenAPI 3.0.3 定义](openapi.json) 可导入 Postman，包含 `match`、`render`、`submit` 和 `status`。
 
 ## 联调前双方交换什么
 
@@ -13,28 +13,49 @@
 
 先按[配置手册](scenes.md)创建并启用场景。所有登录用户都可调用启用场景。第三方请求沿用该用户的身份，按记录 ID 查询时仍检查业务数据权限。先用 `render` 确认样张，需要正式批次时再调用 `submit`。请为各客户环境分别指定地址、子应用和该环境的登录凭证。原独立打印应用密钥不能替代平台登录 Token。
 
-## 最快联调方式
+## 用一条请求联调
 
-在交付包 `sdk/http` 下，Node.js 18 以上可直接使用 `printer.cjs`，无需安装 npm 依赖。运行服务注入当前平台用户的登录令牌到 `PLATFORM_TOKEN`，避免把它写进示例或提交到代码库。以下命令为 PowerShell。
+固定或自动选版的场景可以直接发 `render` 或 `submit`。手动选版已知道模板时直接带上 `templateCode`，否则先用 `match`。旧场景保持原来的允许格式，首次使用 HTML 前请在「打印场景 → 编辑 → 打印与输出」勾选 HTML 并保存。
 
-~~~powershell
-$env:PRINTER_API_BASE = 'https://erp.example.com/api'
-# 运行环境提供 PLATFORM_TOKEN，值不含 Bearer 前缀。
-node printer.cjs match example.json
-node printer.cjs render example.json ./printer-output
-~~~
+1. 在「开发者接入 → 在线调试」选择场景，填写业务记录 ID 或 JSON。选择输出格式、拼版方式，按需匹配并选定模板。
+2. 默认展示预览示例。点击「复制 cURL」，在 Postman 的 Import 中粘贴命令，或粘贴到新请求的地址栏。将 `$PLATFORM_TOKEN` 整段替换为平台登录令牌后再发送。切换示例和复制都不会发起请求。
+3. 正式打印切换到「正式提交示例」，确认 `requestId` 唯一后发送。若只是试印，保留 `render`。页面上的「试渲染」始终只预览。
 
-子应用再设置 `PRINTER_APP`。`example.json` 使用直接传入数据和 PNG。`records.json` 按记录 ID 请求二进制 PDF，试用前替换为实际有权读取的记录。工具默认只试渲染，在输出目录下为每次下载新建目录，打印任务号、实际页数和文件位置。正式提交需另备带 `requestId` 的 JSON，使用 `node printer.cjs submit order.json`。查询用 `node printer.cjs status order.json`，只读取请求号。
-
-其他语言可以先用同一份示例文件试渲染。下面的 curl 命令供 Bash 环境使用，凭证由运行环境提供。勿把响应中的成品和 Base64 写入普通业务日志。
+以下 cURL 可粘贴到 Postman 或在 Bash 运行。示例假设场景已允许按 ID 取数和 HTML，Bash 通过环境变量提供令牌。把地址和记录 ID 换成目标环境有权访问的数据。
 
 ~~~bash
-curl --fail-with-body -sS -X POST "$PRINTER_API_BASE/printerApi:render" \
-  -H 'Content-Type: application/json' \
-  -H 'X-Printer-API-Version: 1' \
-  -H "Authorization: Bearer $PLATFORM_TOKEN" \
-  --data-binary @example.json -o render-result.json
+curl --request POST 'https://erp.example.com/api/printerApi:render' \
+  --header 'Content-Type: application/json' \
+  --header 'X-Printer-API-Version: 1' \
+  --header "Authorization: Bearer $PLATFORM_TOKEN" \
+  --data-raw '{"sceneCode":"BOX_PRINT","recordIds":["1"],"output":{"format":"html","scope":"sheet","encoding":"base64"}}'
 ~~~
+
+随包请求体包括[传入数据生成 PNG](http/example.json)、[按 ID 生成 PDF](http/records.json)和[按 ID 生成 HTML](http/html.json)。请避免在业务日志中写入登录令牌、原始数据或返回的文件正文。
+
+### 一次正式请求取得 HTML 和打印记录 ID
+
+把上例地址改为 `/api/printerApi:submit`，保留请求头，发送下列请求体。每次新的打印操作都需要新的 `requestId`。
+
+~~~json
+{
+  "sceneCode": "BOX_PRINT",
+  "recordIds": ["1"],
+  "requestId": "MES-20261226-BOX001-01",
+  "output": { "format": "html", "scope": "sheet", "encoding": "base64" }
+}
+~~~
+
+| 要读取的内容 | 从哪里读取 |
+| --- | --- |
+| 打印主记录 ID | 正式提交响应的 `data.batchId`。二进制模式读响应头 `X-Printer-Batch`。超时确认读 `status` 响应的 `data.result.batchId` |
+| 可打印的完整 HTML | 将 `data.files[0].base64` 解码为字节，按 UTF-8 读取。使用 `encoding: "binary"` 时直接读取响应体 |
+| 纸页与尺寸 | `data.pageCount` 和 `data.pages` 给出实际纸页数及每页毫米宽高 |
+| 本次是否重复提交 | 重试复用原请求号和参数，查看 `data.replayed` 或 `X-Printer-Replayed` |
+
+一个批次可以有多张明细，`batchId` 对应主记录 `o_printer_record.id`。`recordIds` 是业务源记录，`requestId` 用来防重，`jobId` 用来查找调用任务。试渲染也有任务号，但没有打印主记录 ID。
+
+HTML 是完整的静态文档，包含打印样式、按纸型设置的 `@page`、内嵌图片和已经排好的纸页。可保存后离线打开或在隔离的 iframe 中预览。打印时使用实际尺寸、零边距并关闭浏览器页眉页脚。设备字体可能影响显示。接口不唤起打印机。
 
 ## 请求约定
 
@@ -72,7 +93,7 @@ curl --fail-with-body -sS -X POST "$PRINTER_API_BASE/printerApi:render" \
   "data": {
     "scene": {
       "code": "BOX_PRINT", "name": "装箱打印", "revision": 3,
-      "printMode": "auto", "formats": ["png", "pdf"],
+      "printMode": "auto", "formats": ["png", "pdf", "html"],
       "dpi": 203, "scope": "sheet"
     },
     "matches": [
@@ -149,9 +170,9 @@ curl --fail-with-body -sS -X POST "$PRINTER_API_BASE/printerApi:render" \
 
 | `output` 参数 | 有效值和默认行为 |
 | --- | --- |
-| `format` | `png` 或 `pdf`，须在场景已开放的格式内。优先 PNG，仅允许 PDF 时选 PDF |
+| `format` | `png`、`pdf` 或 `html`，须在场景已开放的格式内。省略时按 PNG、PDF、HTML 的顺序取首个允许格式 |
 | `encoding` | `base64` 返回 JSON，默认使用。`binary` 返回文件 |
-| `dpi` | 数字 203、300、600。PNG 使用场景默认分辨率，PDF 使用实际纸张尺寸 |
+| `dpi` | 数字 203、300、600。仅 PNG 使用，默认取场景分辨率。PDF 和 HTML 按纸张毫米尺寸排版 |
 | `scope` | `sheet` 使用模板拼版，`label` 忽略拼版，只限标签。未指定则采用场景默认值 |
 
 **JSON 回执** 包裹在 `data` 内。以下示意省略了图片正文。将每个 `files[i].base64` 按纯 Base64 解码即可，不含 `data:image/png;base64,` 前缀。`pages` 中的宽高单位为毫米。
@@ -185,6 +206,7 @@ curl --fail-with-body -sS -X POST "$PRINTER_API_BASE/printerApi:render" \
 | PNG 一页 | 一个文件 | `image/png` |
 | PNG 多页 | 每页一个，保持页序 | `application/zip`，按文件序号取图 |
 | PDF 任意页 | 一个文件 | `application/pdf` |
+| HTML 任意页 | 一个文件，Base64 解码后按 UTF-8 读取 | `text/html`，下载一个完整的 .html 文件 |
 
 响应头 `X-Printer-Job`、`X-Printer-Request`、`X-Printer-Replayed`、`X-Printer-Pages` 提供任务号、请求号、重试标识和页数。正式成功有 `X-Printer-Batch`。仅一套模板时可读 `X-Printer-Version`。出现 `X-Printer-Warning` 时按 URL 编码解码后展示，JSON 也可能含 `warning`。需要核对多个模板版本时查询任务。
 
@@ -203,31 +225,13 @@ curl --fail-with-body -sS -X POST "$PRINTER_API_BASE/printerApi:render" \
 3. `completed` 表示该请求已经完成。首次文件未能保存时，可按同一地址、请求号、参数和语言重发。平台复核启用状态与数据权限、模板和业务快照，成功时重新生成文件并返回 `replayed = true`，不新增批次和次数。内容已变时返回冲突，请用原批次核对。
 4. 状态查询不返回原文件。要留存原件时由调用方保存首次生成的文件。重复回执不代表设备需要再次出纸。真正的补打应通过平台历史功能处理。
 
-### 在后台项目直接引用
+### 从原有接入方式切换
 
-~~~js
-const { createPrinter } = require('./printer.cjs')
-
-const printer = createPrinter({
-  base: process.env.PRINTER_API_BASE,
-  token: process.env.PLATFORM_TOKEN,
-  appName: process.env.PRINTER_APP
-})
-
-async function exportBoxes(ids) {
-  const result = await printer.render({
-    sceneCode: 'BOX_PRINT',
-    recordIds: ids,
-    timeZone: 'Asia/Shanghai',
-    output: { format: 'pdf', encoding: 'binary' }
-  })
-  return result.files[0].buffer
-}
-~~~
-
-Node 工具统一将成功输出解码成 `files[].buffer`，多图二进制保留一个 ZIP。`printer.status(requestId)` 接收字符串，正式入口为 `printer.submit({ ...input, requestId })`。设置的超时默认为 110 秒。调用方自行落盘并处理超时和错误，工具不自动重发正式请求。
+自定义页面、手持端和后台程序都使用上表的四个 HTTP 路由。原客户端中的场景编码、业务输入和选版字段可直接作为请求体参数。去掉渠道标记，按需使用当前用户的平台令牌。浏览器打印、PDA 设备通信和文件落盘由调用方处理。内置表格按钮的预览和工位提交由平台内部处理。
 
 ## 错误与容量
+
+为保持已有 HTTP 调用方的错误处理逻辑，部分错误码继续使用 `SDK.` 前缀。
 
 错误响应通常为 `{"errors":[{"message":"提示信息"}]}`。优先区分 HTTP 状态，若有 `X-Printer-Error` 可进一步判断原因。平台鉴权、网关和部分排版错误可能没有该头。不要依赖固定中文文案分支。
 

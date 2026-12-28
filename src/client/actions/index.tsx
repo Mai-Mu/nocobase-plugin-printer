@@ -9,7 +9,6 @@ import {
   SchemaSettings,
   SchemaSettingsLinkageRules,
   useAPIClient,
-  usePlugin,
   useCollection,
   useCollectionRecordData,
   useDataBlockRequest,
@@ -20,6 +19,7 @@ import {
   withDynamicSchemaProps,
 } from '@nocobase/client';
 import { message, Spin } from 'antd';
+import { useScenePrinter } from '../scene/Provider';
 import { useT } from '../locale';
 import { ensurePrintHelper } from '../silent/connection';
 import { usePrinterAPI } from '../usePrinter';
@@ -66,7 +66,7 @@ const PrinterAction = withDynamicSchemaProps(
     const service = useDataBlockRequest();
     const api = usePrinterAPI(schema['x-uid']);
     const client = useAPIClient();
-    const plugin = usePlugin<{ printer: import('../../../sdk/web/types').Printer }>('@orchisky/plugin-printer');
+    const printer = useScenePrinter();
     const t = useT();
     const [editing, setEditing] = useState(false);
     const [manual, setManual] = useState<{ ids: Id[]; matches: Match[] }>();
@@ -155,7 +155,7 @@ const PrinterAction = withDynamicSchemaProps(
       if (config.sceneCode) {
         if (collection?.name !== config.collectionName) throw new Error(t('SDK.Collection'));
         try {
-          const result = await plugin.printer.print({
+          const result = await printer.print({
             sceneCode: config.sceneCode,
             recordIds: ids,
             expectedCollection: collection.name,

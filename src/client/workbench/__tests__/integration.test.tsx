@@ -5,6 +5,8 @@ import Integration from '../integration';
 import { examples, readExample } from '../integration/examples';
 import type { Scene } from '../../../common/integration';
 
+const copy = vi.fn((_text: string) => true);
+vi.mock('copy-to-clipboard', () => ({ default: (input: string) => copy(input) }));
 const request = vi.fn();
 const post = vi.fn();
 const debug = vi.fn();
@@ -31,7 +33,7 @@ const scene: Scene = {
   copiesField: '',
   count: true,
   scope: 'sheet',
-  formats: ['png', 'pdf'],
+  formats: ['png', 'pdf', 'html'],
   input: 'both',
   dataFields: ['code', 'name'],
   dpi: 300,
@@ -130,6 +132,7 @@ it('场景列表可检索并跳转调试，编辑保存保留版本且无需配�
             revision: 2,
             collectionName: 'boxes',
             dataFields: scene.dataFields,
+            formats: scene.formats,
           }),
         }),
       ),
@@ -145,7 +148,7 @@ it('调试用平台身份，只发送 match 和 render，切换载荷清空旧�
   await screen.findByText(/测试模板 · T/);
   fireEvent.click(screen.getByText('SDK.TestRender'));
   await screen.findByText('RENDER-TEST');
-  expect(request.mock.calls.map((c) => c[0].url)).toEqual(['printerSdk:match', 'printerSdk:render']);
+  expect(request.mock.calls.map((c) => c[0].url)).toEqual(['printerScene:match', 'printerScene:render']);
   expect(request.mock.calls[1][0].data).toMatchObject({
     sceneCode: 'BOX',
     revision: 2,
@@ -154,7 +157,7 @@ it('调试用平台身份，只发送 match 和 render，切换载荷清空旧�
     output: { format: 'png', encoding: 'base64', dpi: 300 },
   });
   fireEvent.click(screen.getByText('cURL'));
-  await screen.findByText(/Authorization: Bearer \$\{PLATFORM_TOKEN\}/);
+  expect(screen.getByRole('tabpanel', { name: 'cURL' }).textContent).toContain('Authorization: Bearer $PLATFORM_TOKEN');
   expect(document.body.textContent).not.toContain('999999');
   fireEvent.click(screen.getByText('SDK.data'));
   expect(screen.queryByText('RENDER-TEST')).toBeNull();
@@ -182,10 +185,44 @@ it('生成的代码保留子应用、前导零和特殊字符，不写入调试�
   };
   const examplesForApp = examples(payload, 'https://example.invalid/api/printerApi:render', 'sub');
   expect(examplesForApp.HTTP).toContain('?__appName=sub');
-  expect(examplesForApp.HTTP).toContain('Authorization: Bearer ${PLATFORM_TOKEN}');
+  expect(examplesForApp.HTTP).toContain('Authorization: Bearer $PLATFORM_TOKEN');
   expect(examplesForApp.cURL).not.toContain('X-Printer-Key');
-  expect(examplesForApp.cURL).toContain("A'\\''B");
-  expect(examplesForApp.Kotlin).toContain('\\$C');
-  expect(examplesForApp.TypeScript).not.toContain('output');
-  expect(examplesForApp.React).toContain('templateCode');
+  expect(Object.keys(examplesForApp)).toEqual(['HTTP', 'cURL']);
+  expect(examplesForApp.cURL).toContain('curl --request POST');
+  const raw = examplesForApp.cURL.split("--data-raw '")[1].slice(0, -1);
+  expect(raw).not.toContain("'");
+  expect(JSON.parse(raw)).toEqual(payload);
+});
+
+it('复制当前 HTML 预览和正式提交示例，保留子应用与完整参数，不执行正式打印', async () => {
+  start(true);
+  fireEvent.change(await screen.findByLabelText('SDK.RecordIds'), { target: { value: '0001' } });
+  fireEvent.click(screen.getByLabelText('HTML'));
+  expect(screen.queryByLabelText('SDK.Dpi')).toBeNull();
+  expect(screen.queryByRole('tab', { name: /React|Kotlin|TypeScript/ })).toBeNull();
+  const copied = () => {
+    fireEvent.click(screen.getByRole('button', { name: 'SDK.CopyCurl' }));
+    const curl = copy.mock.calls.at(-1)[0];
+    expect(curl).toContain('?__appName=factory');
+    expect(curl).not.toContain('debug');
+    return { curl, body: JSON.parse(curl.split("--data-raw '")[1].slice(0, -1)) };
+  };
+  const preview = copied();
+  expect(preview.curl).toContain('printerApi:render');
+  expect(preview.body).toEqual({
+    sceneCode: 'BOX',
+    recordIds: ['0001'],
+    output: { format: 'html', encoding: 'base64', scope: 'sheet' },
+  });
+  fireEvent.click(screen.getByText('SDK.SubmitExample'));
+  const submission = copied();
+  expect(submission.curl).toContain('printerApi:submit');
+  expect(submission.body).toEqual({ ...preview.body, requestId: expect.stringMatching(/^example-/) });
+  fireEvent.click(screen.getByRole('button', { name: 'SDK.CopyHTTP' }));
+  expect(copy.mock.calls.at(-1)[0]).toContain(submission.body.requestId);
+  expect(request).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('SDK.TestRender'));
+  await screen.findByText('RENDER-TEST');
+  expect(request.mock.calls.map(([req]) => req.url)).toEqual(['printerScene:render']);
+  expect(request.mock.calls[0][0].data).not.toHaveProperty('requestId');
 });

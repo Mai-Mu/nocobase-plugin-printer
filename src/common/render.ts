@@ -1,7 +1,16 @@
 import type { PrintGroup } from './contracts';
 
 export const exportDpis = [203, 300, 600] as const;
-export type OutputFormat = 'pdf' | 'png';
+export const outputFormats = ['png', 'pdf', 'html'] as const;
+export type OutputFormat = (typeof outputFormats)[number];
+export const fileTypes = {
+  pdf: 'application/pdf',
+  png: 'image/png',
+  html: 'text/html',
+  zip: 'application/zip',
+} as const;
+export const htmlPolicy =
+  "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'";
 export interface RenderOutput {
   format: OutputFormat;
   encoding: 'binary' | 'base64';

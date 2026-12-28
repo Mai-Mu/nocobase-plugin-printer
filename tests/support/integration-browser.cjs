@@ -16,23 +16,14 @@ module.exports = async function testBrowser(request) {
     platform: 'browser',
     format: 'iife',
     target: 'es2020',
-    plugins: process.env.PRINTER_TEST_WEB_PACKAGE
-      ? [
-          {
-            name: 'installed-printer-sdk',
-            setup(builder) {
-              builder.onResolve({ filter: /^\.\.\/\.\.\/sdk\/web$/ }, () => ({
-                path: require.resolve(path.resolve(process.env.PRINTER_TEST_WEB_PACKAGE)),
-              }));
-            },
-          },
-        ]
-      : [],
     define: { 'process.env.NODE_ENV': '"production"' },
     alias: {
       '@nocobase/client': path.join(__dirname, 'client-adapter.ts'),
       '@formily/react': path.join(__dirname, 'client-adapter.ts'),
-      '@orchisky/client-kit/client': path.resolve(root, '../client-kit/src/client/index.ts'),
+      '@orchisky/client-kit/client': path.join(
+        path.dirname(require.resolve('@orchisky/client-kit/package.json')),
+        'src/client/index.ts',
+      ),
     },
     logLevel: 'silent',
   });
@@ -144,13 +135,40 @@ module.exports = async function testBrowser(request) {
     await page.getByText(/整批通用模板/).waitFor();
     await page.getByRole('button', { name: '试渲染' }).click();
     await page.locator('img[alt="试渲染"]').waitFor({ timeout: 40000 });
-    await page.getByRole('tab', { name: 'Kotlin' }).click();
-    await page.getByText(/val request = PrintRequest/).waitFor();
+    assert.equal(await page.getByRole('tab', { name: /Kotlin|React|TypeScript/ }).count(), 0);
+    await page.getByText('HTML', { exact: true }).click();
+    await page.getByRole('button', { name: '试渲染' }).click();
+    const html = page.locator('iframe[title="HTML"]');
+    await html.waitFor({ timeout: 40000 });
+    assert.equal(await html.getAttribute('sandbox'), '');
+    const preview = page.frameLocator('iframe[title="HTML"]');
+    await preview.locator('.sheet').first().waitFor();
+    assert.equal(await preview.locator('.sheet').count(), 2);
+    await page.getByRole('tab', { name: 'cURL' }).click();
+    await page.getByRole('button', { name: '复制 cURL' }).waitFor();
+    await page.locator('pre:visible').filter({ hasText: 'curl --request POST' }).waitFor();
+    await page.getByText('正式提交示例', { exact: true }).click();
+    await page.locator('pre:visible').filter({ hasText: 'printerApi:submit' }).waitFor();
     await page.evaluate(() => window.scrollTo(0, 0));
+    await page.locator('.ant-message-notice').first().waitFor({ state: 'hidden' });
+    // 切换请求示例、滚动回页首后，等隔离预览绘制完成再核对纸页。
+    const frameWidth = await html.evaluate(async (frame) => {
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      return frame.clientWidth;
+    });
+    const sheetBounds = await preview
+      .locator('.sheet')
+      .first()
+      .evaluate((sheet) => {
+        const { left, right } = sheet.getBoundingClientRect();
+        return { left, right, width: window.innerWidth };
+      });
+    assert.equal(sheetBounds.width, frameWidth);
+    assert.ok(sheetBounds.left >= 0 && sheetBounds.right <= frameWidth, '50 mm 标签在调试区内应完整显示');
     await capture('03-debugger');
     assert.equal(await page.getByRole('tab', { name: '第三方应用' }).count(), 0);
     await page.getByRole('tab', { name: 'HTTP' }).click();
-    await page.getByText(/Authorization: Bearer/).waitFor();
+    await page.locator('pre:visible').filter({ hasText: 'Authorization: Bearer' }).waitFor();
     await capture('04-http');
     await page.getByRole('tab', { name: '调用记录' }).click();
     await page.getByRole('row').filter({ hasText: 'BOX_PRINT' }).first().waitFor();
@@ -248,7 +266,7 @@ module.exports = async function testBrowser(request) {
       const direct = () =>
         page.evaluate(async () => {
           try {
-            return await window.printerPlugin.printer.print({
+            return await window.testPrint({
               sceneCode: 'WEB_CHECK',
               recordIds: [2],
               requestId: 'silent-web-01',

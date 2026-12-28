@@ -15,9 +15,8 @@ import { beforeAll, afterAll, expect, describe, it, vi } from 'vitest';
 import { tables, integrationTables } from '../tables';
 import { RenderQueue, RenderFailure } from '../render-queue';
 import { createServer } from 'node:http';
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { writeFileSync, mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { execFile } from 'node:child_process';
 import jwt from 'jsonwebtoken';
 
 const page = { pageUid: 'pPage', blockUid: 'pBlock' };
@@ -29,7 +28,7 @@ const scene = {
   input: 'both',
   dataFields: ['code', 'pieces'],
   copiesField: 'pieces',
-  formats: ['png', 'pdf'],
+  formats: ['png', 'pdf', 'html'],
   dpi: 203,
 };
 const call = { sceneCode: scene.code, recordIds: [1] };
@@ -53,7 +52,7 @@ describe('打印场景与开发接口', () => {
   const admin = (action: string, values: any = {}, agent = root) =>
     agent.resource('printer')[action]({ ...page, values });
   const save = (kind: string, item: any, operation = 'save') => admin('saveIntegration', { kind, item, operation });
-  const sdk = (action: string, values: any, agent = member) => agent.post('/printerSdk:' + action).send(values);
+  const internal = (action: string, values: any, agent = member) => agent.post('/printerScene:' + action).send(values);
   const api = (action: string, values: any, agent = member) => agent.post('/printerApi:' + action).send(values);
   const testToken = async () => {
     const info = await app.authManager.tokenController.add({ userId: memberId });
@@ -190,9 +189,9 @@ describe('打印场景与开发接口', () => {
     expect(ok(await admin('integrations')).scenes).toEqual(
       expect.arrayContaining([expect.objectContaining({ code: scene.code, revision: 1 })]),
     );
-    expect(ok(await sdk('scenes', {}))[0]).toMatchObject({ code: scene.code, printServer: false });
+    expect(ok(await internal('scenes', {}))[0]).toMatchObject({ code: scene.code, printServer: false });
     expect((await save('scene', { ...scene, code: 'INVALID_MODE', printServer: 'true' })).status).toBe(400);
-    expect((await sdk('scenes', {}, app.agent())).status).not.toBe(200);
+    expect((await internal('scenes', {}, app.agent())).status).not.toBe(200);
     const jobs = await admin('integrationJobs', { page: 1, pageSize: 10 });
     expect(ok(jobs)).toMatchObject({ items: [], total: 0 });
   });
@@ -212,29 +211,33 @@ describe('打印场景与开发接口', () => {
     expect(saved.item).toMatchObject({ input: 'data', count: false, collectionName: '' });
   });
   it('取数权限、模板匹配、张数、手选和快照计次', async () => {
-    const hits = ok(await sdk('match', { typeCode: 'BOX', recordIds: [1] }));
+    const hits = ok(await internal('match', { typeCode: 'BOX', recordIds: [1] }));
     expect(hits.matches.map((m: any) => m.code)).toEqual(['ONE', 'TWO']);
     const chosen = { ...call, templateCode: 'TWO' };
-    const job = ok(await sdk('prepare', chosen));
+    const job = ok(await internal('prepare', chosen));
     expect(job.groups[0].code).toBe('TWO');
     expect(job.groups[0].data.map((r: any) => r.printPage)).toEqual([1, 2]);
     expect(job.groups[0].data[0].privateNote).toBeUndefined();
-    expect((await sdk('prepare', { ...call, recordIds: [2] })).status).toBe(403);
-    expect((await sdk('issue', { ...chosen, requestId: 'a' })).status).toBe(400);
+    expect((await internal('prepare', { ...call, recordIds: [2] })).status).toBe(403);
+    expect((await internal('issue', { ...chosen, requestId: 'a' })).status).toBe(400);
     const previous = await count();
     const input = { ...chosen, snapshot: job.snapshot, requestId: 'order-1' };
-    const first = ok(await sdk('issue', input));
+    const first = ok(await internal('issue', input));
     expect(first.replayed).toBe(false);
-    expect(ok(await sdk('issue', input))).toMatchObject({ jobId: first.jobId, batchId: first.batchId, replayed: true });
-    expect((await sdk('issue', { ...input, templateCode: 'ONE' })).status).toBe(409);
+    expect(ok(await internal('issue', input))).toMatchObject({
+      jobId: first.jobId,
+      batchId: first.batchId,
+      replayed: true,
+    });
+    expect((await internal('issue', { ...input, templateCode: 'ONE' })).status).toBe(409);
     expect(await count()).toBe(previous + 1);
-    expect(ok(await sdk('status', { requestId: 'order-1' }))).toMatchObject({
+    expect(ok(await api('status', { requestId: 'order-1' }))).toMatchObject({
       status: 'completed',
       result: { copies: 2 },
     });
-    expect((await sdk('status', { requestId: 'order-1' }, root)).status).toBe(404);
+    expect((await api('status', { requestId: 'order-1' }, root)).status).toBe(404);
     expect(
-      (await sdk('issue', { ...input, requestId: 'stale', snapshot: { ...job.snapshot, digest: '0'.repeat(64) } }))
+      (await internal('issue', { ...input, requestId: 'stale', snapshot: { ...job.snapshot, digest: '0'.repeat(64) } }))
         .status,
     ).toBe(409);
     expect(await count()).toBe(previous + 1);
@@ -257,8 +260,10 @@ describe('打印场景与开发接口', () => {
     });
     const input = { ...call, sceneCode: item.code };
     expect(ok(await api('match', input)).matches).toHaveLength(2);
-    expect(ok(await sdk('match', { ...input, channel: 'android' })).matches).toHaveLength(2);
-    expect(ok(await sdk('scenes', {})).map((s) => s.code)).toContain(item.code);
+    expect((await api('match', { ...input, channel: 'android' })).status).toBe(400);
+    expect((await member.post('/printerSdk:match').send(input)).status).not.toBe(200);
+    expect((await internal('submit', { ...input, requestId: 'no-internal-submit' })).status).not.toBe(200);
+    expect(ok(await internal('scenes', {})).map((s) => s.code)).toContain(item.code);
     expect(ok(await admin('integrations')).scenes.find((s) => s.code === item.code)).not.toHaveProperty('roles');
     ok(await save('scene', item, 'disable'));
     expect((await api('match', input)).status).toBe(403);
@@ -274,16 +279,46 @@ describe('打印场景与开发接口', () => {
       { sceneCode: scene.code, data: { code: 'ABC', pieces: 0 } },
       { sceneCode: scene.code, data: { code: 'ABC', pieces: 1001 } },
     ])
-      expect((await sdk('prepare', values)).status).toBeGreaterThanOrEqual(400);
+      expect((await internal('prepare', values)).status).toBeGreaterThanOrEqual(400);
     expect(
-      ok(await sdk('prepare', { templateCode: 'ONE', data: { code: '临时', pieces: 1 } })).groups[0].data[0].code,
+      ok(await internal('prepare', { templateCode: 'ONE', data: { code: '临时', pieces: 1 } })).groups[0].data[0].code,
     ).toBe('临时');
     const { item } = ok(await save('scene', { ...scene, code: 'B' }));
-    expect(ok(await sdk('match', { ...call, sceneCode: item.code })).matches).toHaveLength(2);
-    expect((await sdk('match', { typeCode: 'BOX', recordIds: [1] }, root)).status).toBe(409);
+    expect(ok(await internal('match', { ...call, sceneCode: item.code })).matches).toHaveLength(2);
+    expect((await internal('match', { typeCode: 'BOX', recordIds: [1] }, root)).status).toBe(409);
     expect((await save('scene', { ...item, revision: 8 })).status).toBe(409);
     ok(await save('scene', item, 'disable'));
   });
+  it('尊重已保存的文件白名单，仅开放 HTML 时默认返回 HTML，未开放时不归档', async () => {
+    const before = await count();
+    const code = 'HTML_ONLY';
+    const input = { ...call, sceneCode: code };
+    const { item } = ok(await save('scene', { ...scene, code, formats: ['html'] }));
+    const q = vi.spyOn(RenderQueue.prototype, 'enqueue').mockResolvedValue({
+      pages: [{ width: 50, height: 50 }],
+      files: [Buffer.from('<!DOCTYPE html>')],
+    });
+    try {
+      const result = ok(await api('render', input));
+      expect(result).toMatchObject({ format: 'html', mimeType: 'text/html', encoding: 'base64' });
+      expect(result).not.toHaveProperty('dpi');
+      expect(result).not.toHaveProperty('batchId');
+      expect(q.mock.calls[0][0].output).toEqual({ format: 'html', encoding: 'base64', scope: 'sheet' });
+      const { item: old } = ok(await save('scene', { ...item, formats: ['pdf', 'png'] }));
+      const attempt = { ...input, output: { format: 'html' }, requestId: 'denied-html' };
+      expect((await api('submit', attempt)).status).toBe(403);
+      expect(ok(await api('status', { requestId: attempt.requestId })).status).toBe('failed');
+      expect((await api('render', { ...input, output: { format: 'xml' } })).status).toBe(400);
+      expect(q).toHaveBeenCalledTimes(1);
+      expect(ok(await api('render', input)).format).toBe('png');
+      expect((await save('scene', { ...old, formats: ['docx'] })).status).toBe(400);
+      ok(await save('scene', old, 'disable'));
+      expect(await count()).toBe(before);
+    } finally {
+      q.mockRestore();
+    }
+  });
+
   it('排版失败不计次，原请求号允许重试', async () => {
     const before = await count();
     const input = { ...call, requestId: 'retry-on-failure' };
@@ -291,11 +326,11 @@ describe('打印场景与开发接口', () => {
       .spyOn(RenderQueue.prototype, 'enqueue')
       .mockRejectedValueOnce(new RenderFailure('Export.RenderFailed'));
     try {
-      expect((await sdk('submit', input)).status).toBeGreaterThanOrEqual(400);
-      expect(ok(await sdk('status', { requestId: input.requestId })).status).toBe('failed');
+      expect((await api('submit', input)).status).toBeGreaterThanOrEqual(400);
+      expect(ok(await api('status', { requestId: input.requestId })).status).toBe('failed');
       expect(await count()).toBe(before);
       q.mockResolvedValueOnce({ pages: [{ width: 50, height: 50 }], files: [Buffer.from('test')] });
-      expect(ok(await sdk('submit', input)).batchId).toBeTruthy();
+      expect(ok(await api('submit', input)).batchId).toBeTruthy();
       expect(await count()).toBe(before + 1);
     } finally {
       q.mockRestore();
@@ -306,7 +341,7 @@ describe('打印场景与开发接口', () => {
     '真实浏览器生成多张 PNG、PDF，第三方正式提交重试不重复计次',
     async () => {
       const before = await count();
-      const job = ok(await sdk('render', { ...call, channel: 'android', output: { format: 'png' } }));
+      const job = ok(await api('render', { ...call, output: { format: 'png' } }));
       expect(job.files).toHaveLength(2);
       for (const file of job.files) expect(Buffer.from(file.base64, 'base64').readUInt32BE(16)).toBe(400);
       expect(
@@ -334,25 +369,25 @@ describe('打印场景与开发接口', () => {
     expect((await save('scene', { ...fixed, templateCodes: ['DRAFT'] })).status).toBe(400);
     const { item } = ok(await save('scene', fixed));
     const input = { sceneCode: fixed.code, recordIds: [1, 1] };
-    const preview = ok(await sdk('prepare', input));
+    const preview = ok(await internal('prepare', input));
     expect(preview.groups[0]).toMatchObject({ code: 'TWO', publishedVersion: 3, ids: [1, 1] });
     expect(preview.groups[0].display[0].code).toBe('ABC');
-    expect((await sdk('render', input)).status).toBe(403);
-    expect((await sdk('prepare', { ...input, templateCode: 'ONE' })).status).toBe(403);
-    expect((await sdk('match', { ...input, expectedCollection: 'other' })).status).toBe(409);
-    expect((await sdk('match', { ...input, channel: 'android' })).status).toBe(200);
-    expect((await sdk('match', { ...input, debug: true })).status).toBe(403);
-    expect((await sdk('submit', { ...input, debug: true, requestId: 'debug' }, root)).status).toBe(403);
+    expect((await internal('render', input)).status).toBe(403);
+    expect((await internal('prepare', { ...input, templateCode: 'ONE' })).status).toBe(403);
+    expect((await internal('match', { ...input, expectedCollection: 'other' })).status).toBe(409);
+    expect((await internal('match', { ...input, channel: 'android' })).status).toBe(400);
+    expect((await internal('match', { ...input, debug: true })).status).toBe(403);
+    expect((await api('submit', { ...input, debug: true, requestId: 'debug' }, root)).status).toBe(400);
     const before = await count();
-    const receipt = ok(await sdk('issue', { ...input, snapshot: preview.snapshot, requestId: 'web-fixed' }));
+    const receipt = ok(await internal('issue', { ...input, snapshot: preview.snapshot, requestId: 'web-fixed' }));
     expect(receipt.batchId).toBeTruthy();
     expect(await count()).toBe(before);
     const changed = ok(await save('scene', { ...item, printMode: 'manual', templateCodes: ['ONE', 'TWO'] })).item;
-    expect((await sdk('prepare', { ...input, revision: 1, templateCode: 'ONE' })).status).toBe(409);
-    expect((await sdk('prepare', input)).status).toBe(400);
-    expect(ok(await sdk('prepare', { ...input, templateCode: 'ONE' })).groups[0].code).toBe('ONE');
+    expect((await internal('prepare', { ...input, revision: 1, templateCode: 'ONE' })).status).toBe(409);
+    expect((await internal('prepare', input)).status).toBe(400);
+    expect(ok(await internal('prepare', { ...input, templateCode: 'ONE' })).groups[0].code).toBe('ONE');
     ok(await save('scene', changed, 'disable'));
-    expect((await sdk('match', input)).status).toBe(403);
+    expect((await internal('match', input)).status).toBe(403);
   });
   it('处理中的重复提交不会再次渲染，渲染时停用场景不会生成正式记录', async () => {
     const { item } = ok(await save('scene', { ...scene, code: 'STOP' }));
@@ -416,7 +451,7 @@ describe('打印场景与开发接口', () => {
       expect(await app.db.getRepository(tables.recordDetail).count({ filter: { recordId: first.batchId } })).toBe(2);
       expect(
         (
-          await sdk('submit', {
+          await api('submit', {
             ...call,
             requestId: 'huge',
             recordIds: undefined,
@@ -436,7 +471,7 @@ describe('打印场景与开发接口', () => {
       return { files: [Buffer.from('test')], pages: [{ width: 50, height: 50 }] };
     });
     try {
-      expect((await sdk('submit', { ...call, requestId: 'mutate' })).status).toBe(409);
+      expect((await api('submit', { ...call, requestId: 'mutate' })).status).toBe(409);
       expect(await count()).toBe(before);
     } finally {
       q.mockRestore();
@@ -444,18 +479,24 @@ describe('打印场景与开发接口', () => {
     }
     const { item } = ok(await save('scene', { ...scene, code: 'RACE' }));
     const input = { ...call, sceneCode: item.code };
-    const { snapshot } = ok(await sdk('prepare', input));
+    const { snapshot } = ok(await internal('prepare', input));
     const updated = ok(await save('scene', { ...item, preview: false })).item;
-    expect((await sdk('issue', { ...input, requestId: 'changed', snapshot })).status).toBe(409);
+    expect((await internal('issue', { ...input, requestId: 'changed', snapshot })).status).toBe(409);
     ok(await save('scene', updated, 'disable'));
   });
+
+  // 浏览器和接口用例也允许单独运行，按需初始化序列号场景，避免干扰单场景自动匹配。
+  async function ensureSerialScene() {
+    const scenes = app.db.getRepository(integrationTables.scenes);
+    if (!(await scenes.findOne({ filter: { code: serialScene.code } }))) ok(await save('scene', serialScene));
+  }
 
   it('按勾选工单分组并展开已有序列号，选一张保留原张号，整批按序列号计次', async () => {
     const invalid = { ...serialScene, code: 'BAD' };
     expect((await save('scene', { ...invalid, input: 'both' })).status).toBe(400);
     expect((await save('scene', { ...invalid, serial: { ...serial, fieldName: 'number' } })).status).toBe(400);
     expect((await save('scene', { ...invalid, serial: { ...serial, fieldName: 'serials.code' } })).status).toBe(400);
-    ok(await save('scene', serialScene));
+    await ensureSerialScene();
     const getCounts = async () => {
       const rows = await app.db.getRepository('demoBoxes').find({ filter: { id: { $in: [3, 4, 5] } }, sort: ['id'] });
       return rows.map((r) => r.get('printCount') ?? 0);
@@ -477,37 +518,37 @@ describe('打印场景与开发接口', () => {
       ],
     });
     const preview = ok(
-      await sdk('prepare', { ...serialRequest, expectedCollection: 'demoOrders', recordIds: [2, '2', 1] }),
+      await internal('prepare', { ...serialRequest, expectedCollection: 'demoOrders', recordIds: [2, '2', 1] }),
     );
     expect(preview.serial).toEqual(m.serial);
     expect(preview.scene.collectionName).toBe('demoOrders');
     expect(preview.collectionName).toBe('demoBoxes');
     expect(preview.groups[0].ids).toEqual([5, 3, 4, 4]);
     expect(preview.groups[0].data.map((row) => row.printPage)).toEqual([1, 1, 1, 2]);
-    expect((await sdk('prepare', { ...serialRequest, recordIds: [1, 3] })).status).toBe(400);
+    expect((await internal('prepare', { ...serialRequest, recordIds: [1, 3] })).status).toBe(400);
     for (const recordIds of [[4], [5], [99]]) {
-      expect((await sdk('prepare', { ...serialRequest, recordIds })).status).toBe(403);
+      expect((await internal('prepare', { ...serialRequest, recordIds })).status).toBe(403);
     }
-    expect((await sdk('prepare', { ...serialRequest, expectedCollection: 'demoBoxes' })).status).toBe(409);
+    expect((await internal('prepare', { ...serialRequest, expectedCollection: 'demoBoxes' })).status).toBe(409);
     const req = { ...serialRequest, snapshot: preview.snapshot };
     for (const selection of [
       { id: 4, copy: 3 },
       { id: 2, copy: 1 },
       { id: 4, copy: 0 },
     ]) {
-      expect((await sdk('issue', { ...req, requestId: 'bad-' + selection.copy, selection })).status).toBe(400);
+      expect((await internal('issue', { ...req, requestId: 'bad-' + selection.copy, selection })).status).toBe(400);
     }
     expect(await getCounts()).toEqual([0, 0, 0]);
     const chosen = { ...req, requestId: 'sn-single', selection: { id: '4', copy: 2 } };
-    const receipt = ok(await sdk('issue', chosen));
+    const receipt = ok(await internal('issue', chosen));
     expect(receipt.copies).toBe(1);
     const detail = await app.db.getRepository(tables.recordDetail).find({ filter: { recordId: receipt.batchId } });
     expect(detail).toHaveLength(1);
     expect(detail[0].get('sourceId')).toBe('4');
     expect(detail[0].get('data')).toMatchObject({ code: 'SN-2', printPage: 2 });
-    expect(ok(await sdk('issue', chosen)).replayed).toBe(true);
+    expect(ok(await internal('issue', chosen)).replayed).toBe(true);
     expect(await getCounts()).toEqual([0, 1, 0]);
-    expect(ok(await sdk('issue', { ...req, requestId: 'sn-all' })).copies).toBe(4);
+    expect(ok(await internal('issue', { ...req, requestId: 'sn-all' })).copies).toBe(4);
     expect(await getCounts()).toEqual([1, 2, 1]);
     const q = vi.spyOn(RenderQueue.prototype, 'enqueue').mockResolvedValue({
       files: [Buffer.from('test')],
@@ -524,7 +565,7 @@ describe('打印场景与开发接口', () => {
     const table = app.db.getRepository('demoBoxes');
     try {
       await table.update({ filterByTk: 3, values: { orderId: 2 } });
-      expect((await sdk('issue', { ...chosen, requestId: 'sn-stale' })).status).toBe(409);
+      expect((await internal('issue', { ...chosen, requestId: 'sn-stale' })).status).toBe(409);
       expect(await getCounts()).toEqual([2, 2, 1]);
     } finally {
       await table.update({ filterByTk: 3, values: { orderId: 1 } });
@@ -551,30 +592,26 @@ describe('打印场景与开发接口', () => {
   });
 
   it.runIf(process.env.PRINTER_TEST_CHROME === '1')(
-    'OpenAPI 的 11 个操作与宿主实际响应和请求示例一致',
+    'OpenAPI 仅公开四个 HTTP 操作，示例及实际响应一致',
     async () => {
+      await ensureSerialScene();
       const { check, done } = require('../../../tests/support/openapi.cjs').createCheck();
 
       const before = await count();
       const doc = { sceneCode: scene.code, data: { code: 'SAMPLE', pieces: 1 } };
-      const web = async (a: string, body: any) => check('printerSdk:' + a, body, await sdk(a, body));
-      const other = async (a: string, body: any) => check('printerApi:' + a, body, await api(a, body));
-      await web('scenes', { channel: 'android' });
-      await web('prepare', serialRequest);
-      for (const post of [web, other]) {
-        const { serial } = await post('match', serialRequest);
-        expect(serial.groups[1].labels[1]).toMatchObject({ id: 4, copies: 2 });
-        const one = await post('render', { ...serialRequest, selection: { id: 4, copy: 2 } });
-        expect(one.files).toHaveLength(1);
-      }
-      const { snapshot } = await web('prepare', doc);
-      await web('issue', { ...doc, snapshot, requestId: 'openapi-web' });
-      for (const [id, post] of [web, other].entries()) {
-        const requestId = 'openapi-doc-' + id;
-        const { scene: cfg } = await post('match', doc);
-        await post('render', { ...doc, revision: cfg.revision });
-        await post('submit', { ...doc, output: { format: 'pdf' }, requestId });
-        await post('status', { requestId });
+      const post = async (a: string, body: any) => check('printerApi:' + a, body, await api(a, body));
+      const { serial } = await post('match', serialRequest);
+      expect(serial.groups[1].labels[1]).toMatchObject({ id: 4, copies: 2 });
+      const one = await post('render', { ...serialRequest, selection: { id: 4, copy: 2 } });
+      expect(one.files).toHaveLength(1);
+      const { scene: cfg } = await post('match', doc);
+      await post('render', { ...doc, revision: cfg.revision });
+      for (const format of ['pdf', 'html']) {
+        const requestId = 'openapi-doc-' + format;
+        const receipt = await post('submit', { ...doc, output: { format }, requestId });
+        expect(receipt.batchId).toBeTruthy();
+        const status = await post('status', { requestId });
+        expect(status.result.batchId).toBe(receipt.batchId);
       }
       expect(await count()).toBe(before);
       done();
@@ -584,6 +621,7 @@ describe('打印场景与开发接口', () => {
   it.runIf(process.env.PRINTER_TEST_UI === '1')(
     '浏览器校验工作台调试、切换模板、取消和响应式布局',
     async () => {
+      await ensureSerialScene();
       const testBrowser = require('../../../tests/support/integration-browser.cjs');
       const before = await count();
       let issued: any;
@@ -591,7 +629,7 @@ describe('打印场景与开发接口', () => {
       const silentJobs = [];
       await testBrowser(async (path: string, values: any) => {
         const [resource, action] = path.split(':');
-        const reply = resource === 'printer' ? await admin(action, values) : await sdk(action, values, root);
+        const reply = resource === 'printer' ? await admin(action, values) : await internal(action, values, root);
         if (action === 'issue' && values.sceneCode === 'WEB_CHECK' && silentJobs.length) {
           // 重新准备的快照时间不同，同请求号只能取得冲突，不能产生第二张记录。
           expect(reply.status).toBe(409);
@@ -600,7 +638,7 @@ describe('打印场景与开发接口', () => {
         const result = ok(reply);
         if (action === 'issue' && values.sceneCode === serialScene.code) serialJobs.push(result);
         else if (action === 'issue' && values.sceneCode === 'WEB_CHECK') {
-          silentJobs.push(result, ok(await sdk(action, values, root)));
+          silentJobs.push(result, ok(await internal(action, values, root)));
         } else if (action === 'issue') {
           expect(issued).toBeUndefined();
           issued = result;
@@ -611,7 +649,7 @@ describe('打印场景与开发接口', () => {
       if (process.env.PRINTER_TEST_HELPER) {
         expect(silentJobs.map((j) => j.replayed)).toEqual([false, true]);
         expect(silentJobs[0].batchId).toBe(silentJobs[1].batchId);
-        expect(ok(await sdk('match', { sceneCode: 'WEB_CHECK', recordIds: [1] })).scene).toMatchObject({
+        expect(ok(await internal('match', { sceneCode: 'WEB_CHECK', recordIds: [1] })).scene).toMatchObject({
           printServer: true,
           preview: false,
         });
@@ -660,69 +698,87 @@ describe('打印场景与开发接口', () => {
   }
 
   it.runIf(process.env.PRINTER_TEST_CHROME === '1')(
-    '交付的 Node 接入示例直接读取两份示例请求，走 HTTP 获取 PNG、PDF 及正式回执',
+    '用真实 HTTP 请求读取随包示例，验证二进制、HTML、正式回执和重试',
     async () =>
       withHttp(async (base) => {
-        const { createPrinter } = require('../../../sdk/http/printer.cjs');
-        const input = require('../../../sdk/http/example.json');
-        const byId = require('../../../sdk/http/records.json');
+        const input = require('../../../docs/http/example.json');
+        const byId = require('../../../docs/http/records.json');
+        const html = require('../../../docs/http/html.json');
         const before = await count();
-
-        const printer = createPrinter({ base, token: await testToken() });
-        const found = await printer.match({ sceneCode: input.sceneCode, data: input.data });
+        const token = await testToken();
+        const post = (action: string, body: object) =>
+          fetch(base + '/printerApi:' + action, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: 'Bearer ' + token,
+              'X-Printer-API-Version': '1',
+            },
+            body: JSON.stringify(body),
+          });
+        const json = async (action: string, body: object) => {
+          const response = await post(action, body);
+          expect(response.status).toBe(200);
+          return (await response.json()).data;
+        };
+        const found = await json('match', { sceneCode: input.sceneCode, data: input.data });
         expect(found.matches.map((m) => m.code)).toEqual(['ONE', 'TWO']);
-        const png = await printer.render(input);
+        const png = await json('render', input);
         expect(png.pageCount).toBe(2);
-        expect(png.files.map((f) => f.buffer.readUInt32BE(16))).toEqual([400, 400]);
-        const pdf = await printer.render(byId);
-        expect(pdf.files[0].buffer.toString('ascii', 0, 4)).toBe('%PDF');
+        expect(png.files.map((f) => Buffer.from(f.base64, 'base64').readUInt32BE(16))).toEqual([400, 400]);
+        const pdf = Buffer.from(await (await post('render', byId)).arrayBuffer());
+        expect(pdf.toString('ascii', 0, 4)).toBe('%PDF');
+        const preview = await json('render', html);
+        expect(preview).toMatchObject({ format: 'html', pageCount: 2, encoding: 'base64', mimeType: 'text/html' });
+        expect(preview.batchId).toBeUndefined();
+        expect(preview.files).toHaveLength(1);
+        expect(preview.files[0].name).toMatch(/\.html$/);
+        const content = Buffer.from(preview.files[0].base64, 'base64').toString('utf8');
+        expect(content).toContain('装箱标签');
+        expect(content.match(/class="sheet"/g)).toHaveLength(2);
+        expect(content).toContain('Content-Security-Policy');
+        expect(content).not.toMatch(/<script|layout\.js|render\.invalid|privateNote/i);
         if (process.env.PRINTER_TEST_SAMPLES === '1') {
           const dest = resolve(__dirname, '../../../.cache/samples');
           mkdirSync(dest, { recursive: true });
-          png.files.forEach((file, i) => writeFileSync(resolve(dest, 'BOX-001-' + (i + 1) + '.png'), file.buffer));
-          const paper = await printer.render({ ...input, output: { format: 'pdf', encoding: 'binary' } });
-          expect(paper.pageCount).toBe(2);
-          writeFileSync(resolve(dest, 'BOX-001.pdf'), paper.files[0].buffer);
+          writeFileSync(resolve(dest, 'BOX-001.png'), Buffer.from(png.files[0].base64, 'base64'));
+          writeFileSync(resolve(dest, 'ABC.pdf'), pdf);
+          writeFileSync(resolve(dest, 'ABC.html'), content);
         }
         expect(await count()).toBe(before);
-        const receipt = { ...byId, requestId: 'node-demo' };
-        const first = await printer.submit(receipt);
+        const receipt = { ...html, requestId: 'http-html-demo' };
+        const first = await json('submit', receipt);
         expect(first.batchId).toBeTruthy();
         expect(first.replayed).toBe(false);
-        expect((await printer.submit(receipt)).replayed).toBe(true);
-        expect(await printer.status(receipt.requestId)).toMatchObject({
+        expect(await json('submit', receipt)).toMatchObject({
+          replayed: true,
+          batchId: first.batchId,
+          jobId: first.jobId,
+        });
+        expect(await json('status', { requestId: receipt.requestId })).toMatchObject({
           jobId: first.jobId,
           status: 'completed',
-          result: { copies: 2 },
+          result: { copies: 2, batchId: first.batchId },
         });
+        expect(await app.db.getRepository(tables.recordDetail).count({ filter: { recordId: first.batchId } })).toBe(2);
         expect(await count()).toBe(before + 1);
-        await expect(printer.render({ ...byId, recordIds: ['2'] })).rejects.toMatchObject({
-          status: 403,
-          code: 'SDK.Forbidden',
+        const binary = await post('submit', {
+          sceneCode: input.sceneCode,
+          data: input.data,
+          requestId: 'http-html-binary',
+          output: { format: 'html', encoding: 'binary' },
         });
+        expect(binary.status).toBe(200);
+        expect(binary.headers.get('content-type')).toMatch(/^text\/html/);
+        expect(binary.headers.get('content-disposition')).toContain('.html');
+        expect(binary.headers.get('content-security-policy')).toContain('sandbox');
+        expect((await binary.text()).match(/class="sheet"/g)).toHaveLength(2);
+        const status = await json('status', { requestId: 'http-html-binary' });
+        expect(binary.headers.get('x-printer-batch')).toBe(String(status.result.batchId));
+        const denied = await post('render', { ...html, recordIds: ['2'] });
+        expect(denied.status).toBe(403);
+        expect(denied.headers.get('x-printer-error')).toBe('SDK.Forbidden');
       }),
     60000,
-  );
-
-  it.runIf(!!process.env.PRINTER_TEST_JVM)(
-    '已编译的 Android SDK 通过回环地址请求场景，验证 PNG、PDF、ZIP、状态和幂等',
-    async () =>
-      withHttp(async (base) => {
-        const { java, classpath } = JSON.parse(readFileSync(process.env.PRINTER_TEST_JVM, 'utf8'));
-        const before = await count();
-        const token = await testToken();
-        const out = await new Promise<string>((resolve, reject) => {
-          const proc = execFile(
-            java,
-            ['-Djava.awt.headless=true', '-Xmx256m', '-cp', classpath, 'SmokeKt', base],
-            { windowsHide: true, timeout: 75000 },
-            (err, stdout, stderr) => (err ? reject(new Error(stderr)) : resolve(stdout)),
-          );
-          proc.stdin.end(token + '\n');
-        });
-        expect(out).toContain('ANDROID_SDK_OK');
-        expect(await count()).toBe(before + 1);
-      }),
-    85000,
   );
 });

@@ -12,7 +12,6 @@ const supported = new Set([
   'sceneCode',
   'typeCode',
   'templateCode',
-  'channel',
   'recordIds',
   'data',
   'output',

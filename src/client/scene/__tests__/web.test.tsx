@@ -1,7 +1,6 @@
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { PrinterButton, getPrinter } from '../../../../sdk/web';
 import { PrinterProvider } from '../Provider';
 import { createPrinter } from '../service';
 import { miniTemplate } from '../../samples/label-5x5';
@@ -17,7 +16,7 @@ const matches = [
 let info: any;
 let replayed = false;
 
-vi.mock('@nocobase/client', () => ({ Plugin: class {}, usePlugin: () => runtime }));
+vi.mock('@nocobase/client', () => ({ Plugin: class {} }));
 vi.mock('../../locale', () => ({ useT: () => String }));
 vi.mock('../../usePrinter', () => ({ usePrinterCollections: () => [] }));
 vi.mock('../../print', () => ({
@@ -74,8 +73,6 @@ beforeEach(() => {
       },
       issue: { jobId: 'job', batchId: 21, requestId: data.requestId, replayed },
       render: { format: 'png', pageCount: 1 },
-      submit: { batchId: 22 },
-      status: { status: 'completed' },
     }[url.split(':')[1]];
     return { data: { data: payload } };
   });
@@ -92,14 +89,11 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-it('复制版 SDK 与应用共用一个实例，按场景预览，切模板后带最新快照导出和提交', async () => {
-  const done = vi.fn();
-  expect(getPrinter({ pm: { get: () => runtime } })).toBe(runtime.printer);
+it('内置打印按场景预览，切模板后带最新快照导出和提交', async () => {
+  const onReceipt = vi.fn();
   render(
     <PrinterProvider runtime={runtime}>
-      <PrinterButton sceneCode="BOX" recordIds={[7]} onResult={done}>
-        打印标签
-      </PrinterButton>
+      <button onClick={() => runtime.print({ sceneCode: 'BOX', recordIds: [7] }).then(onReceipt)}>打印标签</button>
     </PrinterProvider>,
   );
   fireEvent.click(screen.getByText('打印标签'));
@@ -113,7 +107,7 @@ it('复制版 SDK 与应用共用一个实例，按场景预览，切模板后�
   await waitFor(() =>
     expect(request).toHaveBeenCalledWith(
       expect.objectContaining({
-        url: 'printerSdk:render',
+        url: 'printerScene:render',
         responseType: 'blob',
         data: expect.objectContaining({
           sceneCode: 'BOX',
@@ -127,10 +121,12 @@ it('复制版 SDK 与应用共用一个实例，按场景预览，切模板后�
   );
   await waitFor(() => expect(screen.getByText('打印全部 (1)').closest('button').disabled).toBe(false));
   fireEvent.click(screen.getByText('打印全部 (1)'));
-  await waitFor(() => expect(done).toHaveBeenCalledWith(expect.objectContaining({ status: 'submitted', batchId: 21 })));
+  await waitFor(() =>
+    expect(onReceipt).toHaveBeenCalledWith(expect.objectContaining({ status: 'submitted', batchId: 21 })),
+  );
   expect(physical).toHaveBeenCalledWith('B');
   expect(request.mock.calls.at(-1)[0]).toMatchObject({
-    url: 'printerSdk:issue',
+    url: 'printerScene:issue',
     data: { sceneCode: 'BOX', templateCode: 'B', revision: 4, snapshot: { digest: 'B' } },
   });
   expect(request.mock.calls.at(-1)[0].data).not.toHaveProperty('groups');
@@ -139,18 +135,18 @@ it('复制版 SDK 与应用共用一个实例，按场景预览，切模板后�
 it('手选取消不打印，页面并发操作受到保护，场景预览不更新源表时提示正确', async () => {
   info = { ...info, printMode: 'manual', preview: false };
   render(<PrinterProvider runtime={runtime} />);
-  let first: ReturnType<typeof runtime.printer.print>;
+  let first: ReturnType<typeof runtime.print>;
   await act(async () => {
-    first = runtime.printer.print('BOX', [7]);
+    first = runtime.print({ sceneCode: 'BOX', recordIds: [7] });
   });
   await screen.findByRole('dialog', { name: /^选择打印模板/ });
-  await expect(runtime.printer.print('BOX', [7])).rejects.toThrow('SDK.Busy');
+  await expect(runtime.print({ sceneCode: 'BOX', recordIds: [7] })).rejects.toThrow('SDK.Busy');
   fireEvent.click(screen.getByText(/取\s*消/));
   await expect(first).resolves.toEqual({ status: 'cancelled' });
   expect(physical).not.toHaveBeenCalled();
   info = { ...info, preview: true, count: false, formats: [] };
   await act(async () => {
-    first = runtime.printer.print({ sceneCode: 'BOX', data: { code: 'X' } });
+    first = runtime.print({ sceneCode: 'BOX', recordIds: [7] });
   });
   await screen.findByLabelText(/SDK.NoCount/);
   expect(screen.queryByText('Export.PNG')).toBeNull();
@@ -158,19 +154,19 @@ it('手选取消不打印，页面并发操作受到保护，场景预览不更�
   await expect(first).resolves.toEqual({ status: 'cancelled' });
 });
 
-it('未提供回调的按钮也会提交，关闭预览直接打印，重放不重复弹框', async () => {
+it('关闭预览直接打印，重放不重复弹框', async () => {
   info = { ...info, preview: false };
   const failed = vi.fn();
   render(
     <PrinterProvider runtime={runtime}>
-      <PrinterButton typeCode="T" data={{ code: 'demo' }} onError={failed} />
+      <button onClick={() => runtime.print({ sceneCode: 'BOX', recordIds: [7] }).catch(failed)}>打印</button>
     </PrinterProvider>,
   );
   fireEvent.click(screen.getByRole('button'));
   await waitFor(() => expect(physical).toHaveBeenCalledTimes(1));
   expect(request.mock.calls.at(-1)[0]).toMatchObject({
-    url: 'printerSdk:issue',
-    data: { sceneCode: 'BOX', typeCode: 'T', revision: 4 },
+    url: 'printerScene:issue',
+    data: { sceneCode: 'BOX', recordIds: [7], revision: 4 },
   });
   replayed = true;
   fireEvent.click(screen.getByRole('button'));
@@ -178,19 +174,11 @@ it('未提供回调的按钮也会提交，关闭预览直接打印，重放不�
   expect(physical).toHaveBeenCalledTimes(1);
 });
 
-it('场景列表、试渲染、正式取文件及查回执共用平台 API 客户端，支持取消', async () => {
-  const input = { sceneCode: 'BOX', recordIds: [1] };
+it('场景列表走应用内请求，支持取消，未挂载时不触发打印', async () => {
   const ctrl = new AbortController();
-  expect((await runtime.printer.scenes())[0].code).toBe('BOX');
-  await runtime.printer.render(input, ctrl.signal);
+  expect((await runtime.post<any[]>('scenes', {}, ctrl.signal))[0].code).toBe('BOX');
   expect(request).toHaveBeenLastCalledWith(
-    expect.objectContaining({
-      url: 'printerSdk:render',
-      signal: ctrl.signal,
-      data: expect.objectContaining({ output: { encoding: 'base64' } }),
-    }),
+    expect.objectContaining({ url: 'printerScene:scenes', signal: ctrl.signal, data: {} }),
   );
-  expect(await runtime.printer.submit({ ...input, requestId: 'box-1' })).toMatchObject({ batchId: 22 });
-  expect(await runtime.printer.status('box-1')).toEqual({ status: 'completed' });
-  await expect(runtime.printer.print(input)).rejects.toThrow('SDK.Unavailable');
+  await expect(runtime.print({ sceneCode: 'BOX', recordIds: [7] })).rejects.toThrow('SDK.Unavailable');
 });

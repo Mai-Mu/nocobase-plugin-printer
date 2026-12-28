@@ -1,6 +1,9 @@
-import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useLayoutEffect, useRef, useState } from 'react';
 import type { Invocation, Runtime } from './service';
 import type Dialog from './Dialog';
+
+const ScenePrinter = createContext<Runtime>(null);
+export const useScenePrinter = () => useContext(ScenePrinter);
 
 // 每个应用只挂载一个轻量入口，打印时才加载排版和预览依赖。
 export function PrinterProvider({ children, runtime }: { children?: React.ReactNode; runtime: Runtime }) {
@@ -20,9 +23,9 @@ export function PrinterProvider({ children, runtime }: { children?: React.ReactN
     };
   }, [runtime]);
   return (
-    <>
+    <ScenePrinter.Provider value={runtime}>
       {children}
       {active && <active.View key={active.id} runtime={runtime} call={active.call} close={close} />}
-    </>
+    </ScenePrinter.Provider>
   );
 }

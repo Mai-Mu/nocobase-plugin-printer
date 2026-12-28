@@ -6,7 +6,7 @@ const { pathToFileURL } = require('node:url');
 const { test } = require('node:test');
 const { chromium } = require('playwright-core');
 const root = path.resolve(process.env.PRINTER_RENDER_ROOT || path.join(__dirname, '..'));
-const { generate } = require(path.join(root, 'sdk/template/preview.cjs'));
+const { generate } = require(path.join(root, 'tools/template/preview.cjs'));
 
 test('断网打开试排页，切换四个示例、拼版、查末页、载入修改和下载，不发送请求', async (t) => {
   const out = path.resolve(__dirname, '../.cache/v1-proofs');

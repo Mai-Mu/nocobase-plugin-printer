@@ -16,7 +16,8 @@ const printScene = vi.fn();
 const actionReturn = vi.fn();
 const outputMode = vi.fn();
 const ensure = vi.fn();
-const registered = { printer: { print: printScene, scenes: async () => [] } };
+const registered = { print: printScene, post: async () => [] };
+vi.mock('../../scene/Provider', () => ({ useScenePrinter: () => registered }));
 vi.mock('../../silent/connection', () => ({ ensurePrintHelper: (...args) => ensure(...args) }));
 
 vi.mock('@formily/react', () => ({ useField: () => ({}), useFieldSchema: () => ({ 'x-uid': 'action' }) }));
@@ -39,7 +40,6 @@ vi.mock('@nocobase/client', () => ({
   usePerformanceTableBlockContext: () => ({ selectedRowData: [{ id: 1 }, { id: 2 }] }),
   useDataBlockRequest: () => ({ refresh }),
   useAPIClient: () => ({}),
-  usePlugin: () => registered,
 }));
 vi.mock('../History', () => ({ History: () => null }));
 vi.mock('../../locale', () => ({ useT: () => String }));

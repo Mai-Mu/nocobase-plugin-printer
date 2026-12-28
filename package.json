@@ -8,13 +8,7 @@
   "files": [
     "dist",
     "docs",
-    "sdk/README.md",
-    "sdk/web",
-    "sdk/template",
-    "sdk/android/src/main",
-    "sdk/http/printer.cjs",
-    "sdk/http/example.json",
-    "sdk/http/records.json",
+    "tools/template",
     "skills/orchisky-printer-label",
     "build.config.js",
     "client.js",
@@ -25,8 +19,8 @@
   "main": "dist/server/index.js",
   "displayName": "Print management",
   "displayName.zh-CN": "打印管理",
-  "description": "Design and publish templates, manage print scenes and connect web, Android and external apps. Print silently via PrintHelper, export PDF or PNG and reprint saved snapshots.",
-  "description.zh-CN": "设计与发布模板，统一管理打印场景，支持业务表、二开页面、安卓和第三方应用接入、PrintHelper 静默打印、PDF 与 PNG 导出及历史补打。",
+  "description": "Design templates and connect print scenes via HTTP. Export HTML, PDF or PNG, print silently with PrintHelper and reprint saved snapshots.",
+  "description.zh-CN": "设计与发布模板，管理打印场景，支持 HTTP API 接入、HTML、PDF 和 PNG 输出、PrintHelper 静默打印及历史补打。",
   "scripts": {
     "postinstall": "node build.config.js"
   },

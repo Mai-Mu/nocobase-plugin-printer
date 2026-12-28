@@ -2,7 +2,7 @@ import type { Id } from './contracts';
 import type { SerialConfig } from './serial';
 import type { OutputFormat, RenderOutput } from './render';
 
-export type Channel = 'web' | 'android' | 'api';
+export type Channel = 'web' | 'api';
 export type InputMode = 'records' | 'data' | 'both';
 
 export interface Scene {

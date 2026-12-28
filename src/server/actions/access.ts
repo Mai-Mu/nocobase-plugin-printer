@@ -2,7 +2,7 @@ import type { Context, Next } from '@nocobase/actions';
 import { fail } from './validation';
 
 export function denyAccess(ctx: Context): never {
-  if (['printerSdk', 'printerApi'].includes(ctx.action?.resourceName)) fail(ctx, 403, 'SDK.Forbidden');
+  if (['printerScene', 'printerApi'].includes(ctx.action?.resourceName)) fail(ctx, 403, 'SDK.Forbidden');
   return ctx.throw(
     403,
     ctx.t?.('Printer access denied', { ns: '@orchisky/plugin-printer' }) || 'Printer access denied',

@@ -1,4 +1,4 @@
-// 自动生成。请修改 src/common/template-schema.ts 并运行 node sdk/template/check.cjs --generate。
+// 自动生成。请修改 src/common/template-schema.ts 并运行 node tools/template/check.cjs --generate。
 // 几何量为 mm，字号、字距和行高为 pt。范围和跨字段约束请使用配套校验器。
 export type TemplatePen = { width: number; style: 'solid' | 'dotted' | 'dashed' | 'double'; color: string };
 export type TemplateStyle = {

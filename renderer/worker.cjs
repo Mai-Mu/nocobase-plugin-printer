@@ -7,7 +7,7 @@ const { PDFDocument } = require('pdf-lib');
 const { PNG } = require('pngjs');
 const { crc32 } = require('pngjs/lib/crc');
 const { zipSync } = require('fflate');
-const { renderLimits } = require('../src/common/render');
+const { htmlPolicy, renderLimits } = require('../src/common/render');
 
 const script = fs.readFileSync(path.join(__dirname, 'page.js'));
 let browser;
@@ -78,6 +78,37 @@ async function openBrowser() {
   } catch {
     throw new RenderError('Export.LaunchFailed');
   }
+}
+
+// 只输出已完成排版的纸页和打印样式。逐页检查 UTF-8 字节数，超限时不把整批内容传回进程。
+async function printHtml(page) {
+  const html = await page.evaluate(
+    ({ policy, limit }) => {
+      const styles = Array.from(document.head.querySelectorAll('style'), (style) => style.outerHTML).join('');
+      const start =
+        '<!DOCTYPE html><html><head><meta charset="utf-8">' +
+        '<meta http-equiv="Content-Security-Policy" content="' +
+        policy +
+        '">' +
+        styles +
+        '</head><body>';
+      const end = '</body></html>';
+      const encoder = new TextEncoder();
+      let size = encoder.encode(start + end).length;
+      const parts = [start];
+      for (const sheet of document.body.children) {
+        const content = sheet.outerHTML;
+        size += encoder.encode(content).length;
+        if (size > limit) return null;
+        parts.push(content);
+      }
+      parts.push(end);
+      return parts.join('');
+    },
+    { policy: htmlPolicy, limit: renderLimits.outputBytes },
+  );
+  if (!html) throw new RenderError('Export.OutputLimit');
+  return [Buffer.from(html, 'utf8')];
 }
 
 async function printPdf(page, pages) {
@@ -209,7 +240,11 @@ async function render(job) {
     await page.emulateMedia({ media: 'print' });
     const { pages, error, warning, issues } = await page.evaluate((input) => window.layout(input), job);
     if (error) throw new RenderError('Export.LayoutFailed', error);
-    const files = job.output.format === 'pdf' ? await printPdf(page, pages) : await printPng(page, pages, job.output);
+    const format = job.output.format;
+    let files;
+    if (format === 'html') files = await printHtml(page);
+    else if (format === 'pdf') files = await printPdf(page, pages);
+    else files = await printPng(page, pages, job.output);
     if (denied || scriptError) throw new RenderError('Export.RenderFailed');
     if (files.some((file) => file.length > renderLimits.outputBytes)) throw new RenderError('Export.OutputLimit');
     return { pages, files, warning, ...(issues && { issues }) };

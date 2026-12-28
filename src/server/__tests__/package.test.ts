@@ -104,15 +104,17 @@ describe.runIf(!!current)('校验待交付的安装包', () => {
       'docs/examples/DELIVERY_NOTE.json',
       'docs/examples/DELIVERY_LABEL.json',
       'docs/examples/MICRO_5X5.json',
-      'sdk/README.md',
+      'docs/application-api.md',
+      'tools/template/preview.cjs',
     ]) {
       expect(existsSync(join(pkg, file)), file).toBe(true);
     }
-    expect(readdirSync(join(pkg, 'sdk/http')).sort()).toEqual(['example.json', 'printer.cjs', 'records.json']);
+    expect(existsSync(join(pkg, 'sdk'))).toBe(false);
+    expect(readdirSync(join(pkg, 'docs/http')).sort()).toEqual(['example.json', 'html.json', 'records.json']);
   });
 
   it.runIf(current !== 'dist')('解压后直接运行离线工具，示例和正文可往返，旧输入明确失败', () => {
-    const check = join(pkg, 'sdk/template/check.cjs');
+    const check = join(pkg, 'tools/template/check.cjs');
     expect(existsSync(join(pkg, 'docs/template-v1.d.ts'))).toBe(true);
     const run = (files: string[]) =>
       spawnSync(process.execPath, [check, ...files], { cwd: pkg, encoding: 'utf8', timeout: 15000 });
@@ -272,7 +274,7 @@ describe.runIf(!!current)('校验待交付的安装包', () => {
         enabled: true,
         input: 'data',
         dataFields: ['code'],
-        formats: ['png'],
+        formats: ['png', 'html'],
       });
       const res = await root.post('/printerApi:render').send({ sceneCode: 'PACKAGE', data: { code: 'SAMPLE' } });
       expect(res.status, JSON.stringify(res.body?.errors)).toBe(200);
@@ -340,6 +342,18 @@ describe.runIf(!!current)('校验待交付的安装包', () => {
         expect(record.get('publishedVersion')).toBe(0);
       }
       expect(await app.db.getRepository(tables.record).count()).toBe(0);
+      const submission = await root.post('/printerApi:submit').send({
+        sceneCode: 'PACKAGE',
+        requestId: 'package-test-html',
+        data: { code: 'HTML-001' },
+        output: { format: 'html' },
+      });
+      expect(submission.status, JSON.stringify(submission.body?.errors)).toBe(200);
+      const { batchId, files, mimeType } = submission.body.data;
+      expect(mimeType).toBe('text/html');
+      expect(Buffer.from(files[0].base64, 'base64').toString('utf8')).toContain('HTML-001');
+      expect(String(batchId)).toBe(submission.headers['x-printer-batch']);
+      expect(await app.db.getRepository(tables.record).count({ filter: { id: batchId } })).toBe(1);
     } finally {
       await app.destroy();
     }

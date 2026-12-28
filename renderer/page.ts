@@ -65,6 +65,15 @@ async function layout({ groups, output, sample, locale, inspectLabel: sources }:
   if (!pages.length || sheets.length !== pages.length) return { error: t('Export.PageMismatch') };
   document.head.replaceChildren(...Array.from(doc.head.querySelectorAll('style')));
   document.body.replaceChildren(...sheets);
+  if (output.format === 'html') {
+    // 仅在屏幕上分隔纸页，打印时仍使用原始毫米尺寸和零边距。
+    const style = document.createElement('style');
+    style.textContent = `@media screen {
+      body { display: grid; justify-content: safe center; gap: 12px; padding: 12px; }
+      .sheet { outline: 1px solid GrayText; }
+    }`;
+    document.head.append(style);
+  }
   try {
     await decodeImages(document.body, t);
   } catch (error) {

@@ -1,7 +1,7 @@
 import type { Context, Next } from '@nocobase/actions';
 import { transactionProxy } from '@orchisky/core';
 import type { Scene } from '../../../common/integration';
-import type { RenderJob, RenderResult } from '../../../common/render';
+import { outputFormats, type RenderJob, type RenderResult } from '../../../common/render';
 import { RenderFailure, type RenderQueue } from '../../render-queue';
 import { denyAccess } from '../access';
 import { archive } from '../history';
@@ -26,8 +26,10 @@ async function runRender(
     Object.keys(value).some((k) => !['format', 'encoding', 'scope', 'dpi'].includes(k))
   )
     fail(ctx);
+  const fallback = outputFormats.find((format) => scene.formats.includes(format));
+  if (!fallback) denyAccess(ctx);
   const output = readOutput(ctx, {
-    format: scene.formats.includes('png') ? 'png' : 'pdf',
+    format: fallback,
     scope: scene.scope,
     dpi: scene.dpi,
     encoding: 'base64',
@@ -126,10 +128,10 @@ export function integrationActions(queue: RenderQueue, external = false) {
     const caller = await identify(ctx, input);
     const action = ctx.action.actionName;
     if (action === 'status') {
-      if (Object.keys(input).some((key) => !['requestId', 'channel'].includes(key))) fail(ctx);
+      if (Object.keys(input).some((key) => key !== 'requestId')) fail(ctx);
       ctx.body = await statusOf(ctx, caller, input.requestId);
     } else if (action === 'scenes') {
-      if (Object.keys(input).some((key) => key !== 'channel')) fail(ctx);
+      if (Object.keys(input).length) fail(ctx);
       ctx.body = await sceneList(ctx);
     } else {
       checkInput(ctx, input);
@@ -168,9 +170,8 @@ export function integrationActions(queue: RenderQueue, external = false) {
     await next();
   };
   return Object.fromEntries(
-    (external
-      ? ['match', 'render', 'submit', 'status']
-      : ['scenes', 'match', 'prepare', 'issue', 'render', 'submit', 'status']
-    ).map((name) => [name, { method: 'post', handler: handle }]),
+    (external ? ['match', 'render', 'submit', 'status'] : ['scenes', 'match', 'prepare', 'issue', 'render']).map(
+      (name) => [name, { method: 'post', handler: handle }],
+    ),
   );
 }

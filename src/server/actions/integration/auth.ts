@@ -22,11 +22,9 @@ export async function identify(ctx: Context, input: Record<string, any>): Promis
   const external = ctx.action.resourceName === 'printerApi';
   if (!currentUser?.id || (external && !/^Bearer\s+\S+$/i.test(ctx.get('Authorization'))))
     fail(ctx, 401, 'SDK.Credentials');
-  if (external && (input.channel !== undefined || input.debug !== undefined || input.expectedCollection !== undefined))
-    fail(ctx);
+  if (external && (input.debug !== undefined || input.expectedCollection !== undefined)) fail(ctx);
   if (input.debug !== undefined && typeof input.debug !== 'boolean') fail(ctx);
-  const channel = external ? 'api' : (input.channel ?? 'web');
-  if (!['web', 'android', 'api'].includes(channel)) fail(ctx);
+  const channel = external ? 'api' : 'web';
   const debug = input.debug === true;
   if (
     debug &&

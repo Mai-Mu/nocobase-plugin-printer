@@ -21,11 +21,11 @@ function generate() {
     layout: key === 'MICRO_5X5' ? load(key + '.layout') : null,
   }));
   const engine = Buffer.from(read('dist/server/renderer/page.js'), 'utf8').toString('base64');
-  return read('sdk/template/preview.html')
+  return read('tools/template/preview.html')
     .replace('@@VERSION@@', () => JSON.parse(read('package.json')).version)
     .replace('@@ENGINE@@', () => engine)
     .replace('@@PAYLOAD@@', () => JSON.stringify(payload).replace(/</g, '\\u003c'))
-    .replace('@@APP@@', () => read('sdk/template/preview.js').replace(/<\/script/gi, '<\\/script'));
+    .replace('@@APP@@', () => read('tools/template/preview.js').replace(/<\/script/gi, '<\\/script'));
 }
 module.exports = { generate };
 if (require.main === module) {

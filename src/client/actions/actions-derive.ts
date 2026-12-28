@@ -29,6 +29,7 @@ export interface PrintConfig {
 }
 
 export interface Match {
+  publishedVersion?: number;
   code: string;
   name: string;
   count: number;

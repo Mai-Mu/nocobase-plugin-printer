@@ -1,5 +1,5 @@
 import type { DownloadFile } from '../../common/contracts';
-import type { OutputFormat } from '../../common/render';
+import { fileTypes, type OutputFormat } from '../../common/render';
 
 export type ExportSource = {
   download?: DownloadFile;
@@ -9,7 +9,7 @@ export type ExportSource = {
   defaultDpi?: number;
 };
 
-export function fileName(title: string, ext: 'png' | 'pdf' | 'zip') {
+export function fileName(title: string, ext: OutputFormat | 'zip') {
   const safe = Array.from(title.replace(/[\\/:*?"<>|\p{Cc}]/gu, '_').trim())
     .slice(0, 100)
     .join('');
@@ -42,7 +42,7 @@ export async function exportFile(
   signal.throwIfAborted();
   const type = result.data?.type?.split(';')[0];
   const ext = format === 'png' && type === 'application/zip' ? 'zip' : format;
-  if (!result.data?.size || type !== { pdf: 'application/pdf', png: 'image/png', zip: 'application/zip' }[ext]) {
+  if (!result.data?.size || type !== fileTypes[ext]) {
     throw new Error(t('Export.RenderFailed'));
   }
   const url = URL.createObjectURL(result.data);

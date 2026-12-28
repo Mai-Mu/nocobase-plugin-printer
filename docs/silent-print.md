@@ -1,6 +1,6 @@
 # Web 静默打印与 PrintHelper 3.0
 
-[返回 README](../README.md) · [业务按钮](business.md) · [打印场景](scenes.md) · [Web SDK](web-sdk.md) · [回归测试](development.md)
+[返回 README](../README.md) · [业务按钮](business.md) · [打印场景](scenes.md) · [HTTP 接入](application-api.md) · [回归测试](development.md)
 
 静默打印让操作员在网页里直接把已排好的纸页交给**这台电脑**的打印助手。页面可保留预览和选版，确认后跳过浏览器的系统打印框。默认仍使用「浏览器打印」。已有场景和按钮不必修改，升级这一项不增加数据库表或列。
 
@@ -16,32 +16,21 @@
 
 | 入口 | 操作 | 生效范围 |
 | --- | --- | --- |
-| 打印管理 → 打印场景 → 新建或编辑 | 在「打印与输出」选择「静默打印」并保存 | 所有绑定该场景的网页按钮及 Web SDK 的 `print` |
+| 打印管理 → 打印场景 → 新建或编辑 | 在「打印与输出」选择「静默打印」并保存 | 绑定该场景的内置业务按钮 |
 | 高性能表格 → 配置打印按钮 | 独立配置时选择打印方式。已绑定打印场景时，回到场景修改 | 独立配置只影响当前按钮 |
 | 设计器 → 试打印 | 在试印窗口选择打印方式 | 仅本次窗口，不修改模板 |
 | 打印记录 → 补打 | 在确认框中选择打印方式 | 仅本次补打，依旧使用原快照 |
 
 「打印前预览」和「打印方式」可以分别设置。开启预览时能预览、切换适用模板和下载允许的文件，点击正式打印才需要助手。关闭预览时，自动匹配或固定模板可直接提交，手动模式仍需选版。工单序列号的当前张和打印全部都沿用相同的设置。
 
-设备名只在提交时读取。同一场景在两台电脑上可以使用不同的打印机，单次批量任务使用同一台设备。网页版的 PDF、PNG、MCP、Android 和第三方文件接口不调用本机助手。后台任务和远程指定工位派发不在本次范围。
+设备名只在提交时读取。同一场景在两台电脑上可以使用不同的打印机，单次批量任务使用同一台设备。网页导出、MCP 和 HTTP 文件接口不调用本机助手。后台任务和远程指定工位派发不在本次范围。
 
-## 开发接入
+## 与 HTTP 接入的关系
 
-已有场景调用代码不用加设备参数。平台内的开发者可以取应用服务，也可使用 [Web SDK](web-sdk.md) 的 `usePrinter()`。需要读取本机作业号的 TypeScript 项目请使用 Web SDK 1.2.0。
+打印方式仅影响平台内置按钮。业务页面、PDA 和后台服务调用 [HTTP API](application-api.md) 时会直接得到打印文件。即使选择 `output.format: "html"`，文件也由调用方送到目标设备。
 
-```ts
-const printer = app.pm.get('@orchisky/plugin-printer').printer
-const result = await printer.print('BOX_PRINT', [record.id])
-if (result.status === 'submitted') {
-  console.log('平台批次', result.batchId)
-  for (const job of result.localJobs ?? []) {
-    console.log(job.printer, job.jobId, job.firstPage, job.lastPage)
-  }
-}
-```
+内置按钮会在本机校验打印机状态，平台登记后再向助手提交纸页。助手作业号只用于工位排查，平台的打印主记录 ID 为 `batchId`。若助手报错，请先核对打印记录和工位队列，再决定是否补打。
 
-- `localJobs` 仅在静默打印全部提交成功后返回，页码从 1 开始，按整批物理纸页编号。助手的 `jobId` 与平台的 `requestId`、`batchId` 用途不同。平台的历史回执不保存这些工位作业号。
-- 若调用抛错，先核对错误上的 `requestId` 和 `receipt`。已有平台回执时请查打印记录和工位队列，避免在异常处理里直接重试。复用已提交请求的回执不会触发再次出纸。
 - 插件与 `plugin-mom-print` 的 `release/3.0.0` 分支共享协议 v2 的 `window.printService` 单例。只需本插件也可使用。诊断可调用 `await window.printService.getStatus()` 和 `await window.printService.getPrinters()`。业务页应走场景调用，直接调用助手不会执行平台选版、权限校验和计次逻辑。
 
 ## 排版和提交顺序

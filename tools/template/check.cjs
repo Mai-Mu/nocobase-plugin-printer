@@ -62,7 +62,7 @@ async function generate(schema) {
     ([key, rule]) => 'export type ' + name(key) + ' = ' + asType(rule) + ';',
   );
   const header =
-    '// 自动生成。请修改 src/common/template-schema.ts 并运行 node sdk/template/check.cjs --generate。\n// 几何量为 mm，字号、字距和行高为 pt。范围和跨字段约束请使用配套校验器。\n';
+    '// 自动生成。请修改 src/common/template-schema.ts 并运行 node tools/template/check.cjs --generate。\n// 几何量为 mm，字号、字距和行高为 pt。范围和跨字段约束请使用配套校验器。\n';
   const types = await require('prettier').format(
     header + definitions.join('\n') + '\nexport type TemplateV1 = ' + asType(schema) + ';\n',
     { parser: 'typescript', singleQuote: true, printWidth: 120, trailingComma: 'all' },
@@ -74,7 +74,7 @@ async function main() {
   const args = process.argv.slice(2);
   if (args.includes('--help')) {
     console.log(
-      'node sdk/template/check.cjs [文件.json ...]\n不带文件名时验证四套随包示例和协议正文，输出画板、元素与依赖字段。只做静态检查，不执行用户脚本。\n源码工作区可运行 --generate 同步 JSON Schema 和 TypeScript 类型。',
+      'node tools/template/check.cjs [文件.json ...]\n不带文件名时验证四套随包示例和协议正文，输出画板、元素与依赖字段。只做静态检查，不执行用户脚本。\n源码工作区可运行 --generate 同步 JSON Schema 和 TypeScript 类型。',
     );
     return;
   }

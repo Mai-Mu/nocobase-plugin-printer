@@ -1217,7 +1217,7 @@ describe('打印工作台接口', () => {
         ).toBe(403);
       }
       for (const output of [
-        { format: 'html' },
+        { format: 'webp' },
         { ...png, dpi: 1200 },
         { ...pdf, scope: 'all' },
         { ...pdf, encoding: 'link' },
@@ -1245,7 +1245,7 @@ describe('打印工作台接口', () => {
     });
 
     it.runIf(process.env.PRINTER_TEST_CHROME === '1')(
-      '真实 HTTP 导出 PDF、PNG、ZIP、Base64，隔离正式版、草稿和原快照',
+      '真实 HTTP 导出 HTML、PDF、PNG、ZIP、Base64，隔离正式版、草稿和原快照',
       async () => {
         const requestFile = async (input: any, scope = page) => {
           const response = await send(root, input, scope);
@@ -1254,6 +1254,11 @@ describe('打印工作台接口', () => {
           expect(response.headers['x-printer-job']).toBeTruthy();
           return response;
         };
+        const trialHtml = await requestFile({ ...trial, copies: 7, output: { format: 'html' } });
+        expect(trialHtml.headers['content-type']).toContain('text/html');
+        expect(trialHtml.headers['x-printer-pages']).toBe('2');
+        expect(trialHtml.headers['x-printer-batch']).toBeUndefined();
+        expect(trialHtml.text.match(/class="sheet"/g)).toHaveLength(2);
         const trialPdf = await requestFile({ ...trial, copies: 7 });
         expect(trialPdf.headers['content-type']).toContain('application/pdf');
         expect(trialPdf.headers['x-printer-pages']).toBe('2');

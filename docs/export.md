@@ -1,4 +1,4 @@
-# PDF 与 PNG 导出
+# PDF、PNG 与 HTML 导出
 
 [返回 README](../README.md) · [打印与补打](../README.md#记录和权限) · [开发验证](development.md#验证命令) · [后续计划](roadmap.md)
 
@@ -14,6 +14,8 @@
 | 业务表格 → 打印预览 | 导出本次选中的整批记录，包含当前预览页以外的记录。「当前模板」切换后使用新预览。模板版本、数据或拼版发生变化时需要重新预览 |
 | 打印记录 → 明细 | 未勾选时导出全批，勾选后只导出所选明细。单条预览内的按钮只导出该条。按原快照重排 |
 
+**导出 HTML** 适用于已勾选 HTML 的场景预览，下载包含所有纸页、样式和内嵌图片的 UTF-8 文件。
+
 **导出 PDF** 生成一个文件，保留实际纸张尺寸。**导出 PNG** 默认 300 dpi，按钮旁的下拉箭头可选 203、300、600 dpi。每张底纸生成一张图片，多页自动下载 ZIP，文件按 `page-0001.png`、`page-0002.png` 顺序排列。5 mm 微型码应按实际设备分辨率打样复核。
 
 文件下载不会调用打印机，不增加 `printCount`，也不新增正式打印或补打记录。原「打印」操作仍会在排版成功后提交记录，再打开系统打印框。在系统打印框中选择「另存为 PDF」或取消都沿用原计次规则。历史快照保存的是排版输入，依赖当前时刻、随机数或系统字体的内容可能与首次出纸有差异。
@@ -24,7 +26,7 @@
 
 ## 平台导出接口
 
-第二期提供 `POST /api/printer:render?pageUid=…&blockUid=…`，与原网页按钮共用。使用当前平台登录态或平台签发的 Bearer Token，继续检查当前角色、页面、页签和区块权限。MCP 专用密钥不能调用此接口。新增接入建议使用[打印场景](scenes.md)，详见[二开页面](web-sdk.md)、[安卓](android-sdk.md)和[第三方应用授权](application-api.md)。服务端回执只证明文件或记录处理结果。
+第二期提供 `POST /api/printer:render?pageUid=…&blockUid=…`，与原网页按钮共用。使用当前平台登录态或平台签发的 Bearer Token，继续检查当前角色、页面、页签和区块权限。MCP 专用密钥不能调用此接口。新增接入建议使用[打印场景](scenes.md)，自定义页面、PDA 和后台服务统一使用[场景 HTTP API](application-api.md)。服务端回执只证明文件或记录处理结果。
 
 按模板编码调用需要**打印管理区块**权限，不依赖业务按钮的预览开关。打开目标应用的模板库，在浏览器开发者工具的网络面板找到 `printer:list`，取该请求的 `pageUid` 和 `blockUid`，不要用菜单地址或其他环境的 UID 替代。保留实例自己的 API 前缀、子应用和角色请求头。业务表格的打印按钮只能导出该按钮已预览的业务批次，不能用于任意模板取数。
 
@@ -60,7 +62,7 @@ curl --fail-with-body -sS "$PRINTER_URL" \
 
 | 参数 | 取值及默认行为 |
 | --- | --- |
-| `output.format` | 必填，`pdf` 或 `png` |
+| `output.format` | 必填，可用 `pdf`、`png` 或 `html` |
 | `output.encoding` | `binary` 默认返回文件。`base64` 返回 JSON，便于只接收文本的调用方处理 |
 | `output.scope` | `sheet` 默认按底纸输出。`label` 只对标签有效，忽略拼版，每页一张原尺寸标签 |
 | `output.dpi` | 仅影响 PNG。数字 `203`、`300` 或 `600`，默认 `300`。像素边长为毫米数乘以 dpi 再除以 25.4 后四舍五入，图片写入物理分辨率 |
@@ -68,8 +70,8 @@ curl --fail-with-body -sS "$PRINTER_URL" \
 
 ### 读取结果
 
-- 文件响应按 `Content-Type` 区分 `application/pdf`、`image/png` 和 `application/zip`。PDF 始终为一份文件，多页 PNG 为 ZIP。
-- Base64 响应从 `data.files` 读取。PDF 一项，PNG 每页一项，每项含 `name` 和不带 data URL 前缀的 `base64`。`data.pages` 给出每页毫米宽高 `width`、`height`，PNG 另含 `widthPx`、`heightPx`。`data.templates` 包含模板编码和正式版本号。
+- 文件响应按 `Content-Type` 区分 `application/pdf`、`text/html`、`image/png` 和 `application/zip`。PDF 和 HTML 均为整批一个文件，多页 PNG 为 ZIP。
+- Base64 响应从 `data.files` 读取。PDF 或 HTML 各一项，PNG 每页一项，每项含 `name` 和不带 data URL 前缀的 `base64`。`data.pages` 给出每页毫米宽高 `width`、`height`，PNG 另含 `widthPx`、`heightPx`。`data.templates` 包含模板编码和正式版本号。
 - 成功响应包含 `X-Printer-Job`、`X-Printer-Pages`。单一正式模板还返回 `X-Printer-Version`。排版警告可从 `X-Printer-Warning` 读取并用 `decodeURIComponent` 解码。文件响应不缓存，接口不提供历史文件下载链接。
 - 失败时请先看 HTTP 状态及 `errors[0].message`，不要将 JSON 错误保存成文件。常见状态包括参数不符或缺少字段 400、未登录或无权限 401/403、正式版或快照不存在 404、预览已过期 409、请求过大 413、排版或输出超限 422、队列已满 429、渲染服务不可用 503、排队或渲染超时 504。
 

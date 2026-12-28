@@ -3,10 +3,9 @@ import { createRoot } from 'react-dom/client';
 import { ConfigProvider, Button, Space, Card } from 'antd';
 import zh from 'antd/locale/zh_CN';
 import { app, t } from './client-adapter';
-import { createPrinter } from '../../src/client/sdk/service';
-import { PrinterProvider } from '../../src/client/sdk/Provider';
+import { createPrinter } from '../../src/client/scene/service';
+import { PrinterProvider } from '../../src/client/scene/Provider';
 import { registerPrinterActions } from '../../src/client/actions';
-import { PrinterButton } from '../../sdk/web';
 import Integration from '../../src/client/workbench/integration';
 
 let SceneAction;
@@ -18,7 +17,7 @@ registerPrinterActions({
   schemaInitializerManager: { addItem() {} },
 });
 const runtime = createPrinter(app.apiClient as any, t);
-(window as any).printerPlugin = runtime;
+(window as any).testPrint = runtime.print;
 const api = { post: (name: string, values: any) => (window as any).printerTestRequest('printer:' + name, values) };
 function Example({ settings }) {
   const [dev, setDev] = useState(false);
@@ -45,22 +44,26 @@ function Example({ settings }) {
                 <SceneAction printConfig={{ sceneCode: 'BOX_PRINT', fieldName: 'id', collectionName: 'demoBoxes' }}>
                   装箱场景按钮
                 </SceneAction>
-                <PrinterButton
-                  sceneCode="WORK_SERIAL"
-                  recordIds={[2, 1]}
-                  onResult={(r) => setResult('sn-' + r.status)}
-                  onError={(e) => setResult(String(e))}
+                <Button
+                  onClick={() =>
+                    runtime.print({ sceneCode: 'WORK_SERIAL', recordIds: [2, 1] }).then(
+                      (r) => setResult('sn-' + r.status),
+                      (e) => setResult(String(e)),
+                    )
+                  }
                 >
                   工单标签
-                </PrinterButton>
-                <PrinterButton
-                  sceneCode="BOX_PRINT"
-                  recordIds={[1]}
-                  onResult={(r) => setResult(r.status)}
-                  onError={(e) => setResult(String(e))}
+                </Button>
+                <Button
+                  onClick={() =>
+                    runtime.print({ sceneCode: 'BOX_PRINT', recordIds: [1] }).then(
+                      (r) => setResult(r.status),
+                      (e) => setResult(String(e)),
+                    )
+                  }
                 >
                   打印装箱标签
-                </PrinterButton>
+                </Button>
               </Space>
             }
           >

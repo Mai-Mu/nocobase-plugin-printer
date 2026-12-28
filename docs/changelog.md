@@ -4,6 +4,13 @@
 
 日期按功能变更记录。发布号、JSON 协议版本和插件构建号彼此独立。
 
+## 2026-12-28 · 打印场景统一 HTTP 接入
+
+- 对外仅提供 [HTTP API](application-api.md) 与四个动作的 [OpenAPI 定义](openapi.json)。原有独立客户端及其路由已移除，升级注意事项见[运维手册](operations.md#从旧版升级)。
+- `output.format` 新增 `html`。整批纸页合并为可离线查看的静态文件。已有场景需显式启用 HTML。
+- 在线调试可复制 HTTP 和 cURL，分别展示预览与正式提交。正式提交的 `batchId` 对应打印主记录，二进制回执使用 `X-Printer-Batch`。
+- 离线模板校验及预览工具迁至 `tools/template`。内置按钮保留浏览器预览、工位静默打印和补打。
+
 ## 2026-12-28
 
 ### MCP 标签预览与修正

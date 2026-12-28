@@ -56,6 +56,21 @@ it('PDF 下载只发原业务请求及快照，不发页面上的模板或数据
   expect(onBusy.mock.calls).toEqual([[true], [false]]);
 });
 
+it('仅允许 HTML 的场景导出单个文档，不发送 PNG 分辨率', async () => {
+  const download = vi.fn(async (_input: any) => ({
+    data: new Blob(['<!DOCTYPE html>'], { type: 'text/html; charset=utf-8' }),
+    headers: {},
+  }));
+  render(
+    <ExportButtons {...source(download)} formats={['html']} onBusy={vi.fn()} disabled={false} description="整批" />,
+  );
+  expect(screen.queryByText('Export.PDF')).toBeNull();
+  expect(screen.queryByText('Export.PNG')).toBeNull();
+  fireEvent.click(screen.getByText('Export.HTML'));
+  await waitFor(() => expect(clicks).toEqual(['物料_样例.html']));
+  expect(download.mock.calls[0][0].output).toEqual({ format: 'html', encoding: 'binary', scope: 'sheet' });
+});
+
 it('PNG 默认 300 dpi，下拉可选 600 dpi，多页按 ZIP 下载', async () => {
   const download = vi.fn(async (_input: any) => ({
     data: new Blob(['zip'], { type: 'application/zip' }),

@@ -104,6 +104,92 @@ test('安装包独立携带驱动，五列拼版 PDF 和 PNG 都保留末页与�
   assert.equal(next.files[0].subarray(0, 5).toString(), '%PDF-');
 });
 
+test('整批 HTML 可离线重开，保留拼版、图片、纯文本、单据分页和不同纸型', async (t) => {
+  const { chromium } = require('playwright-core');
+  const { PNG } = require('pngjs');
+  const queue = new RenderQueue();
+  t.after(() => queue.close());
+  const input = job(label(7), 'html');
+  const logo =
+    'data:image/png;base64,' +
+    PNG.sync
+      .write({
+        width: 1,
+        height: 1,
+        data: Buffer.from([0, 94, 99, 255]),
+      })
+      .toString('base64');
+  const caption = '收件人 <中文> & "示例"';
+  const items = Array.from({ length: 95 }, (_, i) => ({ sku: { code: 'M-' + i, name: '备用零件' }, quantity: 1 }));
+  input.groups.push(
+    {
+      name: '图片',
+      code: 'STAMP',
+      category: 'LABEL',
+      template: {
+        schemaVersion: 1,
+        pages: [
+          {
+            width: 70,
+            height: 30,
+            elements: [
+              { type: 'image', id: 'logo', width: 9, height: 9, value: { field: 'logo' } },
+              { type: 'text', id: 'caption', y: 12, width: 66, height: 10, value: { field: 'caption' } },
+            ],
+          },
+        ],
+      },
+      data: [{ logo, caption, unused: 'NOT_PART_OF_THE_PRINT' }],
+    },
+    {
+      name: '送货单',
+      code: 'NOTE',
+      category: 'DOCUMENT',
+      template: require(path.join(root, 'docs/examples/DELIVERY_NOTE.json')),
+      data: [{ number: 'TEST-001', items }],
+    },
+  );
+  const { files, pages } = await queue.enqueue(input, new AbortController().signal);
+  assert.equal(files.length, 1);
+  const html = files[0].toString('utf8');
+  assert.match(html, /^<!DOCTYPE html>/i);
+  assert.doesNotMatch(html, /NOT_PART_OF_THE_PRINT|<script|<iframe|render\.invalid/i);
+  assert.deepEqual(
+    pages.map(({ width, height }) => [width, height]),
+    [
+      [35, 5],
+      [35, 5],
+      [70, 30],
+      [210, 297],
+      [210, 297],
+      [210, 297],
+    ],
+  );
+  const browser = await chromium.launch({ channel: 'chrome' });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ offline: true });
+  await page.setContent(html);
+  assert.equal(await page.locator('.sheet').count(), pages.length);
+  assert.deepEqual(
+    await page.locator('.sheet').evaluateAll((rows) => rows.map((s) => s.querySelectorAll('.print-paper').length)),
+    [5, 2, 1, 1, 1, 1],
+  );
+  assert.equal(await page.locator('.print-matrix svg').count(), 7);
+  assert.equal(await page.locator('[data-element-id="caption"]').textContent(), caption);
+  assert.equal(await page.locator('img').evaluate((img) => img.naturalWidth), 1);
+  assert.deepEqual(await page.locator('[data-element-id="page"]').allTextContents(), ['1 / 3', '2 / 3', '3 / 3']);
+  assert.deepEqual(
+    await page.locator('table tbody tr td:first-child').allTextContents(),
+    items.map((row) => row.sku.code),
+  );
+  const paper = await PDFDocument.load(await page.pdf({ preferCSSPageSize: true, printBackground: true }));
+  assert.equal(paper.getPageCount(), pages.length);
+  for (const [i, sheet] of paper.getPages().entries()) {
+    assert.ok(Math.abs((sheet.getWidth() * 25.4) / 72 - pages[i].width) < 1);
+    assert.ok(Math.abs((sheet.getHeight() * 25.4) / 72 - pages[i].height) < 1);
+  }
+});
+
 test('中数混排在业务预览、打印文档和安装包 PDF / PNG 页面中的断行一致', async (t) => {
   const { chromium } = require('@playwright/test');
   const { build } = require('esbuild');

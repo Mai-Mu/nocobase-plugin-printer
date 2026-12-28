@@ -1,4 +1,3 @@
-import type { LocalJob } from '../../../sdk/web/types';
 import type { Paper, Translate } from '../print/layout-derive';
 import { paperStyle } from '../print/sheets';
 import printService, { type PrintResult } from './print-service';
@@ -21,6 +20,8 @@ function lengths(text: string) {
     url: encodeURIComponent(text).length,
   };
 }
+
+export type LocalJob = { printer: string; jobId?: string; firstPage: number; lastPage: number };
 
 type Packet = {
   group: number;

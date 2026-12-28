@@ -2,8 +2,8 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Orchisky 打印场景接口",
-    "version": "1.1.0",
-    "description": "将服务地址换成平台的 API 根地址。启用的场景对所有已登录用户开放，按 ID 读取业务数据时沿用当前用户的数据权限。第三方服务须在 Authorization 请求头中发送平台登录 Token。示例场景 BOX_PRINT 和 WORK_SERIAL 需预先配置。submit 和 issue 会创建正式记录。"
+    "version": "1.2.0",
+    "description": "按场景调用打印。请将服务地址换成平台的 API 根地址，并在 Authorization 中发送用户的登录令牌。按 ID 取数沿用平台数据权限。示例场景 BOX_PRINT 和 WORK_SERIAL 需预先配置。仅 submit 创建正式打印记录。"
   },
   "servers": [
     {
@@ -13,13 +13,7 @@
   ],
   "tags": [
     {
-      "name": "第三方应用"
-    },
-    {
-      "name": "平台 SDK"
-    },
-    {
-      "name": "Web 内部流程"
+      "name": "打印场景 HTTP API"
     }
   ],
   "paths": {
@@ -29,7 +23,7 @@
         "description": "不会计次。返回能覆盖整批的可选模板。自动匹配时允许不同记录使用各自的模板。",
         "operationId": "printerApiMatch",
         "tags": [
-          "第三方应用"
+          "打印场景 HTTP API"
         ],
         "security": [
           {
@@ -124,7 +118,7 @@
         },
         "responses": {
           "200": {
-            "description": "成功。文件二进制模式直接读取响应体。",
+            "description": "查询成功。",
             "headers": {
               "X-Printer-API-Version": {
                 "description": "接口版本",
@@ -162,7 +156,7 @@
         "description": "生成文件和调用回执，不新增正式打印记录，不增加源记录次数。",
         "operationId": "printerApiRender",
         "tags": [
-          "第三方应用"
+          "打印场景 HTTP API"
         ],
         "security": [
           {
@@ -266,6 +260,20 @@
                       "copy": 2
                     }
                   }
+                },
+                "html": {
+                  "summary": "按记录 ID 生成整批 HTML",
+                  "value": {
+                    "sceneCode": "BOX_PRINT",
+                    "recordIds": [
+                      "1"
+                    ],
+                    "output": {
+                      "format": "html",
+                      "encoding": "base64",
+                      "scope": "sheet"
+                    }
+                  }
                 }
               }
             }
@@ -273,7 +281,7 @@
         },
         "responses": {
           "200": {
-            "description": "成功。文件二进制模式直接读取响应体。",
+            "description": "试渲染成功。无正式打印记录 ID。二进制模式直接读取响应体。",
             "headers": {
               "X-Printer-API-Version": {
                 "description": "接口版本",
@@ -315,12 +323,6 @@
                   "example": "3"
                 }
               },
-              "X-Printer-Batch": {
-                "description": "仅正式提交时的打印历史批次",
-                "schema": {
-                  "type": "string"
-                }
-              },
               "X-Printer-Warning": {
                 "description": "可选的百分号编码提示",
                 "schema": {
@@ -359,6 +361,12 @@
                   "type": "string",
                   "format": "binary"
                 }
+              },
+              "text/html": {
+                "schema": {
+                  "type": "string",
+                  "description": "完整的 UTF-8 静态 HTML 文档，含所有纸页和打印样式。"
+                }
               }
             }
           },
@@ -371,10 +379,10 @@
     "/printerApi:submit": {
       "post": {
         "summary": "正式提交并下载",
-        "description": "需要唯一请求号。成功后写入打印历史，按场景设置更新源记录次数。不能证明设备已出纸。",
+        "description": "一次请求生成文件并登记打印记录。每次新操作使用唯一 requestId，重试沿用原参数和请求号。按场景设置更新源记录次数。成功不保证设备出纸。",
         "operationId": "printerApiSubmit",
         "tags": [
-          "第三方应用"
+          "打印场景 HTTP API"
         ],
         "security": [
           {
@@ -481,6 +489,21 @@
                     },
                     "requestId": "order-1-sn4-2"
                   }
+                },
+                "html": {
+                  "summary": "按记录 ID 生成整批 HTML",
+                  "value": {
+                    "sceneCode": "BOX_PRINT",
+                    "recordIds": [
+                      "1"
+                    ],
+                    "output": {
+                      "format": "html",
+                      "encoding": "base64",
+                      "scope": "sheet"
+                    },
+                    "requestId": "box-print-001-html"
+                  }
                 }
               }
             }
@@ -488,7 +511,7 @@
         },
         "responses": {
           "200": {
-            "description": "成功。文件二进制模式直接读取响应体。",
+            "description": "JSON 使用 data.batchId 返回打印主记录 ID。二进制文件从响应头 X-Printer-Batch 读取同一 ID。",
             "headers": {
               "X-Printer-API-Version": {
                 "description": "接口版本",
@@ -531,10 +554,11 @@
                 }
               },
               "X-Printer-Batch": {
-                "description": "仅正式提交时的打印历史批次",
+                "description": "打印主记录 ID。重放时返回原值。",
                 "schema": {
                   "type": "string"
-                }
+                },
+                "required": true
               },
               "X-Printer-Warning": {
                 "description": "可选的百分号编码提示",
@@ -549,7 +573,22 @@
                   "type": "object",
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/FileResult"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/FileResult"
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "batchId"
+                          ],
+                          "properties": {
+                            "batchId": {
+                              "$ref": "#/components/schemas/RecordId"
+                            }
+                          }
+                        }
+                      ]
                     }
                   },
                   "required": [
@@ -574,6 +613,12 @@
                   "type": "string",
                   "format": "binary"
                 }
+              },
+              "text/html": {
+                "schema": {
+                  "type": "string",
+                  "description": "完整的 UTF-8 静态 HTML 文档，含所有纸页和打印样式。"
+                }
               }
             }
           },
@@ -586,10 +631,10 @@
     "/printerApi:status": {
       "post": {
         "summary": "按请求号查回执",
-        "description": "仅限相同调用方。优先用于超时后的确认。",
+        "description": "按当前用户和请求号查询回执。正式提交成功时 data.result.batchId 为打印主记录 ID。",
         "operationId": "printerApiStatus",
         "tags": [
-          "第三方应用"
+          "打印场景 HTTP API"
         ],
         "security": [
           {
@@ -660,7 +705,7 @@
         },
         "responses": {
           "200": {
-            "description": "成功。文件二进制模式直接读取响应体。",
+            "description": "查询成功。",
             "headers": {
               "X-Printer-API-Version": {
                 "description": "接口版本",
@@ -677,1023 +722,6 @@
                   "properties": {
                     "data": {
                       "$ref": "#/components/schemas/Status"
-                    }
-                  },
-                  "required": [
-                    "data"
-                  ]
-                }
-              }
-            }
-          },
-          "default": {
-            "$ref": "#/components/responses/Problem"
-          }
-        }
-      }
-    },
-    "/printerSdk:scenes": {
-      "post": {
-        "summary": "列出已启用的场景",
-        "description": "登录用户均可列出所有启用场景。按 ID 读取业务记录时再校验数据权限。",
-        "operationId": "printerSdkScenes",
-        "tags": [
-          "平台 SDK"
-        ],
-        "security": [
-          {
-            "PlatformToken": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "__appName",
-            "in": "query",
-            "schema": {
-              "type": "string"
-            },
-            "description": "仅子应用需要"
-          },
-          {
-            "name": "X-Printer-API-Version",
-            "in": "header",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "1"
-              ],
-              "default": "1"
-            }
-          },
-          {
-            "name": "X-Locale",
-            "in": "header",
-            "schema": {
-              "type": "string"
-            },
-            "description": "例如 zh-CN 或 en-US。重试必须保持一致。"
-          },
-          {
-            "name": "X-Role",
-            "in": "header",
-            "schema": {
-              "type": "string"
-            },
-            "description": "使用平台当前角色"
-          },
-          {
-            "name": "X-Authenticator",
-            "in": "header",
-            "schema": {
-              "type": "string"
-            },
-            "description": "沿用平台登录使用的认证器"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ScenesRequest"
-              },
-              "examples": {
-                "android": {
-                  "value": {
-                    "channel": "android"
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "成功。文件二进制模式直接读取响应体。",
-            "headers": {
-              "X-Printer-API-Version": {
-                "description": "接口版本",
-                "schema": {
-                  "type": "string",
-                  "example": "1"
-                }
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "data": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/components/schemas/PlatformScene"
-                      }
-                    }
-                  },
-                  "required": [
-                    "data"
-                  ]
-                }
-              }
-            }
-          },
-          "default": {
-            "$ref": "#/components/responses/Problem"
-          }
-        }
-      }
-    },
-    "/printerSdk:match": {
-      "post": {
-        "summary": "匹配可选模板",
-        "description": "不会计次。返回能覆盖整批的可选模板。自动匹配时允许不同记录使用各自的模板。",
-        "operationId": "printerSdkMatch",
-        "tags": [
-          "平台 SDK"
-        ],
-        "security": [
-          {
-            "PlatformToken": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "__appName",
-            "in": "query",
-            "schema": {
-              "type": "string"
-            },
-            "description": "仅子应用需要"
-          },
-          {
-            "name": "X-Printer-API-Version",
-            "in": "header",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "1"
-              ],
-              "default": "1"
-            }
-          },
-          {
-            "name": "X-Locale",
-            "in": "header",
-            "schema": {
-              "type": "string"
-            },
-            "description": "例如 zh-CN 或 en-US。重试必须保持一致。"
-          },
-          {
-            "name": "X-Role",
-            "in": "header",
-            "schema": {
-              "type": "string"
-            },
-            "description": "使用平台当前角色"
-          },
-          {
-            "name": "X-Authenticator",
-            "in": "header",
-            "schema": {
-              "type": "string"
-            },
-            "description": "沿用平台登录使用的认证器"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PlatformMatchRequest"
-              },
-              "examples": {
-                "records": {
-                  "summary": "按记录 ID",
-                  "value": {
-                    "channel": "android",
-                    "sceneCode": "BOX_PRINT",
-                    "recordIds": [
-                      "1"
-                    ]
-                  }
-                },
-                "inline": {
-                  "summary": "直接传入字段",
-                  "value": {
-                    "channel": "android",
-                    "sceneCode": "BOX_PRINT",
-                    "data": {
-                      "code": "BOX-001",
-                      "pieces": 2
-                    }
-                  }
-                },
-                "serial": {
-                  "summary": "按工单展开已有序列号",
-                  "value": {
-                    "sceneCode": "WORK_SERIAL",
-                    "recordIds": [
-                      2,
-                      1
-                    ]
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "成功。文件二进制模式直接读取响应体。",
-            "headers": {
-              "X-Printer-API-Version": {
-                "description": "接口版本",
-                "schema": {
-                  "type": "string",
-                  "example": "1"
-                }
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/PlatformMatch"
-                    }
-                  },
-                  "required": [
-                    "data"
-                  ]
-                }
-              }
-            }
-          },
-          "default": {
-            "$ref": "#/components/responses/Problem"
-          }
-        }
-      }
-    },
-    "/printerSdk:render": {
-      "post": {
-        "summary": "试渲染并下载",
-        "description": "生成文件和调用回执，不新增正式打印记录，不增加源记录次数。",
-        "operationId": "printerSdkRender",
-        "tags": [
-          "平台 SDK"
-        ],
-        "security": [
-          {
-            "PlatformToken": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "__appName",
-            "in": "query",
-            "schema": {
-              "type": "string"
-            },
-            "description": "仅子应用需要"
-          },
-          {
-            "name": "X-Printer-API-Version",
-            "in": "header",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "1"
-              ],
-              "default": "1"
-            }
-          },
-          {
-            "name": "X-Locale",
-            "in": "header",
-            "schema": {
-              "type": "string"
-            },
-            "description": "例如 zh-CN 或 en-US。重试必须保持一致。"
-          },
-          {
-            "name": "X-Role",
-            "in": "header",
-            "schema": {
-              "type": "string"
-            },
-            "description": "使用平台当前角色"
-          },
-          {
-            "name": "X-Authenticator",
-            "in": "header",
-            "schema": {
-              "type": "string"
-            },
-            "description": "沿用平台登录使用的认证器"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PlatformRenderRequest"
-              },
-              "examples": {
-                "records": {
-                  "summary": "按记录 ID",
-                  "value": {
-                    "channel": "android",
-                    "sceneCode": "BOX_PRINT",
-                    "recordIds": [
-                      "1"
-                    ],
-                    "output": {
-                      "format": "png",
-                      "dpi": 203,
-                      "scope": "sheet",
-                      "encoding": "base64"
-                    }
-                  }
-                },
-                "inline": {
-                  "summary": "直接传入字段",
-                  "value": {
-                    "channel": "android",
-                    "sceneCode": "BOX_PRINT",
-                    "data": {
-                      "code": "BOX-001",
-                      "pieces": 2
-                    },
-                    "output": {
-                      "format": "png",
-                      "dpi": 203,
-                      "scope": "sheet",
-                      "encoding": "base64"
-                    }
-                  }
-                },
-                "serial": {
-                  "summary": "只输出当前张",
-                  "value": {
-                    "sceneCode": "WORK_SERIAL",
-                    "recordIds": [
-                      2,
-                      1
-                    ],
-                    "selection": {
-                      "id": 4,
-                      "copy": 2
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "成功。文件二进制模式直接读取响应体。",
-            "headers": {
-              "X-Printer-API-Version": {
-                "description": "接口版本",
-                "schema": {
-                  "type": "string",
-                  "example": "1"
-                }
-              },
-              "X-Printer-Job": {
-                "description": "任务号",
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Printer-Request": {
-                "description": "请求号",
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Printer-Replayed": {
-                "description": "已存在的成功任务",
-                "schema": {
-                  "type": "string",
-                  "example": "false"
-                }
-              },
-              "X-Printer-Pages": {
-                "description": "物理页数",
-                "schema": {
-                  "type": "string",
-                  "example": "2"
-                }
-              },
-              "X-Printer-Version": {
-                "description": "只有一种模板时的发布版本",
-                "schema": {
-                  "type": "string",
-                  "example": "3"
-                }
-              },
-              "X-Printer-Batch": {
-                "description": "仅正式提交时的打印历史批次",
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Printer-Warning": {
-                "description": "可选的百分号编码提示",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/FileResult"
-                    }
-                  },
-                  "required": [
-                    "data"
-                  ]
-                }
-              },
-              "application/pdf": {
-                "schema": {
-                  "type": "string",
-                  "format": "binary"
-                }
-              },
-              "image/png": {
-                "schema": {
-                  "type": "string",
-                  "format": "binary"
-                }
-              },
-              "application/zip": {
-                "schema": {
-                  "type": "string",
-                  "format": "binary"
-                }
-              }
-            }
-          },
-          "default": {
-            "$ref": "#/components/responses/Problem"
-          }
-        }
-      }
-    },
-    "/printerSdk:submit": {
-      "post": {
-        "summary": "正式提交并下载",
-        "description": "需要唯一请求号。成功后写入打印历史，按场景设置更新源记录次数。不能证明设备已出纸。",
-        "operationId": "printerSdkSubmit",
-        "tags": [
-          "平台 SDK"
-        ],
-        "security": [
-          {
-            "PlatformToken": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "__appName",
-            "in": "query",
-            "schema": {
-              "type": "string"
-            },
-            "description": "仅子应用需要"
-          },
-          {
-            "name": "X-Printer-API-Version",
-            "in": "header",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "1"
-              ],
-              "default": "1"
-            }
-          },
-          {
-            "name": "X-Locale",
-            "in": "header",
-            "schema": {
-              "type": "string"
-            },
-            "description": "例如 zh-CN 或 en-US。重试必须保持一致。"
-          },
-          {
-            "name": "X-Role",
-            "in": "header",
-            "schema": {
-              "type": "string"
-            },
-            "description": "使用平台当前角色"
-          },
-          {
-            "name": "X-Authenticator",
-            "in": "header",
-            "schema": {
-              "type": "string"
-            },
-            "description": "沿用平台登录使用的认证器"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PlatformSubmitRequest"
-              },
-              "examples": {
-                "records": {
-                  "summary": "按记录 ID",
-                  "value": {
-                    "channel": "android",
-                    "sceneCode": "BOX_PRINT",
-                    "recordIds": [
-                      "1"
-                    ],
-                    "requestId": "demo-job-0001",
-                    "output": {
-                      "format": "png",
-                      "dpi": 203,
-                      "scope": "sheet",
-                      "encoding": "base64"
-                    }
-                  }
-                },
-                "inline": {
-                  "summary": "直接传入字段",
-                  "value": {
-                    "channel": "android",
-                    "sceneCode": "BOX_PRINT",
-                    "data": {
-                      "code": "BOX-001",
-                      "pieces": 2
-                    },
-                    "requestId": "demo-job-0001",
-                    "output": {
-                      "format": "png",
-                      "dpi": 203,
-                      "scope": "sheet",
-                      "encoding": "base64"
-                    }
-                  }
-                },
-                "serial": {
-                  "summary": "只输出当前张",
-                  "value": {
-                    "sceneCode": "WORK_SERIAL",
-                    "recordIds": [
-                      2,
-                      1
-                    ],
-                    "selection": {
-                      "id": 4,
-                      "copy": 2
-                    },
-                    "requestId": "order-1-sn4-2"
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "成功。文件二进制模式直接读取响应体。",
-            "headers": {
-              "X-Printer-API-Version": {
-                "description": "接口版本",
-                "schema": {
-                  "type": "string",
-                  "example": "1"
-                }
-              },
-              "X-Printer-Job": {
-                "description": "任务号",
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Printer-Request": {
-                "description": "请求号",
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Printer-Replayed": {
-                "description": "已存在的成功任务",
-                "schema": {
-                  "type": "string",
-                  "example": "false"
-                }
-              },
-              "X-Printer-Pages": {
-                "description": "物理页数",
-                "schema": {
-                  "type": "string",
-                  "example": "2"
-                }
-              },
-              "X-Printer-Version": {
-                "description": "只有一种模板时的发布版本",
-                "schema": {
-                  "type": "string",
-                  "example": "3"
-                }
-              },
-              "X-Printer-Batch": {
-                "description": "仅正式提交时的打印历史批次",
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Printer-Warning": {
-                "description": "可选的百分号编码提示",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/FileResult"
-                    }
-                  },
-                  "required": [
-                    "data"
-                  ]
-                }
-              },
-              "application/pdf": {
-                "schema": {
-                  "type": "string",
-                  "format": "binary"
-                }
-              },
-              "image/png": {
-                "schema": {
-                  "type": "string",
-                  "format": "binary"
-                }
-              },
-              "application/zip": {
-                "schema": {
-                  "type": "string",
-                  "format": "binary"
-                }
-              }
-            }
-          },
-          "default": {
-            "$ref": "#/components/responses/Problem"
-          }
-        }
-      }
-    },
-    "/printerSdk:status": {
-      "post": {
-        "summary": "按请求号查回执",
-        "description": "仅限相同调用方。优先用于超时后的确认。",
-        "operationId": "printerSdkStatus",
-        "tags": [
-          "平台 SDK"
-        ],
-        "security": [
-          {
-            "PlatformToken": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "__appName",
-            "in": "query",
-            "schema": {
-              "type": "string"
-            },
-            "description": "仅子应用需要"
-          },
-          {
-            "name": "X-Printer-API-Version",
-            "in": "header",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "1"
-              ],
-              "default": "1"
-            }
-          },
-          {
-            "name": "X-Locale",
-            "in": "header",
-            "schema": {
-              "type": "string"
-            },
-            "description": "例如 zh-CN 或 en-US。重试必须保持一致。"
-          },
-          {
-            "name": "X-Role",
-            "in": "header",
-            "schema": {
-              "type": "string"
-            },
-            "description": "使用平台当前角色"
-          },
-          {
-            "name": "X-Authenticator",
-            "in": "header",
-            "schema": {
-              "type": "string"
-            },
-            "description": "沿用平台登录使用的认证器"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PlatformStatusRequest"
-              },
-              "examples": {
-                "status": {
-                  "value": {
-                    "requestId": "demo-job-0001",
-                    "channel": "android"
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "成功。文件二进制模式直接读取响应体。",
-            "headers": {
-              "X-Printer-API-Version": {
-                "description": "接口版本",
-                "schema": {
-                  "type": "string",
-                  "example": "1"
-                }
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/Status"
-                    }
-                  },
-                  "required": [
-                    "data"
-                  ]
-                }
-              }
-            }
-          },
-          "default": {
-            "$ref": "#/components/responses/Problem"
-          }
-        }
-      }
-    },
-    "/printerSdk:prepare": {
-      "post": {
-        "summary": "准备 Web 打印排版",
-        "description": "Web SDK 内部使用，返回数据和快照。",
-        "operationId": "printerSdkPrepare",
-        "tags": [
-          "Web 内部流程"
-        ],
-        "security": [
-          {
-            "PlatformToken": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "__appName",
-            "in": "query",
-            "schema": {
-              "type": "string"
-            },
-            "description": "仅子应用需要"
-          },
-          {
-            "name": "X-Printer-API-Version",
-            "in": "header",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "1"
-              ],
-              "default": "1"
-            }
-          },
-          {
-            "name": "X-Locale",
-            "in": "header",
-            "schema": {
-              "type": "string"
-            },
-            "description": "例如 zh-CN 或 en-US。重试必须保持一致。"
-          },
-          {
-            "name": "X-Role",
-            "in": "header",
-            "schema": {
-              "type": "string"
-            },
-            "description": "使用平台当前角色"
-          },
-          {
-            "name": "X-Authenticator",
-            "in": "header",
-            "schema": {
-              "type": "string"
-            },
-            "description": "沿用平台登录使用的认证器"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PlatformPrepareRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "成功。文件二进制模式直接读取响应体。",
-            "headers": {
-              "X-Printer-API-Version": {
-                "description": "接口版本",
-                "schema": {
-                  "type": "string",
-                  "example": "1"
-                }
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/Prepared"
-                    }
-                  },
-                  "required": [
-                    "data"
-                  ]
-                }
-              }
-            }
-          },
-          "default": {
-            "$ref": "#/components/responses/Problem"
-          }
-        }
-      }
-    },
-    "/printerSdk:issue": {
-      "post": {
-        "summary": "确认 Web 打印提交",
-        "description": "Web SDK 内部使用。整批排版成功后携带 prepare 的原始快照提交。",
-        "operationId": "printerSdkIssue",
-        "tags": [
-          "Web 内部流程"
-        ],
-        "security": [
-          {
-            "PlatformToken": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "__appName",
-            "in": "query",
-            "schema": {
-              "type": "string"
-            },
-            "description": "仅子应用需要"
-          },
-          {
-            "name": "X-Printer-API-Version",
-            "in": "header",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "1"
-              ],
-              "default": "1"
-            }
-          },
-          {
-            "name": "X-Locale",
-            "in": "header",
-            "schema": {
-              "type": "string"
-            },
-            "description": "例如 zh-CN 或 en-US。重试必须保持一致。"
-          },
-          {
-            "name": "X-Role",
-            "in": "header",
-            "schema": {
-              "type": "string"
-            },
-            "description": "使用平台当前角色"
-          },
-          {
-            "name": "X-Authenticator",
-            "in": "header",
-            "schema": {
-              "type": "string"
-            },
-            "description": "沿用平台登录使用的认证器"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PlatformIssueRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "成功。文件二进制模式直接读取响应体。",
-            "headers": {
-              "X-Printer-API-Version": {
-                "description": "接口版本",
-                "schema": {
-                  "type": "string",
-                  "example": "1"
-                }
-              },
-              "X-Printer-Job": {
-                "description": "任务号",
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Printer-Request": {
-                "description": "请求号",
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Printer-Replayed": {
-                "description": "已存在的成功任务",
-                "schema": {
-                  "type": "string",
-                  "example": "false"
-                }
-              },
-              "X-Printer-Batch": {
-                "description": "仅正式提交时的打印历史批次",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/Receipt"
                     }
                   },
                   "required": [
@@ -1755,9 +783,10 @@
             "type": "string",
             "enum": [
               "png",
-              "pdf"
+              "pdf",
+              "html"
             ],
-            "description": "优先 PNG，仅开放 PDF 时默认 PDF。"
+            "description": "按场景启用的格式选择，省略时按 PNG、PDF、HTML 的优先级取首个可用格式。"
           },
           "encoding": {
             "type": "string",
@@ -1766,7 +795,7 @@
               "binary"
             ],
             "default": "base64",
-            "description": "binary 直接返回文件。多页 PNG 一次返回 ZIP。"
+            "description": "base64 返回 JSON。binary 直接下载文件，多页 PNG 合并为 ZIP，PDF 和 HTML 各为整批一个文件。"
           },
           "scope": {
             "type": "string",
@@ -1787,23 +816,6 @@
           }
         },
         "additionalProperties": false
-      },
-      "Snapshot": {
-        "type": "object",
-        "properties": {
-          "at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "digest": {
-            "type": "string",
-            "pattern": "^[0-9a-f]{64}$"
-          }
-        },
-        "required": [
-          "at",
-          "digest"
-        ]
       },
       "Template": {
         "type": "object",
@@ -1888,7 +900,8 @@
               "type": "string",
               "enum": [
                 "png",
-                "pdf"
+                "pdf",
+                "html"
               ]
             }
           }
@@ -1901,57 +914,6 @@
           "dpi",
           "scope",
           "formats"
-        ]
-      },
-      "PlatformScene": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/AppScene"
-          },
-          {
-            "type": "object",
-            "properties": {
-              "input": {
-                "type": "string",
-                "enum": [
-                  "records",
-                  "data",
-                  "both"
-                ]
-              },
-              "collectionName": {
-                "type": "string"
-              },
-              "typeCode": {
-                "type": "string"
-              },
-              "count": {
-                "type": "boolean"
-              },
-              "preview": {
-                "type": "boolean"
-              },
-              "printServer": {
-                "type": "boolean",
-                "default": false,
-                "description": "仅控制 Web 正式打印。true 使用当前工位的 PrintHelper，false 或省略使用浏览器。文件接口不会派发到设备。"
-              },
-              "previewFields": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              }
-            },
-            "required": [
-              "input",
-              "collectionName",
-              "typeCode",
-              "count",
-              "preview",
-              "previewFields"
-            ]
-          }
         ]
       },
       "AppMatch": {
@@ -1973,104 +935,6 @@
         "required": [
           "scene",
           "matches"
-        ]
-      },
-      "PlatformMatch": {
-        "type": "object",
-        "properties": {
-          "scene": {
-            "$ref": "#/components/schemas/PlatformScene"
-          },
-          "matches": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Choice"
-            }
-          },
-          "serial": {
-            "$ref": "#/components/schemas/SerialPreview"
-          }
-        },
-        "required": [
-          "scene",
-          "matches"
-        ]
-      },
-      "Prepared": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/PlatformMatch"
-          },
-          {
-            "type": "object",
-            "properties": {
-              "collectionName": {
-                "type": "string"
-              },
-              "groups": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "code": {
-                      "type": "string"
-                    },
-                    "name": {
-                      "type": "string"
-                    },
-                    "publishedVersion": {
-                      "type": "integer"
-                    },
-                    "category": {
-                      "type": "string"
-                    },
-                    "ids": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/components/schemas/RecordId"
-                      }
-                    },
-                    "data": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/components/schemas/Row"
-                      }
-                    },
-                    "template": {
-                      "description": "公开生效版式，SDK 内部使用"
-                    },
-                    "layout": {
-                      "description": "拼版参数或空值"
-                    },
-                    "display": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/components/schemas/Row"
-                      }
-                    }
-                  },
-                  "required": [
-                    "code",
-                    "name",
-                    "publishedVersion",
-                    "category",
-                    "ids",
-                    "data",
-                    "template",
-                    "layout"
-                  ]
-                }
-              },
-              "snapshot": {
-                "$ref": "#/components/schemas/Snapshot"
-              }
-            },
-            "required": [
-              "collectionName",
-              "groups",
-              "snapshot"
-            ]
-          }
         ]
       },
       "Page": {
@@ -2126,7 +990,12 @@
             "$ref": "#/components/schemas/SceneCode"
           },
           "batchId": {
-            "$ref": "#/components/schemas/RecordId"
+            "description": "打印主记录 ID，正式提交后返回。",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RecordId"
+              }
+            ]
           },
           "replayed": {
             "type": "boolean"
@@ -2155,7 +1024,8 @@
                 "type": "string",
                 "enum": [
                   "png",
-                  "pdf"
+                  "pdf",
+                  "html"
                 ]
               },
               "encoding": {
@@ -2168,7 +1038,8 @@
                 "type": "string",
                 "enum": [
                   "image/png",
-                  "application/pdf"
+                  "application/pdf",
+                  "text/html"
                 ]
               },
               "scope": {
@@ -2205,7 +1076,8 @@
                 "type": "array",
                 "items": {
                   "$ref": "#/components/schemas/File"
-                }
+                },
+                "description": "PNG 每页一项。PDF 或 UTF-8 HTML 整批一项。"
               },
               "warning": {
                 "type": "string"
@@ -2259,7 +1131,12 @@
             "type": "object",
             "properties": {
               "batchId": {
-                "$ref": "#/components/schemas/RecordId"
+                "description": "打印主记录 ID，正式提交后返回。",
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RecordId"
+                  }
+                ]
               },
               "copies": {
                 "type": "integer"
@@ -2593,546 +1470,6 @@
             ]
           }
         ]
-      },
-      "PlatformStatusRequest": {
-        "type": "object",
-        "properties": {
-          "requestId": {
-            "$ref": "#/components/schemas/RequestId"
-          },
-          "channel": {
-            "type": "string",
-            "enum": [
-              "web",
-              "android",
-              "api"
-            ],
-            "default": "web",
-            "description": "标记调用来源，不限制可用场景。"
-          }
-        },
-        "required": [
-          "requestId"
-        ],
-        "additionalProperties": false
-      },
-      "PlatformMatchRequest": {
-        "type": "object",
-        "properties": {
-          "sceneCode": {
-            "$ref": "#/components/schemas/SceneCode"
-          },
-          "typeCode": {
-            "type": "string",
-            "description": "可省略场景编码的简写，必须唯一定位已启用的场景。"
-          },
-          "templateCode": {
-            "type": "string",
-            "description": "手选场景在 match 后必须提供。"
-          },
-          "revision": {
-            "type": "integer",
-            "minimum": 1,
-            "description": "match 返回的场景修订号。变化时拒绝旧请求。"
-          },
-          "recordIds": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/RecordId"
-            },
-            "minItems": 1,
-            "maxItems": 1000,
-            "description": "按勾选顺序传入。工单序列号场景传工单 ID。"
-          },
-          "data": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Row"
-              },
-              {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/Row"
-                },
-                "minItems": 1,
-                "maxItems": 1000
-              }
-            ]
-          },
-          "timeZone": {
-            "type": "string",
-            "example": "Asia/Shanghai"
-          },
-          "channel": {
-            "type": "string",
-            "enum": [
-              "web",
-              "android",
-              "api"
-            ],
-            "default": "web",
-            "description": "标记调用来源，不限制可用场景。"
-          },
-          "expectedCollection": {
-            "type": "string",
-            "description": "仅限传 ID 时检查来源表是否与场景一致。"
-          }
-        },
-        "additionalProperties": false,
-        "anyOf": [
-          {
-            "required": [
-              "sceneCode"
-            ]
-          },
-          {
-            "required": [
-              "typeCode"
-            ]
-          },
-          {
-            "required": [
-              "templateCode"
-            ]
-          }
-        ],
-        "oneOf": [
-          {
-            "required": [
-              "data"
-            ]
-          },
-          {
-            "required": [
-              "recordIds"
-            ]
-          }
-        ]
-      },
-      "PlatformRenderRequest": {
-        "type": "object",
-        "properties": {
-          "sceneCode": {
-            "$ref": "#/components/schemas/SceneCode"
-          },
-          "typeCode": {
-            "type": "string",
-            "description": "可省略场景编码的简写，必须唯一定位已启用的场景。"
-          },
-          "templateCode": {
-            "type": "string",
-            "description": "手选场景在 match 后必须提供。"
-          },
-          "revision": {
-            "type": "integer",
-            "minimum": 1,
-            "description": "match 返回的场景修订号。变化时拒绝旧请求。"
-          },
-          "recordIds": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/RecordId"
-            },
-            "minItems": 1,
-            "maxItems": 1000,
-            "description": "按勾选顺序传入。工单序列号场景传工单 ID。"
-          },
-          "data": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Row"
-              },
-              {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/Row"
-                },
-                "minItems": 1,
-                "maxItems": 1000
-              }
-            ]
-          },
-          "timeZone": {
-            "type": "string",
-            "example": "Asia/Shanghai"
-          },
-          "channel": {
-            "type": "string",
-            "enum": [
-              "web",
-              "android",
-              "api"
-            ],
-            "default": "web",
-            "description": "标记调用来源，不限制可用场景。"
-          },
-          "expectedCollection": {
-            "type": "string",
-            "description": "仅限传 ID 时检查来源表是否与场景一致。"
-          },
-          "snapshot": {
-            "$ref": "#/components/schemas/Snapshot"
-          },
-          "output": {
-            "$ref": "#/components/schemas/Output"
-          },
-          "requestId": {
-            "$ref": "#/components/schemas/RequestId"
-          },
-          "selection": {
-            "$ref": "#/components/schemas/LabelChoice"
-          }
-        },
-        "additionalProperties": false,
-        "anyOf": [
-          {
-            "required": [
-              "sceneCode"
-            ]
-          },
-          {
-            "required": [
-              "typeCode"
-            ]
-          },
-          {
-            "required": [
-              "templateCode"
-            ]
-          }
-        ],
-        "oneOf": [
-          {
-            "required": [
-              "data"
-            ]
-          },
-          {
-            "required": [
-              "recordIds"
-            ]
-          }
-        ]
-      },
-      "PlatformSubmitRequest": {
-        "type": "object",
-        "properties": {
-          "sceneCode": {
-            "$ref": "#/components/schemas/SceneCode"
-          },
-          "typeCode": {
-            "type": "string",
-            "description": "可省略场景编码的简写，必须唯一定位已启用的场景。"
-          },
-          "templateCode": {
-            "type": "string",
-            "description": "手选场景在 match 后必须提供。"
-          },
-          "revision": {
-            "type": "integer",
-            "minimum": 1,
-            "description": "match 返回的场景修订号。变化时拒绝旧请求。"
-          },
-          "recordIds": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/RecordId"
-            },
-            "minItems": 1,
-            "maxItems": 1000,
-            "description": "按勾选顺序传入。工单序列号场景传工单 ID。"
-          },
-          "data": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Row"
-              },
-              {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/Row"
-                },
-                "minItems": 1,
-                "maxItems": 1000
-              }
-            ]
-          },
-          "timeZone": {
-            "type": "string",
-            "example": "Asia/Shanghai"
-          },
-          "channel": {
-            "type": "string",
-            "enum": [
-              "web",
-              "android",
-              "api"
-            ],
-            "default": "web",
-            "description": "标记调用来源，不限制可用场景。"
-          },
-          "expectedCollection": {
-            "type": "string",
-            "description": "仅限传 ID 时检查来源表是否与场景一致。"
-          },
-          "output": {
-            "$ref": "#/components/schemas/Output"
-          },
-          "requestId": {
-            "$ref": "#/components/schemas/RequestId"
-          },
-          "selection": {
-            "$ref": "#/components/schemas/LabelChoice"
-          }
-        },
-        "required": [
-          "requestId"
-        ],
-        "additionalProperties": false,
-        "anyOf": [
-          {
-            "required": [
-              "sceneCode"
-            ]
-          },
-          {
-            "required": [
-              "typeCode"
-            ]
-          },
-          {
-            "required": [
-              "templateCode"
-            ]
-          }
-        ],
-        "oneOf": [
-          {
-            "required": [
-              "data"
-            ]
-          },
-          {
-            "required": [
-              "recordIds"
-            ]
-          }
-        ]
-      },
-      "PlatformPrepareRequest": {
-        "type": "object",
-        "properties": {
-          "sceneCode": {
-            "$ref": "#/components/schemas/SceneCode"
-          },
-          "typeCode": {
-            "type": "string",
-            "description": "可省略场景编码的简写，必须唯一定位已启用的场景。"
-          },
-          "templateCode": {
-            "type": "string",
-            "description": "手选场景在 match 后必须提供。"
-          },
-          "revision": {
-            "type": "integer",
-            "minimum": 1,
-            "description": "match 返回的场景修订号。变化时拒绝旧请求。"
-          },
-          "recordIds": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/RecordId"
-            },
-            "minItems": 1,
-            "maxItems": 1000,
-            "description": "按勾选顺序传入。工单序列号场景传工单 ID。"
-          },
-          "data": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Row"
-              },
-              {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/Row"
-                },
-                "minItems": 1,
-                "maxItems": 1000
-              }
-            ]
-          },
-          "timeZone": {
-            "type": "string",
-            "example": "Asia/Shanghai"
-          },
-          "channel": {
-            "type": "string",
-            "enum": [
-              "web",
-              "android",
-              "api"
-            ],
-            "default": "web",
-            "description": "标记调用来源，不限制可用场景。"
-          },
-          "expectedCollection": {
-            "type": "string",
-            "description": "仅限传 ID 时检查来源表是否与场景一致。"
-          }
-        },
-        "additionalProperties": false,
-        "anyOf": [
-          {
-            "required": [
-              "sceneCode"
-            ]
-          },
-          {
-            "required": [
-              "typeCode"
-            ]
-          },
-          {
-            "required": [
-              "templateCode"
-            ]
-          }
-        ],
-        "oneOf": [
-          {
-            "required": [
-              "data"
-            ]
-          },
-          {
-            "required": [
-              "recordIds"
-            ]
-          }
-        ]
-      },
-      "PlatformIssueRequest": {
-        "type": "object",
-        "properties": {
-          "sceneCode": {
-            "$ref": "#/components/schemas/SceneCode"
-          },
-          "typeCode": {
-            "type": "string",
-            "description": "可省略场景编码的简写，必须唯一定位已启用的场景。"
-          },
-          "templateCode": {
-            "type": "string",
-            "description": "手选场景在 match 后必须提供。"
-          },
-          "revision": {
-            "type": "integer",
-            "minimum": 1,
-            "description": "match 返回的场景修订号。变化时拒绝旧请求。"
-          },
-          "recordIds": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/RecordId"
-            },
-            "minItems": 1,
-            "maxItems": 1000,
-            "description": "按勾选顺序传入。工单序列号场景传工单 ID。"
-          },
-          "data": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Row"
-              },
-              {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/Row"
-                },
-                "minItems": 1,
-                "maxItems": 1000
-              }
-            ]
-          },
-          "timeZone": {
-            "type": "string",
-            "example": "Asia/Shanghai"
-          },
-          "channel": {
-            "type": "string",
-            "enum": [
-              "web",
-              "android",
-              "api"
-            ],
-            "default": "web",
-            "description": "标记调用来源，不限制可用场景。"
-          },
-          "expectedCollection": {
-            "type": "string",
-            "description": "仅限传 ID 时检查来源表是否与场景一致。"
-          },
-          "snapshot": {
-            "$ref": "#/components/schemas/Snapshot"
-          },
-          "requestId": {
-            "$ref": "#/components/schemas/RequestId"
-          },
-          "selection": {
-            "$ref": "#/components/schemas/LabelChoice"
-          }
-        },
-        "required": [
-          "requestId",
-          "snapshot"
-        ],
-        "additionalProperties": false,
-        "anyOf": [
-          {
-            "required": [
-              "sceneCode"
-            ]
-          },
-          {
-            "required": [
-              "typeCode"
-            ]
-          },
-          {
-            "required": [
-              "templateCode"
-            ]
-          }
-        ],
-        "oneOf": [
-          {
-            "required": [
-              "data"
-            ]
-          },
-          {
-            "required": [
-              "recordIds"
-            ]
-          }
-        ]
-      },
-      "ScenesRequest": {
-        "type": "object",
-        "properties": {
-          "channel": {
-            "type": "string",
-            "enum": [
-              "web",
-              "android",
-              "api"
-            ],
-            "default": "web",
-            "description": "标记调用来源，不限制可用场景。"
-          }
-        },
-        "additionalProperties": false
       },
       "LabelChoice": {
         "type": "object",

@@ -1,0 +1,5 @@
+{
+  "sceneCode": "BOX_PRINT",
+  "recordIds": ["1"],
+  "output": { "format": "html", "encoding": "base64", "scope": "sheet" }
+}

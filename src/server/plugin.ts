@@ -42,7 +42,7 @@ export class PluginPrinterServer extends Plugin {
     const only = Object.keys(actions);
     this.app.resourceManager.define({ name: 'printer', only, middleware: assertPageAccess, actions });
     this.app.acl.allow('printer', only, 'loggedIn');
-    for (const name of ['printerSdk', 'printerApi']) {
+    for (const name of ['printerScene', 'printerApi']) {
       const external = name === 'printerApi';
       const actions = integrationActions(this.renderer, external);
       const only = Object.keys(actions);

@@ -15,7 +15,6 @@ export const app = {
 };
 export const useAPIClient = () => app.apiClient;
 export const useApp = () => app;
-export const usePlugin = () => (window as any).printerPlugin;
 export const useCompile = () => (s) => (s === '{{t("Member")}}' ? '成员' : t(s));
 export const useCurrentRoute = () => ({});
 export const useCurrentPageUid = () => 'test';

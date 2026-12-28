@@ -3,7 +3,7 @@ import { TemplateError } from '../../common/template-schema';
 import type { Context } from '@nocobase/actions';
 
 export function fail(ctx: Context, status = 400, key = 'Invalid printer parameters'): never {
-  if (['printerSdk', 'printerApi'].includes(ctx.action?.resourceName)) {
+  if (['printerScene', 'printerApi'].includes(ctx.action?.resourceName)) {
     ctx.set('X-Printer-Error', key.replace(/[^a-zA-Z0-9._-]+/g, '_'));
   }
   return ctx.throw(status, ctx.t(key, { ns: '@orchisky/plugin-printer' }));
@@ -117,7 +117,7 @@ export function duplicate(ctx: Context): never {
 }
 
 export function detailsError(ctx: Context, key: string, details: string[]): never {
-  if (['printerSdk', 'printerApi'].includes(ctx.action?.resourceName))
+  if (['printerScene', 'printerApi'].includes(ctx.action?.resourceName))
     ctx.set('X-Printer-Error', key.replace(/ /g, '_'));
   const message = ctx.t(key, { ns: '@orchisky/plugin-printer' });
   return ctx.throw(400, message + '：' + details.join('、'));

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { DownOutlined, FileImageOutlined, FilePdfOutlined } from '@ant-design/icons';
+import { DownOutlined, FileImageOutlined, FilePdfOutlined, FileTextOutlined } from '@ant-design/icons';
 import { Button, Dropdown, Space, message } from 'antd';
 import { exportDpis, type OutputFormat } from '../../common/render';
 import { errorText } from '../library-derive';
@@ -52,6 +52,17 @@ export function ExportButtons({ disabled, onBusy, description, ...source }: Prop
           onClick={() => save('pdf')}
         >
           {t('Export.PDF')}
+        </Button>
+      )}
+      {source.formats?.includes('html') && (
+        <Button
+          title={description}
+          icon={<FileTextOutlined />}
+          loading={pending === 'html'}
+          disabled={disabled || !!pending}
+          onClick={() => save('html')}
+        >
+          {t('Export.HTML')}
         </Button>
       )}
       {(!source.formats || source.formats.includes('png')) && (

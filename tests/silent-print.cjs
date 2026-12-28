@@ -74,7 +74,10 @@ async function run(t) {
     alias: {
       '@nocobase/client': path.join(__dirname, 'support/client-adapter.ts'),
       '@formily/react': path.join(__dirname, 'support/client-adapter.ts'),
-      '@orchisky/client-kit/client': path.resolve(__dirname, '../../client-kit/src/client/index.ts'),
+      '@orchisky/client-kit/client': path.join(
+        path.dirname(require.resolve('@orchisky/client-kit/package.json')),
+        'src/client/index.ts',
+      ),
     },
     target: 'es2020',
     bundle: true,

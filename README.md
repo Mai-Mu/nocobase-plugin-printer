@@ -13,7 +13,7 @@
 | 设计标签和单据 | [设计器指南](docs/designer.md) · [版本与发布](docs/designer.md#保存草稿和发布) · [标签拼版](#标签拼版) · [图片转标签](#通过-mcp-导入标签) |
 | 给业务表加按钮 | [订单示例与模板匹配](docs/business.md) · [工单序列号](docs/scenes.md#从工单打印已有序列号) · [预览和下载](#预览与导出) |
 | 让工位直接出纸 | [PrintHelper 3.0 设置与试印](docs/silent-print.md) · [断线与故障排查](docs/silent-print.md#常见问题) |
-| 让多个客户端共用打印规则 | [配置场景和调试](docs/scenes.md) · [SDK 选择与构建](sdk/README.md) · [第三、四期交付说明](docs/phase-3-4.md) |
+| 让多个客户端共用打印规则 | [配置场景和调试](docs/scenes.md) · [HTTP 接入](docs/application-api.md) · [OpenAPI 定义](docs/openapi.json) |
 | 查记录或补打 | [正式提交和计次](docs/operations.md#记录和权限) · [按原快照补打](docs/operations.md#快照复用和补打) |
 | 查看源码和变更 | [目录导航](#目录导航) · [开发与测试](docs/development.md) · [更新记录](docs/changelog.md) · [迭代计划](docs/roadmap.md) |
 
@@ -21,7 +21,7 @@
 
 - **模板 V1**。用毫米描述纸张与元素。可复用变量、分段拼接、表格分组分栏、正文自动分页和页码。设计器提供交货标签、5 mm 微型码和 A4 送货单试印。
 
-- **统一打印场景**。支持按 ID 取数或直接传入数据。管理员可在线调试模板匹配、PDF 和 PNG，并按请求号查看调用结果。
+- **统一打印场景**。按 ID 取数或直接传入数据。管理员可在线调试模板匹配、PNG、PDF 和 HTML，复制 HTTP 或 cURL 请求并查阅调用记录。
 - **工单序列号**。展开工单已关联的序列号，按工单分组、搜索定位，选择「打印当前张」或「打印全部」。
 - **Web 静默打印**。网页可将排好的纸页交给工位上的 PrintHelper 3.0，支持拼版、分包、设计器试印和历史补打。现有配置默认沿用浏览器打印。
 
@@ -29,7 +29,7 @@
 
 ### 运行条件
 
-插件依赖定制宿主的 `@orchisky/core`、`@orchisky/client-kit` 和客户端扩展。业务表按钮使用高性能表格。导出 PDF、PNG 会复用服务端 Chrome 或 Chromium 及字体。只有工位静默打印需要桌面助手。详见[宿主和依赖清单](docs/operations.md#运行条件)。
+插件依赖定制宿主的 `@orchisky/core`、`@orchisky/client-kit` 和客户端扩展。业务表按钮使用高性能表格。文件接口生成 PDF、PNG 或 HTML 时会复用服务端 Chrome 或 Chromium 及字体。只有工位静默打印需要桌面助手。详见[宿主和依赖清单](docs/operations.md#运行条件)。
 
 ### 从源码构建
 
@@ -39,7 +39,7 @@
 yarn build @orchisky/plugin-printer --tar
 ```
 
-使用宿主 `storage/tar/@orchisky/` 下生成的 `plugin-printer-*.tgz` 安装。GitHub 的源码压缩包和 Web SDK 包都不能直接安装到插件管理中。首次构建请先按[完整构建步骤](docs/operations.md#从源码构建)准备宿主。
+使用宿主 `storage/tar/@orchisky/` 下生成的 `plugin-printer-*.tgz` 安装。请勿把源码压缩包当作安装包。首次构建请先按[完整构建步骤](docs/operations.md#从源码构建)准备宿主。
 
 ### 启用工作台
 
@@ -104,22 +104,29 @@ Agent 核对目标后调用只读预览，查看试印引擎返回的 PNG，对�
 
 场景启用后所有平台登录用户都能调用。按 ID 取数仍需业务数据读取权限。前台路由控制页面入口，具备登录身份的调用方也可直接请求场景接口。第三方使用 `Authorization: Bearer <平台登录 Token>`。
 
-| 调用方 | 如何接入 |
-| --- | --- |
-| 已有平台页面 | [通过 app 直接调用打印服务](docs/web-sdk.md#已有平台插件直接调用服务)，也可使用 [React 按钮](sdk/web) |
-| Android / PDA | [Kotlin SDK](docs/android-sdk.md) 返回图片、Bitmap 或文件，打印机连接由 PDA 处理 |
-| ERP、MES 或其他外部系统 | [HTTP API](docs/application-api.md) · [OpenAPI 契约](docs/openapi.json) · [Node.js 示例](sdk/http/printer.cjs) |
+自定义网页、Android / PDA、ERP 和 MES 统一使用 [HTTP API](docs/application-api.md)。固定或自动选版时，一次请求就能生成文件并登记打印记录。可在「开发者接入 → 在线调试」选择格式，复制 HTTP 或 cURL 到调试工具，或导入 [OpenAPI](docs/openapi.json)。
 
-如果同一场景已允许「按记录 ID」且配置好数据来源，平台页面的点击事件可直接传选中的记录 ID。下面的 `print` 会按场景规则发起**正式打印**。
+以下示例需要场景允许 HTML 和按 ID 取数。正式发送前替换平台地址、令牌、记录 ID 和请求号。
 
-```js
-const printer = app.pm.get('@orchisky/plugin-printer').printer
-await printer.print('BOX_PRINT', [123])
-```
+~~~http
+POST /api/printerApi:submit
+Content-Type: application/json
+Authorization: Bearer <平台登录令牌>
+X-Printer-API-Version: 1
+
+{
+  "sceneCode": "BOX_PRINT",
+  "recordIds": ["123"],
+  "requestId": "box-123-print-001",
+  "output": { "format": "html", "encoding": "base64", "scope": "sheet" }
+}
+~~~
+
+从 `data.batchId` 读取打印主记录 ID，将 `data.files[0].base64` 解码为 UTF-8 HTML。仅查看效果请用 `printerApi:render`，可省略 `requestId`。预览不记录正式打印，也不计次。文件由调用方交给浏览器或设备，内置打印按钮可继续使用系统打印窗口或 PrintHelper。
 
 ### 预览与导出
 
-业务按钮开启「打印前预览」后，可以在「当前模板」切换可选版式。选择确定后，按允许格式下载整批 PDF、PNG 或提交打印。只有一套模板时隐藏下拉框。关闭预览后该按钮没有下载入口，设计器试印、版本历史、打印记录和[文件接口](docs/export.md)仍可使用。
+业务按钮开启「打印前预览」后，可以在「当前模板」切换可选版式。选择确定后，按允许格式下载整批 PDF、PNG 或提交打印。绑定场景且已授权 HTML 时，还可下载包含全部纸页的 HTML。只有一套模板时隐藏下拉框。关闭预览后该按钮没有下载入口，设计器试印、版本历史、打印记录和[文件接口](docs/export.md)仍可使用。
 
 ### 工位静默打印
 
@@ -154,7 +161,7 @@ await printer.print('BOX_PRINT', [123])
 | [src/common](src/common) · [src/locale](src/locale) | 共享类型、匹配与映射规则、语言资源 |
 | [renderer](renderer) | 服务端渲染进程和浏览器页面入口，与前端共享排版代码 |
 | [tests](tests) · [tests/support](tests/support) | 浏览器回归入口与联调辅助代码。组件、接口测试在对应源码的 `__tests__` 目录 |
-| [sdk](sdk/README.md) | 网页接入、Kotlin SDK、第三方 HTTP 调用示例 |
+| [tools/template](tools/template) · [HTTP 请求样例](docs/http) | 离线模板校验和预览工具，以及可直接使用的 HTTP 请求体 |
 | [skills](skills) · [docs](docs) | 图片转标签 Skill、使用指南、开发指南和迭代计划 |
 
 [开发指南](docs/development.md) 列出[关键源码入口](docs/development.md#目录导航)、[隔离验证命令](docs/development.md#验证命令)和[编辑器首次加载对照](docs/development.md#首次打开编辑器的性能对照)。
