@@ -4,10 +4,11 @@ import { decodeImages, drawSheets, paginate } from '../src/client/print/sheets';
 import { renderLimits, type RenderJob, type RenderPage } from '../src/common/render';
 import zh from '../src/locale/zh-CN.json';
 import en from '../src/locale/en-US.json';
+import { inspectLabel } from './inspect-label';
 
 const colors = { accent: 'Highlight', danger: 'Mark', border: 'CanvasText', shadow: 'none' };
 
-async function layout({ groups, output, sample, locale }: RenderJob) {
+async function layout({ groups, output, sample, locale, inspectLabel: sources }: RenderJob) {
   const messages = locale === 'en' ? en : zh;
   const t = (key: string) => messages[key] || key;
   const signal = new AbortController().signal;
@@ -70,6 +71,7 @@ async function layout({ groups, output, sample, locale }: RenderJob) {
     return { error: error.message };
   }
   await document.fonts.ready;
+  const issues = sources && inspectLabel(sheets[0], sources);
   if (output.format === 'png') {
     // 先放大矢量图再光栅化。每页独立取整，长拼版不累计像素误差。
     const factor = output.dpi / 96;
@@ -92,7 +94,7 @@ async function layout({ groups, output, sample, locale }: RenderJob) {
     }
     document.body.style.height = top + 'px';
   }
-  return { pages, warning };
+  return { pages, warning, issues };
 }
 
 Object.assign(window, { layout });

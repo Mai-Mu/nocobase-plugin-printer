@@ -50,7 +50,7 @@ export class PluginPrinterServer extends Plugin {
       this.app.acl.allow(name, only, 'loggedIn');
     }
     // MCP 是独立的 JSON-RPC 传输，不能经由普通 action 的登录令牌解析、响应包装和请求体日志。
-    this.app.use(printerMcp(this.app.resourceManager.options.prefix), {
+    this.app.use(printerMcp(this.renderer, this.app.resourceManager.options.prefix), {
       tag: 'orchiskyPrinterMcp',
       before: ['logger', 'bodyParser', 'dataWrapping'],
     });

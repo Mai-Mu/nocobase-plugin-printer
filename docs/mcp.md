@@ -1,6 +1,6 @@
 # 通过 MCP 将标签图片导入模板库
 
-本地 Agent 识别图片，打印插件接收版式并生成可编辑的 [V1 标签](template-v1.md)。每次成功导入都会返回模板编码和设计器链接。新模板处于「未发布」状态，默认停用，未绑定打印类型和业务字段。可在模板库按「未发布」筛选。
+Agent 在对话里读取原图，打印插件将静态布局编译为可编辑的 [V1 标签](template-v1.md)，返回试排 PNG。Agent 对照原图修正，再按需导入。原始图片保留在对话中，插件会收到布局和可见文字。每次成功导入都会返回模板编码和设计器链接。新模板处于「未发布」状态，默认停用，未绑定打印类型和业务字段。
 
 ## 首次配置
 
@@ -25,6 +25,8 @@ bearer_token_env_var = "ORCHISKY_PRINTER_DEMOB_PROD_TOKEN"
 default_tools_approval_mode = "prompt"
 ```
 
+已有连接升级时，更新目标应用的插件和本机 Skill，重新加载客户端。检查同一连接能否同时看到 `create_label_draft` 和 `preview_label_draft`。已配置的地址、身份和密钥保持不变。试排需要[与 PNG 导出相同的浏览器和字体](export.md#运行条件和边界)。
+
 ## 导入一张标签
 
 附上标签图片，手动选择插件版技能，写明客户、环境和整张标签纸的实际宽高。可以这样写。
@@ -33,7 +35,21 @@ default_tools_approval_mode = "prompt"
 
 也可以在同一条指令中列明多个客户与环境的组合。仅在图片内容允许跨客户共享时使用。缺少目标、图片或尺寸时，技能会先询问。核对失败时不会改投其他实例或本地工作台。
 
-打开返回的设计器链接，逐项复核以下内容。
+## 试排与修正
+
+> $orchisky-printer-label 请在 demoa 的 test 环境对照附图还原标签，实际尺寸 70 × 100 mm，只预览，不保存。
+
+预览使用插件的试印排版和服务端字体，每次只渲染一张原尺寸标签，不拼版，不查业务表，不写模板、导入记录或打印履历。MCP 返回原生 PNG 图像块，支持图片的 Agent 在同一对话内比较原图与预览。每轮先核对边框和分隔线，再调整文字、字号、对齐与码区留白。每次调整后重新试排，默认最多四轮，保留最佳版本。原图本身不会发送到 MCP 服务端。图上的示例文字随布局一同发送，导入时会保存到目标应用。
+
+| 预览提示 | 建议操作 |
+| --- | --- |
+| `wrap` | 原文以外的自动折行。按 `lines` 核对行数，`unwrappedWidthMm` 给出只保留显式换行所需的宽度 |
+| `overflow` | 文字超过文本框。参照 `minWidthMm` 和 `minHeightMm` 调整当前框或字号 |
+| `overlap` | 两段文字或码区的外接框相交。按原图确认遮挡和有意叠放 |
+
+提示按 `elements` 输入顺序从 1 编号，即使一个矩形拆成四条线也只占一个输入序号。最多返回 40 条，约 0.26 mm 内的测量误差会忽略。提示不能判断图中文字是否识别正确、外框位置是否一致或条码能否扫描。二维码及条码按可见大小、位置和留白复核，忽略示例码的纹理。印刷前仍需用真实码值试印和扫码验证。
+
+要求导入时，Agent 只对最终校对的版本发起保存。打开返回的设计器链接，逐项复核以下内容。
 
 | 检查项 | 生成规则 |
 | --- | --- |
@@ -56,17 +72,36 @@ default_tools_approval_mode = "prompt"
 
 ## 调用协议
 
-入口采用无会话 Streamable HTTP，只提供 `create_label_draft`。客户端向设置页提供的地址发送 POST。单次请求最多 1 MiB、512 个输入元素。工具不接收原图、任意模板 JSON、脚本或业务字段绑定，也不提供查询业务数据、修改已有模板或直接打印的操作。
+入口采用无会话 Streamable HTTP，向设置页提供的地址发送 POST。每次请求最多 1 MiB、512 个输入元素。工具只接收静态布局，不接收原图、任意模板 JSON、脚本或业务字段绑定，不提供查询业务数据、修改已有模板或直接打印的操作。
 
-1. 先对每个指定连接调用一次 `{"operation":"identify","target":"orchisky_printer_demoa_test"}`，只传这两个参数。核对返回的客户、环境和生产标记。连接名、URL 的 `printerTarget`、请求目标与实例身份必须一致。
-2. 生产目标须在核对后由用户再次确认。自建客户端也要实现此交互。服务端校验绑定到同一密钥和目标的短时确认值，确认值本身不能证明用户点过确认。
-3. 分别提交 `operation=create`、`target`、`name`、`widthMm`、`heightMm`、`elements` 和可选的 `notes`。文字的 `align` 控制左右对齐，`verticalAlign` 可选 `top`、`middle`、`bottom`，默认 `middle`。只对生产目标将核对时的 `productionChallenge` 作为 `productionConfirmation` 提交，5 分钟内有效。
-4. 逐一核对结果与设计器链接。各应用独立写入，部分失败时只处理未成功的目标。
+1. 在用户指定的连接调用 `create_label_draft`，参数仅为 `{"operation":"identify","target":"orchisky_printer_demoa_test"}`。核对客户、环境和生产标记。连接名、URL 的 `printerTarget`、请求目标与实例身份必须一致。
+2. 生产目标在发送静态布局前须获得用户二次确认，明确范围是仅试排还是包含保存。预览和创建均须附上同一连接返回的 `productionChallenge` 作为 `productionConfirmation`。确认值绑定密钥和目标，五分钟内有效，过期须重新核对和确认。自建客户端也要实现用户确认交互。
+3. 在同一连接调用 `preview_label_draft`，只传 `target`、`name`、`widthMm`、`heightMm`、`elements`、可选 `notes` 和适用的生产确认值。文字的 `align` 控制左右对齐，`verticalAlign` 默认 `middle`，也可用 `top`、`bottom`。例如以下测试环境参数。
+
+```json
+{
+  "target": "orchisky_printer_demoa_test",
+  "name": "收货标签",
+  "widthMm": 70,
+  "heightMm": 100,
+  "elements": [
+    {"kind": "text", "text": "品号 AB-001", "xMm": 4, "yMm": 4, "widthMm": 60, "heightMm": 8, "fontSizePt": 12},
+    {"kind": "barcode", "barcodeMode": "CODE128", "xMm": 4, "yMm": 15, "widthMm": 60, "heightMm": 15}
+  ]
+}
+```
+
+4. 核对返回的 `structuredContent`，其中含 `target`、`identity`、`saved: false`、`previewId`、名称、纸张毫米数、像素宽高、`dpi`、编译后元素数、`issues` 和 `warnings`。在 `content` 中取 `type: "image"`、`mimeType: "image/png"` 的图像块查看，`data` 为 Base64。试排限制为纸张长边 1500 mm、拆线后 500 个元素。按纸型自动选择分辨率，长边最多 1600 px，PNG 最大 1.5 MiB。
+5. 将每次修正后的完整布局重新预览。只预览时到此结束。保存时在最终参数中加上 `"operation":"create"` 和对应的 `previewId`，调用 `create_label_draft`。标识绑定当前目标、连接密钥、名称和编译后的版式，无需缓存布局或依赖同一节点。备注不影响版式。名称、布局或连接发生变化时应重新预览，不得移除标识绕过校验。旧客户端仍可直接创建未试排的静态草稿。
+6. 逐一核对返回身份和 `previewUrl` 设计器链接。命中已人工编辑的旧草稿时，保留现有内容，试排图只代表本次提交的布局。各应用独立写入，部分失败时只处理未成功的目标。
 
 ## 常见问题
 
 | 现象 | 检查方法 |
 | --- | --- |
+| 看不到预览工具或图片 | 检查目标插件和本机技能版本，刷新 MCP 工具，确认客户端能将原生图像块交给模型。只收到文字时不能声称完成比对 |
+| 预览失败或超时 | 检查服务端浏览器、字体和导出队列。预览失败不会写库 |
+| 预览标识不匹配 | 在同一连接使用准备提交的名称和完整布局重新预览 |
 | 找不到技能或连接 | 核对当前 Codex 实际使用的配置目录、技能文件夹和环境变量名，重启客户端后开新会话 |
 | 生成密钥提示无法核对页面来源 | 检查访问地址及代理转发的 Origin、Referer。开发代理改写 Host 和 Origin 时，本机开发模式可用 Referer 核对回环页面来源 |
 | 服务提示缺少表或字段 | 检查宿主升级和集合同步日志。仅重启服务可能没有执行数据库升级 |

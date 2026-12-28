@@ -94,6 +94,10 @@ describe.runIf(!!current)('校验待交付的安装包', () => {
     for (const file of [
       'README.md',
       'docs/operations.md',
+      'docs/mcp.md',
+      'skills/orchisky-printer-label/SKILL.md',
+      'skills/orchisky-printer-label/agents/openai.yaml',
+      'dist/server/mcp/preview.js',
       'docs/openapi.json',
       'docs/template-v1.md',
       'docs/template-v1.schema.json',
@@ -191,7 +195,7 @@ describe.runIf(!!current)('校验待交付的安装包', () => {
       },
     );
 
-  it('从已解压的 server 入口安装，使用包内驱动完成外部应用试渲染', async () => {
+  it('从已解压的 server 入口安装，使用包内驱动完成外部应用试渲染和 MCP 预览', async () => {
     const app = mockServer({
       database: { dialect: 'sqlite', storage: ':memory:' },
       registerActions: true,
@@ -273,6 +277,53 @@ describe.runIf(!!current)('校验待交付的安装包', () => {
       const res = await root.post('/printerApi:render').send({ sceneCode: 'PACKAGE', data: { code: 'SAMPLE' } });
       expect(res.status, JSON.stringify(res.body?.errors)).toBe(200);
       expect(Buffer.from(res.body.data.files[0].base64, 'base64').readUInt32BE(16)).toBe(591);
+      // 验证压缩包中的传输层、插件渲染队列和独立 Chromium 进程能协同返回 MCP 图像块。
+      const origin = 'http://localhost:13000';
+      const prefix = (app.resourceManager.options.prefix || '').replace(/\/+$/, '') + '/printer:';
+      const manage = async (action: string, values: object) => {
+        const response = await root
+          .post(prefix + action)
+          .set('Origin', origin)
+          .query(props)
+          .send(values);
+        expect(response.status).toBe(200);
+        return response.body.data;
+      };
+      await manage('mcpSaveIdentity', {
+        customerName: '示例甲厂',
+        customerCode: 'demoa',
+        environmentName: '测试环境',
+        environmentCode: 'test',
+        production: false,
+      });
+      await manage('mcpToggle', { enabled: true });
+      const { token } = await manage('mcpCreateKey', { name: '包内试排', pageUrl: origin + '/admin/prPage' });
+      const target = 'orchisky_printer_demoa_test';
+      const content = await app
+        .agent()
+        .post(prefix + 'mcp?printerTarget=' + target)
+        .set('Authorization', 'Bearer ' + token)
+        .send({
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'tools/call',
+          params: {
+            name: 'preview_label_draft',
+            arguments: {
+              target,
+              name: '安装测试',
+              widthMm: 50,
+              heightMm: 30,
+              elements: [{ kind: 'text', text: 'ABC123XYZ', fontSizePt: 12, xMm: 1, yMm: 1, widthMm: 6, heightMm: 3 }],
+            },
+          },
+        });
+      const trial = content.body.result;
+      expect(trial.structuredContent).toMatchObject({ target, saved: false });
+      expect(trial.structuredContent.issues).toContainEqual(expect.objectContaining({ element: 1, kind: 'wrap' }));
+      expect(trial.content[1].mimeType).toBe('image/png');
+      expect(Buffer.from(trial.content[1].data, 'base64').readUInt32BE(16)).toBe(trial.structuredContent.widthPx);
+      expect(await app.db.getRepository(mcpTables.drafts).count()).toBe(0);
       if (process.env.PRINTER_TEST_UI === '1') {
         const verify = require('../../../tests/support/installed-browser.cjs');
         const result = await verify(pkg, async (action: string, params: any) => {

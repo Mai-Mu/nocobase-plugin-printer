@@ -749,7 +749,7 @@
   "MCP.Service": "MCP service",
   "MCP.On": "On",
   "MCP.Off": "Off",
-  "MCP.Scope": "This switch applies to the whole app. Agents can only create disabled label drafts with no print type. They cannot edit existing templates or access business data.",
+  "MCP.Scope": "This switch applies to the whole app. Agents can preview a label and compare it with the original without saving. Imported drafts are disabled and have no print type. Agents cannot edit existing templates or access business data.",
   "MCP.Endpoint": "Service URL",
   "MCP.CopyUrl": "Copy URL",
   "MCP.Keys": "My keys",

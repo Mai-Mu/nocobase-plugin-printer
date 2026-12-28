@@ -207,12 +207,12 @@ async function render(job) {
     });
     await page.goto(origin);
     await page.emulateMedia({ media: 'print' });
-    const { pages, error, warning } = await page.evaluate((input) => window.layout(input), job);
+    const { pages, error, warning, issues } = await page.evaluate((input) => window.layout(input), job);
     if (error) throw new RenderError('Export.LayoutFailed', error);
     const files = job.output.format === 'pdf' ? await printPdf(page, pages) : await printPng(page, pages, job.output);
     if (denied || scriptError) throw new RenderError('Export.RenderFailed');
     if (files.some((file) => file.length > renderLimits.outputBytes)) throw new RenderError('Export.OutputLimit');
-    return { pages, files, warning };
+    return { pages, files, warning, ...(issues && { issues }) };
   } finally {
     clearTimeout(guard);
     await context.close().catch(() => {});

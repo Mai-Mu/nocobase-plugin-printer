@@ -14,7 +14,6 @@ const barcodeSamples = {
 };
 
 export const toolDescription = [
-  '将标签图片识别出的静态布局保存为停用、未绑定打印类型的标签草稿，返回设计器链接。',
   '先从用户或原始资料确认整张标签实际宽高（毫米），缺少任一尺寸时先询问，不按像素推算。',
   '以纸张左上角为原点。可见文字和示例值作为纯文本，矩形框拆为四条独立线，共用边只画一次。',
   '文字默认在文本框内上下居中。同一行的字段名和字段值应按单元格上下等量留白，左右对齐沿用原图。',
@@ -200,7 +199,7 @@ function compileElement(value: unknown, index: number, width: number, height: nu
   return [{ options: { ...options, testData: 'DEMO-QR' }, type: 'qrcode' }];
 }
 
-export function compileDraft(input: unknown) {
+export function compileDraft(input: unknown, sourceIndices?: number[]) {
   const source = record(input, '草稿');
   const rules = inputSchema.properties;
   checkKeys(source, rules, '草稿');
@@ -220,7 +219,12 @@ export function compileDraft(input: unknown) {
     if (!message) throw new Error('复核说明不能为空。');
     return message;
   });
-  const items = elements.flatMap((item, i) => compileElement(item, i, width, height));
+  const items = elements.flatMap((item, i) => {
+    const parts = compileElement(item, i, width, height);
+    // 一个矩形会产生四条线。试排诊断需指回 AI 提交的元素序号，不能用展开后的序号。
+    sourceIndices?.push(...parts.map(() => i + 1));
+    return parts;
+  });
   if (elements.some((row) => row.kind === 'qrcode' || row.kind === 'barcode')) {
     warnings.push('二维码和条码使用预览示例值，生产字段和码值规则可在业务系统设置。');
   }

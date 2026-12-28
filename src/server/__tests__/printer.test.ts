@@ -20,6 +20,7 @@ import UpgradePrinter from '../migrations/20261216000001-print-settings';
 import PrepareSnapshots from '../migrations/20261224000002-prepare-snapshot-id';
 import NormalizeDetails from '../migrations/20261224000003-normalize-print-details';
 import { mcpTables, tables } from '../tables';
+import { RenderFailure, RenderQueue } from '../render-queue';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 const page = { pageUid: 'printPage', blockUid: 'printBlock' };
@@ -1383,6 +1384,13 @@ describe('打印工作台接口', () => {
     };
     const invoke = (token: string, input: any, connection = target) =>
       rpc(token, 'tools/call', { name: 'create_label_draft', arguments: input }, connection);
+    const preview = (token: string, input: any, connection = target) =>
+      rpc(
+        token,
+        'tools/call',
+        { name: 'preview_label_draft', arguments: { target: connection, ...input } },
+        connection,
+      );
     const call = (token: string, input: any, connection = target) =>
       invoke(token, { operation: 'create', target: connection, ...input }, connection);
     afterEach(async () => {
@@ -1477,6 +1485,7 @@ describe('打印工作台接口', () => {
       expect((await rpc(token, 'tools/list')).body.result.tools[0].title).toContain('示例甲厂 / 测试环境');
       expect((await invoke(token, check)).body.result.structuredContent).toEqual({ identity, target });
       expect((await invoke(token, { ...check, ...args })).body.result.isError).toBe(true);
+      expect((await invoke(token, { ...check, previewId: 'invalid' })).body.result.isError).toBe(true);
       expect((await invoke(token, args)).body.result.isError).toBe(true);
       for (const other of ['', 'orchisky_printer_demoa_prod', 'orchisky_printer_demob_test']) {
         expect((await rpc(token, 'tools/list', {}, other)).status).toBe(403);
@@ -1485,6 +1494,124 @@ describe('打印工作台接口', () => {
       }
       expect((await call(token, { ...args, productionConfirmation: 'yes' })).body.result.isError).toBe(true);
       expect(await count()).toBe(before);
+    });
+
+    it('预览只接受目标实例的静态布局，拒绝错误目标、写入参数、原图和脚本', async () => {
+      await post('mcpSaveIdentity', identity);
+      await post('mcpToggle', { enabled: true });
+      const { token } = await issue(root, '只读试排');
+      const before = await app.db.getRepository(tables.template).count();
+      const other = 'orchisky_printer_demob_test';
+      expect((await preview(token, args, other)).status).toBe(403);
+      for (const patch of [
+        { target: other },
+        { productionConfirmation: 'no' },
+        { operation: 'create' },
+        { previewId: 'no' },
+        { template },
+        { image: 'data:image/png;base64,abc' },
+        { typeCode: 'demo' },
+        { elements: [{ ...args.elements[0], field: 'code' }] },
+        { elements: [{ ...args.elements[0], formatter: 'function(){}' }] },
+        { elements: [{ ...args.elements[0], xMm: 48 }] },
+        { elements: Array(126).fill({ kind: 'rect', xMm: 0, yMm: 0, widthMm: 5, heightMm: 5 }) },
+        { widthMm: 1800 },
+      ]) {
+        expect((await preview(token, { ...args, ...patch })).body.result.isError).toBe(true);
+      }
+      expect((await call(token, { ...args, previewId: 'invalid' })).body.result.isError).toBe(true);
+      expect(await app.db.getRepository(tables.template).count()).toBe(before);
+    });
+
+    it.runIf(process.env.PRINTER_TEST_CHROME === '1')(
+      'MCP 原生 PNG 试排、定位并修正版式，只保存经过核对的最终一版',
+      async () => {
+        await post('mcpSaveIdentity', identity);
+        await post('mcpToggle', { enabled: true });
+        const { token } = await issue(root, '标签校对');
+        const other = await issue(root, '其他连接');
+        const counts = () =>
+          Promise.all([tables.template, mcpTables.drafts].map((table) => app.db.getRepository(table).count()));
+        const before = await counts();
+        const frame = { kind: 'rect', xMm: 0, yMm: 0, widthMm: 50, heightMm: 30 };
+        const label = { ...args.elements[0], text: 'PART-0123456789', fontSizePt: 9 };
+        const bar = { kind: 'barcode', xMm: 2, yMm: 10, widthMm: 45, heightMm: 12 };
+        const wrong = { ...args, elements: [frame, { ...label, widthMm: 8, heightMm: 3, yMm: 11 }, bar] };
+        const layout = { ...args, elements: [frame, { ...label, widthMm: 45, heightMm: 6, xMm: 2, yMm: 2 }, bar] };
+        const render = async (input: object) => {
+          const res = await preview(token, input);
+          expect(res.headers['cache-control']).toContain('no-store');
+          const result = res.body.result;
+          expect(result.isError, result.content[0].text).toBeFalsy();
+          const meta = result.structuredContent;
+          expect(meta).toMatchObject({ identity, target, saved: false, widthMm: 50, heightMm: 30, elementCount: 6 });
+          expect(meta.previewId).toMatch(/^[\w-]{43}$/);
+          expect(meta).not.toHaveProperty('previewUrl');
+          expect(JSON.parse(result.content[0].text)).toEqual(meta);
+          expect(result.content).toHaveLength(2);
+          expect(result.content[1]).toMatchObject({ type: 'image', mimeType: 'image/png' });
+          const png = Buffer.from(result.content[1].data, 'base64');
+          expect(png.subarray(1, 4).toString()).toBe('PNG');
+          expect(png.readUInt32BE(16)).toBe(meta.widthPx);
+          expect(png.readUInt32BE(20)).toBe(meta.heightPx);
+          expect(meta.widthPx).toBeLessThanOrEqual(1600);
+          return { ...meta, png };
+        };
+        const first = await render(wrong);
+        expect(first.issues.find((issue) => issue.kind === 'wrap')?.unwrappedWidthMm).toBeGreaterThan(8);
+        expect(first.issues).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ element: 2, kind: 'wrap' }),
+            expect.objectContaining({ element: 2, kind: 'overflow' }),
+            expect.objectContaining({ element: 2, other: 3, kind: 'overlap' }),
+          ]),
+        );
+        const last = await render(layout);
+        expect(last.issues).toEqual([]);
+        expect(first.png.equals(last.png)).toBe(false);
+        expect(last.previewId).not.toBe(first.previewId);
+        const reviewed = { ...layout, previewId: last.previewId };
+        expect((await call(token, { ...reviewed, previewId: first.previewId })).body.result.isError).toBe(true);
+        expect((await call(token, { ...reviewed, name: '另一张' })).body.result.isError).toBe(true);
+        expect((await call(other.token, reviewed)).body.result.isError).toBe(true);
+        expect(await counts()).toEqual(before);
+        const result = (await call(token, reviewed)).body.result.structuredContent;
+        expect(result).toMatchObject({ target, previewId: last.previewId, elementCount: 6 });
+        expect((await call(token, reviewed)).body.result.structuredContent.code).toBe(result.code);
+        expect(await counts()).toEqual(before.map((n) => n + 1));
+        const saved = (await root.resource('printer').get({ ...page, code: result.code })).body.data;
+        expect(saved).toMatchObject({
+          category: 'LABEL',
+          enabled: false,
+          typeCode: null,
+          publishedVersion: 0,
+          templateFields: [],
+        });
+        expect(saved.template.pages[0].elements[4].width).toBeCloseTo(45, 2);
+        await post('destroy', { id: saved.id, version: 1 });
+      },
+      120000,
+    );
+
+    it('试排队列繁忙时只返回可读提示，不创建草稿或回传未完成的标识', async () => {
+      await post('mcpSaveIdentity', identity);
+      await post('mcpToggle', { enabled: true });
+      const { token } = await issue(root, '队列测试');
+      const before = await app.db.getRepository(tables.template).count();
+      const enqueue = vi.spyOn(RenderQueue.prototype, 'enqueue').mockImplementationOnce(() => {
+        throw new RenderFailure('Export.Busy', 429);
+      });
+      try {
+        const res = await preview(token, args);
+        expect(res.body.result).toMatchObject({
+          isError: true,
+          content: [{ type: 'text', text: expect.stringContaining('未保存') }],
+        });
+        expect(res.body.result.structuredContent).toBeUndefined();
+        expect(await app.db.getRepository(tables.template).count()).toBe(before);
+      } finally {
+        enqueue.mockRestore();
+      }
     });
 
     it('生产实例要求同一密钥的本次确认，切换客户后同名同布局不复用另一客户的模板', async () => {
@@ -1499,6 +1626,8 @@ describe('打印工作台接口', () => {
       expect(result.identity).toEqual({ ...production, production: true });
       const approved = { ...args, productionConfirmation: result.productionChallenge };
       const before = await app.db.getRepository(tables.template).count();
+      expect((await preview(one.token, args, connection)).body.result.isError).toBe(true);
+      expect((await preview(two.token, approved, connection)).body.result.isError).toBe(true);
       expect((await call(one.token, args, connection)).body.result.isError).toBe(true);
       expect((await call(two.token, approved, connection)).body.result.isError).toBe(true);
       expect(await app.db.getRepository(tables.template).count()).toBe(before);
@@ -1570,7 +1699,12 @@ describe('打印工作台接口', () => {
             .send({ jsonrpc: '2.0', method: 'notifications/initialized' })
         ).status,
       ).toBe(202);
-      expect((await rpc(token, 'tools/list')).body.result.tools.map((t) => t.name)).toEqual(['create_label_draft']);
+      const tools = (await rpc(token, 'tools/list')).body.result.tools;
+      expect(tools.map((t) => t.name)).toEqual(['create_label_draft', 'preview_label_draft']);
+      expect(tools[1].annotations.readOnlyHint).toBe(true);
+      expect(tools[1].inputSchema.required).toEqual(['target', 'name', 'widthMm', 'heightMm', 'elements']);
+      expect(tools[1].inputSchema.properties).not.toHaveProperty('operation');
+      expect(tools[0].inputSchema.properties.previewId.type).toBe('string');
       expect((await rpc(token, 'tools/call', { name: 'update_template' })).body.error.code).toBe(-32602);
       expect((await call(token, { ...args, typeCode: 'T' })).body.result.isError).toBe(true);
       expect(

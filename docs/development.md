@@ -39,7 +39,7 @@
 | [snapshots.ts](../src/server/actions/snapshots.ts) | 打印快照去重、完整性检查和补打读取 |
 | [导出入口](../src/server/actions/render.ts)、[队列](../src/server/render-queue.ts) | 权限、业务取数、输出限制、排队和进程回收 |
 | [renderer/worker.cjs](../renderer/worker.cjs)、[renderer/page.ts](../renderer/page.ts) | 启动浏览器并生成文件，浏览器内的页面复用插件排版代码 |
-| [src/server/mcp](../src/server/mcp) | Streamable HTTP、专用密钥、标签编译和草稿去重 |
+| [src/server/mcp](../src/server/mcp) · [试排检查](../renderer/inspect-label.ts) | Streamable HTTP、专用密钥、静态标签编译、只读 PNG 预览、排版提示、预览校验和草稿去重 |
 | [docs/operations.md](operations.md) | 构建与升级、打印记录、补打、主库集合和常见问题 |
 | [SDK 目录](../sdk/README.md)、[打印场景](scenes.md) | 场景配置、联调样例、Web、Android 和第三方 API 接入 |
 | [docs/business.md](business.md) | 销售订单示例、业务表映射、匹配与选版规则 |

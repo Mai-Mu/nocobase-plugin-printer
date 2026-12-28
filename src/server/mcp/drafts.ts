@@ -8,7 +8,7 @@ import { options } from '../actions/validation';
 import { mcpTables, tables } from '../tables';
 import { compileDraft } from './label';
 import { authenticateMcp } from './keys';
-import { toolError, toolResult } from './target';
+import { previewId, toolError, toolResult } from './target';
 
 type Draft = ReturnType<typeof compileDraft>;
 
@@ -59,12 +59,22 @@ async function save(ctx: Context, draft: Draft, identity: McpIdentity, token: st
   return { saved, target };
 }
 
-export async function createLabelDraft(ctx: Context, identity: McpIdentity, token: string, args: unknown) {
+export async function createLabelDraft(
+  ctx: Context,
+  identity: McpIdentity,
+  token: string,
+  args: unknown,
+  reviewed?: unknown,
+) {
   let draft: Draft;
   try {
     draft = compileDraft(args);
   } catch (error) {
     return toolError(error.message);
+  }
+  // 旧客户端可直接创建。携带预览标识时必须与最终版式一致，禁止静默降级。
+  if (reviewed !== undefined && reviewed !== previewId(identity, token, draft)) {
+    return toolError('预览与当前连接、名称或版式不一致。请在本连接重新预览并比对，不要移除 previewId 重试。');
   }
   const { saved, target } = await save(ctx, draft, identity, token);
   const url = new URL(target.pageUrl);
@@ -80,6 +90,7 @@ export async function createLabelDraft(ctx: Context, identity: McpIdentity, toke
     code: saved.code,
     name: saved.name,
     previewUrl: url.href,
+    ...(reviewed !== undefined && { previewId: reviewed }),
     elementCount: draft.elementCount,
     warnings: draft.warnings,
   });

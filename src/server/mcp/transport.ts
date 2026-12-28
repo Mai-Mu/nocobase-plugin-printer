@@ -2,8 +2,10 @@ import type { Context, Next } from '@nocobase/actions';
 import { mcpServerName, McpIdentity } from '../../common/mcp-identity';
 import { checkMcpPage } from '../actions/access';
 import { authenticateMcp } from './keys';
-import { confirmed, identify, tool, toolError } from './target';
+import type { RenderQueue } from '../render-queue';
+import { confirmed, identify, previewTool, tool, toolError } from './target';
 import { createLabelDraft } from './drafts';
+import { previewLabelDraft } from './preview';
 
 // Streamable HTTP 的无会话 JSON 模式。只提供单次工具调用，不保持 SSE 或进程内连接状态。
 const legacy = ['2025-11-25', '2025-06-18', '2025-03-26'];
@@ -43,19 +45,30 @@ async function readMessage(ctx: Context) {
   }
 }
 
-async function runTool(ctx: Context, identity: McpIdentity, token: string, args: unknown) {
+async function runTool(
+  ctx: Context,
+  identity: McpIdentity,
+  token: string,
+  params: { name: string; arguments?: unknown },
+  renderer: RenderQueue,
+) {
+  const { name, arguments: args } = params;
+  const preview = name === previewTool.name;
   if (!object(args)) return toolError('缺少工具参数。');
-  const { operation, target, productionConfirmation, ...layout } = args;
+  const { operation, target, productionConfirmation, previewId, ...layout } = args;
   if (target !== mcpServerName(identity)) {
     return toolError('客户或环境不匹配，已阻止导入。请核对所选连接，不要自动切换目标。');
   }
-  if (operation === 'identify') {
-    if (productionConfirmation !== undefined || Object.keys(layout).length) {
+  if (preview && (operation !== undefined || previewId !== undefined)) {
+    return toolError('只读预览不接受 operation 或 previewId。请提交完整静态布局。');
+  }
+  if (!preview && operation === 'identify') {
+    if (productionConfirmation !== undefined || previewId !== undefined || Object.keys(layout).length) {
       return toolError('核对目标时只传 operation 和 target，不发送标签内容。');
     }
     return identify(identity, token);
   }
-  if (operation !== 'create') return toolError('请指定 identify 或 create。');
+  if (!preview && operation !== 'create') return toolError('请指定 identify 或 create。');
   if (!confirmed(identity, token, productionConfirmation)) {
     return toolError(
       identity.production
@@ -63,10 +76,11 @@ async function runTool(ctx: Context, identity: McpIdentity, token: string, args:
         : '非生产环境不能携带生产确认值，请重新核对客户和环境。',
     );
   }
-  return createLabelDraft(ctx, identity, token, layout);
+  if (preview) return previewLabelDraft(ctx, identity, token, layout, renderer);
+  return createLabelDraft(ctx, identity, token, layout, previewId);
 }
 
-async function dispatch(ctx: Context, identity: McpIdentity, token: string, msg: unknown) {
+async function dispatch(ctx: Context, identity: McpIdentity, token: string, msg: unknown, renderer: RenderQueue) {
   if (
     !object(msg) ||
     msg.jsonrpc !== '2.0' ||
@@ -79,7 +93,7 @@ async function dispatch(ctx: Context, identity: McpIdentity, token: string, msg:
   }
   const { id, method, params = {} } = msg;
   const title = `${identity.customerName} / ${identity.environmentName}${identity.production ? '（生产）' : ''}`;
-  const serverInfo = { name: mcpServerName(identity), title, version: '2.0.0' };
+  const serverInfo = { name: mcpServerName(identity), title, version: '2.1.0' };
   if (id === undefined && method.startsWith('notifications/')) {
     ctx.status = 202;
     return;
@@ -118,16 +132,20 @@ async function dispatch(ctx: Context, identity: McpIdentity, token: string, msg:
     case 'ping':
       return respond({});
     case 'tools/list':
-      return respond({ ...cache, tools: [{ ...tool, title: title + ' · ' + tool.title }] });
+      return respond({
+        ...cache,
+        tools: [tool, previewTool].map((item) => ({ ...item, title: title + ' · ' + item.title })),
+      });
     case 'tools/call':
-      if (params.name !== tool.name) return reject(ctx, 200, -32602, '没有此工具。', id);
-      return respond(await runTool(ctx, identity, token, params.arguments));
+      if (params.name !== tool.name && params.name !== previewTool.name)
+        return reject(ctx, 200, -32602, '没有此工具。', id);
+      return respond(await runTool(ctx, identity, token, params, renderer));
     default:
       return reject(ctx, 200, -32601, '没有此方法。', id);
   }
 }
 
-export function printerMcp(prefix = '') {
+export function printerMcp(renderer: RenderQueue, prefix = '') {
   const path = prefix.replace(/\/+$/, '') + '/printer:mcp';
   return async (ctx: Context, next: Next) => {
     if (ctx.path !== path) return next();
@@ -153,7 +171,7 @@ export function printerMcp(prefix = '') {
       if (origin && origin !== new URL(target.pageUrl).origin) return reject(ctx, 403, -32001, '来源不匹配。');
       await checkMcpPage(ctx, target.pageUid, target.blockUid);
       msg = await readMessage(ctx);
-      if (msg !== undefined) await dispatch(ctx, target.identity, bearer[1], msg);
+      if (msg !== undefined) await dispatch(ctx, target.identity, bearer[1], msg, renderer);
     } catch (error) {
       if (error.status === 403) return reject(ctx, 403, -32001, '打印页面、目标或密钥已变更，请重新核对连接。');
       ctx.logger?.error?.('打印插件 MCP 请求处理失败', { name: error.name, reqId: ctx.reqId });
