@@ -39,10 +39,37 @@ const metadata = (publishedVersion: number) => ({
 const detail = (publishedVersion: number) => ({
   ...metadata(publishedVersion),
   category: 'DOCUMENT',
-  template: { panels: [{ ...blank('物料').source.panels[0], width: publishedVersion * 10 }] },
+  template: { schemaVersion: 1, pages: [{ ...blank('物料').source.pages[0], width: publishedVersion * 10 }] },
 });
 
 describe('版本历史', () => {
+  it('不支持的历史版式允许只读查看并复制原始存档，禁用恢复与试印', async () => {
+    const template = { panels: [{ archived: '旧版存档' }] };
+    const post = vi.fn().mockImplementation(async (action, values) => {
+      if (action === 'versions') return { versions: [3, 2, 1].map(metadata), count: 3 };
+      if (action === 'versionDetail') return { ...detail(values.publishedVersion), template };
+    });
+    render(
+      <VersionHistory
+        api={{ post }}
+        code="MAT"
+        record={record}
+        initialVersion={1}
+        onClose={vi.fn()}
+        onRestore={vi.fn()}
+      />,
+    );
+    await screen.findByText(/Template.Version/);
+    for (const name of ['Export.Trial', 'Version.Restore'])
+      expect(screen.getByText(name).closest('button')?.disabled).toBe(true);
+    fireEvent.click(screen.getByText('Template JSON'));
+    const input = screen.getByLabelText('Template JSON') as HTMLTextAreaElement;
+    expect(input.readOnly).toBe(true);
+    expect(JSON.parse(input.value)).toEqual(template);
+    fireEvent.click(screen.getByText('Copy JSON'));
+    expect(JSON.parse(vi.mocked(copy).mock.calls[0][0])).toEqual(template);
+    expect(post.mock.calls.map(([action]) => action)).toEqual(['versions', 'versionDetail']);
+  });
   it('打印明细从 61 个版本中定位 V1，只读取目标正文，不能修改历史或恢复', async () => {
     const post = vi.fn().mockImplementation(async (action, values) => {
       if (action === 'versions')

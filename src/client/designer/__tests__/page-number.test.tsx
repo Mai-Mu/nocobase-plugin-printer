@@ -19,7 +19,7 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
-const panel = { width: 297, height: 210, printElements: [] };
+const panel = { width: 297, height: 210, items: [] };
 describe('画板页码', () => {
   it('旋转后纸张仍标注 A4，预设可修改，错误占位符禁止应用', async () => {
     const onApply = vi.fn();

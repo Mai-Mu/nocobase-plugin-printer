@@ -71,3 +71,5 @@ export const SchemaInitializerItem = () => null;
 export const SchemaSettingsLinkageRules = () => null;
 export const RemoveButton = () => null;
 export const SchemaSettingAccessControl = {};
+
+export const useCurrentUserContext = () => ({ data: { data: { nickname: '测试用户' } } });

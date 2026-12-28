@@ -1,11 +1,24 @@
 import { describe, expect, it } from 'vitest';
+import { saveDesign } from '../../../common/design-model';
 import { extractFields } from '../../../common/resolve';
 import { describeTemplate, preparePreview } from '../template';
 import { designText } from '../text-derive';
 import { pageBounds, panelOffset, renderPanel, resizeGuides, showGuides } from '../page-derive';
 
 const templateOf = (options: any, type = 'text') => ({
-  panels: [{ width: 100, height: 70, printElements: [{ options, printElementType: { type } }] }],
+  boards: [
+    {
+      width: 100,
+      height: 70,
+      items: [
+        {
+          id: 'cell',
+          type: options.textType || type,
+          options: Object.assign(options, { width: options.width ?? 50, height: options.height ?? 10 }),
+        },
+      ],
+    },
+  ],
 });
 const field = (field: string, opts = {}) => ({ type: 'field', field, ...opts });
 const text = (value: string) => ({ type: 'string', value });
@@ -18,12 +31,12 @@ describe('文本设计和试印', () => {
       const template = templateOf(options, type);
       const font = async (business: boolean) => {
         const result = await preparePreview(template, { code: '10000001' }, undefined, business);
-        return result.template.panels[0].printElements[0].options.fontFamily;
+        return result.template.boards[0].items[0].options.fontFamily;
       };
       expect(await font(true)).toMatch(/^Noto Sans CJK SC, Noto Sans SC, Arial,/);
       expect(await font(false)).toBe(await font(true));
       expect(options).not.toHaveProperty('fontFamily');
-      Object.assign(template.panels[0], { fontFamily: 'SimSun' });
+      Object.assign(template.boards[0], { fontFamily: 'SimSun' });
       expect(await font(true)).toBe('SimSun');
       Object.assign(options, { fontFamily: 'Microsoft YaHei' });
       expect(await font(true)).toBe('Microsoft YaHei');
@@ -38,7 +51,7 @@ describe('文本设计和试印', () => {
     });
     const preview = await preparePreview(template, { code: '42' });
     expect(preview.data.preview_0_0).toBe('标签-42');
-    expect(preview.template.panels[0].printElements[0].options.color).toBe('#ff0000');
+    expect(preview.template.boards[0].items[0].options.color).toBe('#ff0000');
   });
 
   it.each(['text', 'longText', 'customText'])('%s 绑定标题只显示一个冒号，原文保持不变', async (type) => {
@@ -52,7 +65,7 @@ describe('文本设计和试印', () => {
     const template = templateOf(options, type);
     const trial = await preparePreview(template, {});
     // 引擎为有绑定的文本自动加冒号，传入标题不能再带分隔符。
-    expect(trial.template.panels[0].printElements[0].options).toMatchObject({
+    expect(trial.template.boards[0].items[0].options).toMatchObject({
       title: '物料编码',
       field: 'preview_0_0',
     });
@@ -66,7 +79,7 @@ describe('文本设计和试印', () => {
 
   it('无样例时拼接使用同画板的单字段测试值，样例及正式打印不混入这些值', async () => {
     const template = templateOf({ field: 'code', testData: '123' });
-    const add = (options: any) => template.panels[0].printElements.push(templateOf(options).panels[0].printElements[0]);
+    const add = (options: any) => template.boards[0].items.push(templateOf(options).boards[0].items[0]);
     add({ field: 'sku.name', testData: '拿铁' });
     add({
       textType: 'qrcode',
@@ -97,7 +110,10 @@ describe('文本设计和试印', () => {
     };
     const template = templateOf(options);
     expect(designText(options, options.title, options.field)).toBe('编号：P{sku.code}/{ok}');
-    expect(extractFields(template)).toEqual({ templateFields: ['sku.code', 'ok'], requiredFields: ['sku.code'] });
+    expect(extractFields(saveDesign(template))).toEqual({
+      templateFields: ['sku.code', 'ok'],
+      requiredFields: ['sku.code'],
+    });
     expect(describeTemplate(template).fields).toEqual(['sku.code', 'ok']);
     for (const business of [true, false]) {
       const { data } = await preparePreview(template, { old: '旧', sku: { code: 0 }, ok: false }, undefined, business);
@@ -105,22 +121,22 @@ describe('文本设计和试印', () => {
     }
     options.format = '[]';
     expect(designText(options, options.title, options.field)).toBe('编号：旧值');
-    expect(extractFields(template)).toEqual({ templateFields: ['old'], requiredFields: ['old'] });
+    expect(extractFields(saveDesign(template))).toEqual({ templateFields: ['old'], requiredFields: ['old'] });
     expect(describeTemplate(template).fields).toEqual(['old']);
     expect((await preparePreview(template, { old: '原字段' })).data.preview_0_0).toBe('原字段');
     options.format = '[';
     expect(designText(options, options.title, options.field)).toBe('编号');
-    expect(() => extractFields(template)).toThrow();
+    expect(() => extractFields(saveDesign(template))).toThrow();
     await expect(preparePreview(template, {})).rejects.toThrow('Invalid JSON');
   });
 });
 
-describe('公司打印模板兼容', () => {
+describe('业务模板取值', () => {
   it.each(['qrcode', 'barcode', 'text'])('拼接 %s 支持零基截取、前补零、布尔、周码及多级路径', async (textType) => {
     const format = [
       field('sku.code', { start: 2, length: 3 }),
       text(';'),
-      field('qty', { length: 4 }),
+      field('qty', { length: 4, padStart: 4 }),
       text(';'),
       field('active', { dataType: 'boolean', format: 'OK:NG', length: 4 }),
       text(';'),
@@ -188,13 +204,13 @@ describe('画板偏移', () => {
     { leftOffset: 0.1, topOffset: -3, x: 0.1, y: -3 },
     { leftOffset: 'abc', topOffset: null, x: 0, y: 0 },
   ])('设计、试印和正式打印使用同一组 pt 偏移，不改动原坐标 $x, $y', async ({ leftOffset, topOffset, x, y }) => {
-    const panel = { ...templateOf({ title: '测试', left: 10, top: 11 }).panels[0], leftOffset, topOffset };
+    const panel = { ...templateOf({ title: '测试', left: 10, top: 11 }).boards[0], leftOffset, topOffset };
     expect(panelOffset(panel)).toEqual({ x, y });
     for (const business of [false, true]) {
-      const preview = await preparePreview({ panels: [renderPanel(panel, false)] }, {}, undefined, business);
-      const [paper] = preview.template.panels;
+      const preview = await preparePreview({ boards: [renderPanel(panel, false)] }, {}, undefined, business);
+      const [paper] = preview.template.boards;
       expect(paper).toMatchObject({ leftOffset: x, topOffset: y });
-      expect(paper.printElements[0].options).toMatchObject({ left: 10, top: 11 });
+      expect(paper.items[0].options).toMatchObject({ left: 10, top: 11 });
     }
     expect(panel).toMatchObject({ leftOffset, topOffset });
   });
@@ -202,12 +218,12 @@ describe('画板偏移', () => {
 
 describe('页眉页脚边界', () => {
   const original = Object.freeze({ width: 210, height: 297, panelPageRule: 'none' });
-  it('默认单据分页并显示页码，标签不额外显示页码和分界线', () => {
+  it('默认单据显示页码，显式关闭分页时保留设置，标签不额外显示页码和分界线', () => {
     expect(renderPanel(original, true)).toMatchObject({ paperHeader: 90, paperNumberDisabled: false });
     expect(showGuides(original, false)).toBe(false);
     expect(renderPanel(original, false)).toMatchObject({ paperNumberDisabled: true, panelPageRule: 'none' });
     expect(renderPanel({ ...original, paperNumberDisabled: false }, false).paperNumberDisabled).toBe(false);
-    expect(renderPanel(original, true).panelPageRule).toBeUndefined();
+    expect(renderPanel(original, true).panelPageRule).toBe('none');
     expect(original.panelPageRule).toBe('none');
   });
   it('切换较小纸型仍保留有效正文区，页脚和页眉不可交错', () => {

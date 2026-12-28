@@ -39,7 +39,7 @@ describe('字段选择路径', () => {
   });
 
   it('仅启用的非空拼接接管字段，清除时恢复原字段及必填标志', () => {
-    const item = { options: { field: 'sku.code', required: true, testData: '123' } };
+    const item = { id: 'a', type: 'text', options: { field: 'sku.code', required: true, testData: '123' } };
     const parts = [
       { type: 'string', value: 'SKU-' },
       { type: 'field', field: 'serial' },
@@ -75,7 +75,7 @@ describe('属性下拉默认值', () => {
     expect(choicePatch('hideTitle', 'false')).toEqual({ hideTitle: false });
     expect(choicePatch('fixed', 'true')).toEqual({ fixed: true });
     expect(choicePatch('barcodeMode', 'CODE128')).toEqual({ barcodeMode: 'CODE128' });
-    const item = { options: { axis: 'x', textContentWrap: 'clip' } };
+    const item = { id: 'a', type: 'text', options: { axis: 'x', textContentWrap: 'clip' } };
     const free = patchItem(item, choicePatch('axis', defaultChoice('axis', 'text')));
     expect(free.options).toEqual({ textContentWrap: 'clip' });
     expect(patchItem(free, choicePatch('textContentWrap', '')).options).toEqual({});

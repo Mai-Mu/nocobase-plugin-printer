@@ -29,7 +29,10 @@ const batch = {
   printedBy: '操作员',
   createdAt: '2026-12-22T07:30:00.000Z',
 };
-const snapshot = { template: { panels: [{ width: 5, height: 5 }] }, layout: { enabled: true, x: 5, y: 1 } };
+const snapshot = {
+  template: { schemaVersion: 1, pages: [{ width: 5, height: 5, elements: [] }] },
+  layout: { enabled: true, x: 5, y: 1 },
+};
 const result: CompactBatch = {
   ...batch,
   snapshots: [snapshot],
@@ -87,6 +90,8 @@ describe('历史打印快照', () => {
     const expanded = restoreBatch(result, t);
     expanded.details[1].template = {};
     expect(() => restoreBatch(expanded, t)).toThrow('Print.SnapshotMissing');
+    expanded.details[1].template = { panels: [] };
+    expect(() => restoreBatch(expanded, t)).toThrow('Template.Version');
     expanded.details[1].template = null;
     expect(() => restoreBatch(expanded, t)).toThrow('Print.SnapshotMissing');
   });

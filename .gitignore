@@ -1,6 +1,5 @@
-# 由宿主工作区安装的依赖及生成的打印运行时
+# 由宿主工作区安装的依赖
 node_modules/
-/src/client/engine/runtime.generated.js
 
 # 构建、交付和测试产物
 /dist/

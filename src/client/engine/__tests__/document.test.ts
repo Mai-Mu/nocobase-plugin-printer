@@ -8,8 +8,8 @@ import { patchItem } from '../../designer/designer-derive';
 import { choicePatch } from '../../designer/inspector-derive';
 
 const t = (key: string) => key;
-const template = (elements: any[]) => ({ panels: [{ width: 210, height: 297, printElements: elements }] });
-const element = (options: any, type = 'text') => ({ options, printElementType: { type } });
+const template = (elements: any[]) => ({ boards: [{ width: 210, height: 297, items: elements }] });
+const element = (options: any, type = 'text') => ({ id: 'element', options, type: options.textType || type });
 const date = {
   dataType: 'datetime',
   field: 'date',
@@ -78,7 +78,7 @@ describe('日期值处理', () => {
       preview_0_1: 'QR-2024-366',
       preview_0_2: [{ c_0_0: '2024-366 ROW0', c_0_1: '1.01', c_0_2: '否' }],
     });
-    const table = res.template.panels[0].printElements[2];
+    const table = res.template.boards[0].items[2];
     expect(table.options.fontSize).toBe(11);
     expect(table.tableData.styles[0].c_0_0).toEqual({ color: '#aabbcc', fontSize: 15 });
     expect(table.tableData.rawRows[0].c_0_1).toBe('1.005');
@@ -121,7 +121,7 @@ describe('表格与边框', () => {
   });
   it('清空属性恢复继承，未写入的边线与显式无边线可区分', () => {
     const pen = { style: 'double', width: 2, color: '#0077cc' };
-    const item = { options: { borderEdges: { left: pen, vertical: null }, fontSize: 12 } };
+    const item = { id: 'cell', type: 'table', options: { borderEdges: { left: pen, vertical: null }, fontSize: 12 } };
     const edges = effectiveEdges(item.options, 'table');
     expect(cellBorders(edges, true, false, true, true, false)).toMatchObject({
       borderLeft: '2pt double #0077cc',
@@ -130,8 +130,14 @@ describe('表格与边框', () => {
     expect(cleanEdges({ foo: pen, top: { ...pen, color: 'url(css)' } })).toBeUndefined();
     expect(tableSection(item.options, true).fontSize).toBe(12);
     expect(item.options).not.toHaveProperty('tableHeaderFontSize');
-    expect(patchItem(item, { borderEdges: undefined })).toEqual({ options: { fontSize: 12 } });
-    expect(patchItem({ options: date }, choicePatch('dataType', 'boolean', 'datetime')).options).toEqual({
+    expect(patchItem(item, { borderEdges: undefined })).toEqual({
+      id: 'cell',
+      type: 'table',
+      options: { fontSize: 12 },
+    });
+    expect(
+      patchItem({ id: 'date', type: 'text', options: date }, choicePatch('dataType', 'boolean', 'datetime')).options,
+    ).toEqual({
       field: 'date',
       dataType: 'boolean',
     });

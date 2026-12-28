@@ -23,11 +23,9 @@ import { message, Spin } from 'antd';
 import { useT } from '../locale';
 import { ensurePrintHelper } from '../silent/connection';
 import { usePrinterAPI } from '../usePrinter';
-import { errorText } from '../library-derive';
+import { errorText } from '../api-derive';
 import { Match, PreparedJob, PrintConfig, PrintRequest, printRequest, resolveIds } from './actions-derive';
 import type { Id } from '../../common/contracts';
-
-export { History } from './History';
 
 const Configure = React.lazy(() => import('./Configure'));
 const loadPreview = () => import('./Preview');

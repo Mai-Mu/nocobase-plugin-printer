@@ -36,33 +36,34 @@ async function run(t) {
         import {PrintDialog} from './print';
         import {printBusiness} from './print/business';
         import {defaults} from './print/layout-derive';
+        import {openDesign,singlePage} from '../common/design-model';
         import {miniTemplate} from './samples/label-5x5';
         import {registerPrintHelper} from './silent/print-service';
         const t = k=>k;
         registerPrintHelper(t);
         window.issued = 0;
         window.trial=()=>{
-          const panel=miniTemplate.panels[0];
+          const panel=openDesign(miniTemplate).boards[0];
           createRoot(document.querySelector('main')).render(React.createElement(PrintDialog,{
             mode:'trial',panel,data:[{qr:'Q1000'}],onClose:()=>{}
           }));
         };
         const send = groups => printBusiness(groups,t,async()=>{window.issued++;},true);
         function labels(count,matrix) {
-          const panel = structuredClone(miniTemplate.panels[0]);
-          if (matrix) panel.printElements[0].options.qrcodeType = 'datamatrix';
-          return { name:'5mm', code:'MINI', category:'LABEL', template:{panels:[panel]},
+          const panel = structuredClone(openDesign(miniTemplate).boards[0]);
+          if (matrix) panel.items[0].options.qrcodeType = 'datamatrix';
+          return { name:'5mm', code:'MINI', category:'LABEL', template:singlePage(panel),
             data:Array.from({length:count},(_,i)=>({ qr:'Q'+(1000+i) })),
             layout:{...defaults(panel),enabled:true}
           };
         }
         function order() {
-          const text=(title,top)=>({printElementType:{type:'text'},options:{title,top,left:16,width:240,height:24,fontSize:16}});
-          const table={printElementType:{type:'table'},options:{left:16,top:120,width:760,height:76,fontSize:14,lineHeight:16,
+          const text=(title,top)=>({id:'t'+top,type:'text',options:{title,top,left:16,width:240,height:24,fontSize:16}});
+          const table={id:'table',type:'table',options:{left:16,top:120,width:760,height:76,fontSize:14,lineHeight:16,
             field:'lines',tableHeaderRepeat:'page',columns:[[{field:'code',title:'物料编码',width:170},{field:'name',title:'物料名称',width:590}]]}};
-          const panel={width:297,height:210,paperHeader:100,paperFooter:520,printElements:[text('页眉',27),table,text('页脚',545)]};
+          const panel={width:297,height:210,paperHeader:100,paperFooter:520,items:[text('页眉',27),table,text('页脚',545)]};
           const lines=Array.from({length:40},(_,i)=>({code:'NO'+(1000+i),name:'物料'.repeat(10+i%22)}));
-          return { name:'A4',code:'DOC',category:'DOCUMENT',template:{panels:[panel]},data:[{lines}],ids:[12] };
+          return { name:'A4',code:'DOC',category:'DOCUMENT',template:singlePage(panel),data:[{lines}],ids:[12] };
         }
         window.sendMini=(count,matrix)=>send([labels(count,matrix)]);
         window.sendMixed=()=>send([labels(7,false),order()]);
@@ -153,7 +154,7 @@ async function run(t) {
     for (let row = 0; row < 2; row++) {
       const expected = row === 0 ? 5 : 2;
       const current = slots.nth(row);
-      assert.equal(await current.locator('.hiprint-printPaper').count(), expected);
+      assert.equal(await current.locator('.print-paper').count(), expected);
       const image = PNG.sync.read(
         await current.screenshot({ path: path.join(outputs, name + '-' + (row + 1) + '.png') }),
       );
@@ -174,7 +175,7 @@ async function run(t) {
       if (i) assert.equal(result.firstPage, batch[i - 1].lastPage + 1);
       const packet = await load(helper.prints[previous + i]);
       assert.equal(await packet.count(), result.lastPage - result.firstPage + 1);
-      labels += await packet.locator('.hiprint-printPaper').count();
+      labels += await packet.locator('.print-paper').count();
     }
     assert.equal(labels, 1000);
     t.diagnostic('1000 张标签，200 页，' + batch.length + ' 个顺序任务');

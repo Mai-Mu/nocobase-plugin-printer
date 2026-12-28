@@ -1,3 +1,5 @@
+import { storeElement } from '../../common/design-model';
+import { validateTemplate } from '../../common/template-protocol';
 // 与本地标签工作台的 create_label_draft 共用输入语义。服务端只从允许的属性组装模板。
 const barcodeSamples = {
   CODE128: '1234567890',
@@ -117,10 +119,10 @@ function bounds(x: number, y: number, w: number, h: number) {
 
 function line(type: 'hline' | 'vline', x: number, y: number, w: number, h: number) {
   const borderWidth = Math.min(1, (type === 'hline' ? h : w) / 100);
-  return { options: { ...bounds(x, y, w, h), borderWidth }, printElementType: { type } };
+  return { options: { ...bounds(x, y, w, h), borderWidth }, type };
 }
 
-type LabelElement = { options: Record<string, unknown>; printElementType: { type: string; title?: string } };
+type LabelElement = { options: Record<string, unknown>; type: string };
 
 function compileElement(value: unknown, index: number, width: number, height: number): LabelElement[] {
   const label = `第 ${index + 1} 个元素`;
@@ -151,7 +153,7 @@ function compileElement(value: unknown, index: number, width: number, height: nu
     return [line(kind, Math.min(left, paperW - size), top, size, spanH)];
   }
   if (kind === 'rect') {
-    // HiPrint 从线框的左上角落笔，底边和右边向内收一个线宽。
+    // 从线框的左上角落笔，底边和右边向内收一个线宽。
     const stroke = Math.min(75, spanW, spanH);
     return [
       line('hline', left, top, spanW, stroke),
@@ -162,7 +164,7 @@ function compileElement(value: unknown, index: number, width: number, height: nu
   }
 
   const box = bounds(left, top, Math.min(units(w), paperW - left), Math.min(units(h), paperH - top));
-  if (kind === 'oval') return [{ options: { ...box, borderWidth: 1 }, printElementType: { type: kind } }];
+  if (kind === 'oval') return [{ options: { ...box, borderWidth: 1 }, type: kind }];
   if (kind === 'text') {
     const options: Record<string, unknown> = {
       ...box,
@@ -181,9 +183,9 @@ function compileElement(value: unknown, index: number, width: number, height: nu
     }
     if ('weight' in row) options.fontWeight = choice(row.weight, label + ' weight', textStyle.weight.enum);
     if ('align' in row) options.textAlign = choice(row.align, label + ' align', textStyle.align.enum);
-    return [{ options, printElementType: { type: 'text', title: '文本' } }];
+    return [{ options, type: 'text' }];
   }
-  const options = { ...box, textType: kind, hideTitle: true };
+  const options = { ...box, hideTitle: true };
   if (kind === 'barcode') {
     const mode = (
       'barcodeMode' in row ? choice(row.barcodeMode, label + ' barcodeMode', barcodeMode.enum) : 'CODE128'
@@ -191,11 +193,11 @@ function compileElement(value: unknown, index: number, width: number, height: nu
     return [
       {
         options: { ...options, barcodeMode: mode, testData: barcodeSamples[mode] },
-        printElementType: { type: 'text', title: '条形码' },
+        type: 'barcode',
       },
     ];
   }
-  return [{ options: { ...options, testData: 'DEMO-QR' }, printElementType: { type: 'text', title: '二维码' } }];
+  return [{ options: { ...options, testData: 'DEMO-QR' }, type: 'qrcode' }];
 }
 
 export function compileDraft(input: unknown) {
@@ -218,22 +220,27 @@ export function compileDraft(input: unknown) {
     if (!message) throw new Error('复核说明不能为空。');
     return message;
   });
-  const printElements = elements.flatMap((item, i) => compileElement(item, i, width, height));
+  const items = elements.flatMap((item, i) => compileElement(item, i, width, height));
   if (elements.some((row) => row.kind === 'qrcode' || row.kind === 'barcode')) {
     warnings.push('二维码和条码使用预览示例值，生产字段和码值规则可在业务系统设置。');
   }
   if (elements.some((row) => row.kind === 'barcode' && row.barcodeMode === undefined)) {
     warnings.push('未填写制式的条码按 CODE128 生成草稿，请复核原始标签。');
   }
-  const panel = {
-    name: 1,
-    index: 0,
-    width,
-    height,
-    paperHeader: 0,
-    paperFooter: units(height) / 100,
-    paperNumberDisabled: true,
-    printElements,
-  };
-  return { name, template: { panels: [panel] }, elementCount: printElements.length, warnings };
+  const template = validateTemplate(
+    JSON.parse(
+      JSON.stringify({
+        schemaVersion: 1,
+        pages: [
+          {
+            width,
+            height,
+            pageNumber: { enabled: false },
+            elements: items.map((item, i) => storeElement({ ...item, id: 'e' + (i + 1) })),
+          },
+        ],
+      }),
+    ),
+  );
+  return { name, template, elementCount: items.length, warnings };
 }

@@ -72,7 +72,7 @@ function prepared(code: string, candidates = matches) {
     template: miniTemplate,
     category: 'LABEL',
     ids: [1, 2],
-    layout: code === 'B' ? { ...defaults(miniTemplate.panels[0]), enabled: true } : null,
+    layout: code === 'B' ? { ...defaults(miniTemplate.pages[0]), enabled: true } : null,
     data: [{ qr: code + '1' }, { qr: code + '2' }],
     display: [{ code: code + '1' }, { code: code + '2' }],
   };

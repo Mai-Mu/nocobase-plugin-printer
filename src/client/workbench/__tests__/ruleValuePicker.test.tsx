@@ -107,7 +107,7 @@ describe('业务数据预览', () => {
         config={{ typeCode: 'order', extraFields: ['lines.code'] }}
         collections={[wideTable]}
         settings={settings}
-        template={{ panels: [] }}
+        template={{ schemaVersion: 1, pages: [{ width: 100, height: 70, elements: [] }] }}
         onPick={pick}
         onClose={vi.fn()}
       />,

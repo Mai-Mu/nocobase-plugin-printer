@@ -32,49 +32,44 @@ test('多画板接续页码、按记录重置，0 坐标及旋转后的长格式
         const { printBusiness, printRuns, paginate, drawSheets } = window.printer;
         const t = (k) => k;
         const signal = new AbortController().signal;
-        const panel = {
-          width: 297,
-          height: 210,
-          paperHeader: 100,
-          paperFooter: 520,
-          printElements: [
-            {
-              printElementType: { type: 'text' },
-              options: { left: 18, top: 130, width: 200, height: 30, title: '单据' },
-            },
-          ],
-        };
-        const panels = [
-          { ...panel, paperNumberLeft: 0, paperNumberTop: 0 },
+        const mm = (pt) => (pt * 25.4) / 72;
+        const base = { width: 297, height: 210, headerEnd: mm(100), footerStart: mm(520) };
+        const label = (id) => ({
+          id,
+          type: 'text',
+          x: mm(18),
+          y: mm(130),
+          width: mm(200),
+          height: mm(30),
+          value: '单据',
+        });
+        const pages = [
+          { ...base, pageNumber: { x: 0, y: 0 }, elements: [label('header')] },
           {
-            ...panel,
-            paperNumberTop: 800,
-            paperNumberLeft: 821,
-            paperNumberContinue: true,
-            paperNumberFormat: '第 ${paperNo} 页，共 ${paperCount} 页',
-            printElements: [
+            ...base,
+            pageNumber: { y: mm(800), x: mm(821), continuous: true, format: '第 ${paperNo} 页，共 ${paperCount} 页' },
+            elements: [
               {
-                printElementType: { type: 'table' },
-                options: {
-                  left: 16,
-                  top: 110,
-                  width: 240,
-                  height: 40,
-                  field: 'lines',
-                  columns: [[{ field: 'name', title: '名称' }]],
-                },
+                id: 'lines',
+                type: 'table',
+                x: mm(16),
+                y: mm(110),
+                width: mm(240),
+                height: mm(40),
+                rows: 'lines',
+                columns: [{ field: 'name', label: '名称' }],
               },
             ],
           },
-          { ...panel, paperNumberContinue: false },
-          { ...panel, paperNumberDisabled: true },
+          { ...base, pageNumber: { continuous: false }, elements: [label('item')] },
+          { ...base, pageNumber: { enabled: false }, elements: [label('back')] },
         ];
         const data = [40, 1].map((count) => ({
           lines: Array.from({ length: count }, (_, i) => ({ name: '明细' + i })),
         }));
-        const group = { name: '测试', category: 'DOCUMENT', template: { panels }, data };
+        const group = { name: '测试', category: 'DOCUMENT', template: { schemaVersion: 1, pages }, data };
         function read(paper) {
-          const number = paper.querySelector('.hiprint-paperNumber');
+          const number = paper.querySelector('.print-page-number');
           if (!number || !number.getClientRects().length) return null;
           const rect = number.getBoundingClientRect();
           const bounds = paper.getBoundingClientRect();
@@ -105,14 +100,14 @@ test('多画板接续页码、按记录重置，0 坐标及旋转后的长格式
               signal: control.signal,
               colors: { border: 'silver', shadow: 'none' },
             });
-            preview.push(read(frame.contentDocument.querySelector('.hiprint-printPaper')));
+            preview.push(read(frame.contentDocument.querySelector('.print-paper')));
             control.abort();
           }
         }
         let printed;
         await printBusiness([group], t, async () => {
           const win = document.querySelector('iframe[title="Print.Document"]').contentWindow;
-          printed = Array.from(win.document.querySelectorAll('.hiprint-printPaper'), read);
+          printed = Array.from(win.document.querySelectorAll('.print-paper'), read);
           win.print = () => win.dispatchEvent(new Event('afterprint'));
         });
         return { preview, printed };

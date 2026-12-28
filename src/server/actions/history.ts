@@ -1,3 +1,4 @@
+import { isV1 } from '../../common/template-protocol';
 import { reprintGroups } from '../../common/reprint';
 import { randomBytes } from 'node:crypto';
 import { Context, DEFAULT_PAGE, DEFAULT_PER_PAGE } from '@nocobase/actions';
@@ -106,10 +107,13 @@ export async function historySnapshots(ctx: Context, id: number, detailIds: numb
     .find({ ...options(ctx), filter: { recordId: id, id: { $in: detailIds } } });
   if (rows.length !== detailIds.length) fail(ctx, 404, 'Print record not found');
   const details = new Map<string, StoredDetail>(rows.map((row) => [String(row.get('id')), row.toJSON()] as const));
-  return loadSnapshots(
+  const batch = await loadSnapshots(
     ctx,
     detailIds.map((id) => details.get(String(id))),
   );
+  // 查阅时保留历史原文，补打与导出以所选快照逐一校验，避免给不可输出的旧版写成功记录。
+  if (batch.snapshots.some((s) => !isV1(s.template))) fail(ctx, 400, 'Template.Version');
+  return batch;
 }
 
 const reprint = withTransaction(async (ctx, next) => {

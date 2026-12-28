@@ -10,6 +10,7 @@
     "docs",
     "sdk/README.md",
     "sdk/web",
+    "sdk/template",
     "sdk/android/src/main",
     "sdk/http/printer.cjs",
     "sdk/http/example.json",
@@ -45,16 +46,15 @@
     "esbuild": "0.18.20",
     "fflate": "^0.8.2",
     "html5-qrcode": "2.3.8",
-    "jquery": "^3.7.1",
     "jsbarcode": "3.12.3",
     "pdf-lib": "1.17.1",
     "pngjs": "7.0.0",
+    "qrcode": "1.5.4",
     "quickjs-emscripten-core": "0.32.0",
     "react": "18.x",
     "react-dom": "18.x",
     "socket.io": "4.8.1",
-    "socket.io-client": "4.8.1",
-    "vue-plugin-hiprint": "0.0.62"
+    "socket.io-client": "4.8.1"
   },
   "peerDependencies": {
     "@nocobase/actions": "1.x",

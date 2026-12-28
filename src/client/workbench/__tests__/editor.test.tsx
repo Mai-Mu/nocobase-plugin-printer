@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import copy from 'copy-to-clipboard';
 import Editor from '../Editor';
 import type { Category } from '../../../common/contracts';
+import { loadLayout } from '../../print/layout-derive';
 import { blank } from '../../library-derive';
 import type { LibraryAPI, Saved } from '../../library-derive';
 import { drawSheets } from '../../print/sheets';
@@ -23,7 +24,7 @@ vi.mock('../../designer', () => ({
         onClick={() =>
           onChange({
             ...template,
-            panels: [{ ...template.panels[0], width: template.panels[0].width === 100 ? 50 : 100 }],
+            boards: [{ ...template.boards[0], width: template.boards[0].width === 100 ? 50 : 100 }],
           })
         }
       >
@@ -40,8 +41,7 @@ function mount(
   versioning: { record?: Partial<Saved>; api?: Partial<LibraryAPI> } = {},
 ) {
   const draft = blank('物料标签', category);
-  draft.source.panels[0].printElements.push({ printElementType: { type: 'text' }, options: { field: 'code' } });
-  if (options) draft.source = { template: draft.source, options };
+  draft.source.pages[0].elements.push({ id: 'code', type: 'text', width: 40, height: 8, value: { field: 'code' } });
   const record = {
     name: draft.name,
     code: 'TPL-01',
@@ -50,6 +50,7 @@ function mount(
     version: 1,
     updatedAt: '',
     template: draft.source,
+    layout: options ? loadLayout(draft.source.pages[0], options) : undefined,
     ...versioning.record,
   };
   const write = vi.fn(async (_, values) => ({ ...record, ...values, version: 2 }));
@@ -106,7 +107,7 @@ describe('设计器操作栏', () => {
         category: 'LABEL',
         copies: 1,
         data: [{}],
-        panel: expect.objectContaining({ width: 50, height: 70 }),
+        template: { schemaVersion: 1, pages: [expect.objectContaining({ width: 50, height: 70 })] },
         output: { format: 'pdf', encoding: 'binary', scope: 'sheet' },
       }),
       expect.any(AbortSignal),
@@ -117,7 +118,7 @@ describe('设计器操作栏', () => {
     expect(screen.getByRole('status').textContent).toBe('Unsaved');
   });
 
-  it('旧模板仅有列数时不高亮，保存启用或关闭后同步拼版按钮和状态栏', async () => {
+  it('共享拼版仅有列数时不高亮，保存启用或关闭后同步拼版按钮和状态栏', async () => {
     const write = mount(true, { x: 5, y: 1, width: 500, height: 70 });
     const button = screen.getByText('Print.Join').closest('button');
     const background = button.style.backgroundColor;
@@ -141,24 +142,24 @@ describe('设计器操作栏', () => {
     expect(screen.queryByText('Print.Join 5 × 1')).toBeNull();
     expect(write).toHaveBeenCalledTimes(2);
   });
-  it('旧版包装模板从 options 读取已启用的拼版', () => {
+  it('从共享设置读取已启用的拼版状态', () => {
     mount(true, { enabled: true, x: 5, y: 1, width: 500, height: 70 });
     expect(screen.getByTitle('Print.Join 5 × 1').getAttribute('aria-pressed')).toBe('true');
   });
-  it('恢复旧包装版式不恢复旧拼版，重新发布继续沿用当前配置', async () => {
+  it('恢复历史版式不改变共享拼版，重新发布继续沿用当前配置', async () => {
     const post = vi.fn().mockImplementation(async (_, values) => ({ ...values, publishedVersion: 3, version: 2 }));
     mount(true, { enabled: true, x: 5, y: 1, width: 500, height: 70 }, 'LABEL', {
       record: { publishedVersion: 2, restoredFrom: 1, hasDraft: true, publishedTemplate: blank('V2').source },
       api: { post },
     });
-    expect(screen.getByTitle('Print.Join').getAttribute('aria-pressed')).toBe('false');
+    expect(screen.getByTitle('Print.Join 5 × 1').getAttribute('aria-pressed')).toBe('true');
     fireEvent.click(screen.getByText('Version.Publish'));
     expect((screen.getByLabelText('Version.Note') as HTMLTextAreaElement).value).toBe('Version.RestoredFrom');
     fireEvent.click(screen.getByText('Version.ConfirmPublish'));
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
     expect(post.mock.calls[0][1]).not.toHaveProperty('layout');
   });
-  it('单据即使带有旧拼版参数也不显示拼版入口和状态', () => {
+  it('单据即使带有共享拼版参数也不显示拼版入口和状态', () => {
     mount(true, { enabled: true, x: 5, y: 1, width: 500, height: 70 }, 'DOCUMENT');
     expect(screen.queryByText(/Print\.Join/)).toBeNull();
   });
@@ -204,7 +205,7 @@ describe('设计器操作栏', () => {
     }
     const input = screen.getByRole('textbox', { name: 'Template JSON' }) as HTMLTextAreaElement;
     const updated = JSON.parse(input.value);
-    updated.panels[0].width = 82;
+    updated.pages[0].width = 82;
     fireEvent.change(input, { target: { value: JSON.stringify(updated) } });
     expect(screen.getByRole('status').textContent).toBe('Saved');
     fireEvent.click(screen.getByText('Apply'));
@@ -212,14 +213,14 @@ describe('设计器操作栏', () => {
     expect(write).not.toHaveBeenCalled();
     fireEvent.click(screen.getByText('Template JSON'));
     const reopened = screen.getByRole('textbox', { name: 'Template JSON' }) as HTMLTextAreaElement;
-    expect(JSON.parse(reopened.value).panels[0].width).toBe(82);
+    expect(JSON.parse(reopened.value).pages[0].width).toBe(82);
   });
   it('复制模板编辑框中的单行 JSON，保留字符串内容，无效草稿不会覆盖剪贴板', () => {
     mount();
     fireEvent.click(screen.getByText('Template JSON'));
     const input = screen.getByRole('textbox', { name: 'Template JSON' });
     const next = blank('测试').source;
-    next.notes = '首行\n  次行';
+    next.variables = { notes: '首行\n  次行' };
     fireEvent.change(input, { target: { value: JSON.stringify(next, null, 2) } });
     fireEvent.click(screen.getByText('Copy JSON'));
     const text = vi.mocked(copy).mock.calls[0][0];
@@ -228,7 +229,7 @@ describe('设计器操作栏', () => {
     expect(screen.getByRole('status').textContent).toBe('Saved');
     fireEvent.change(input, { target: { value: '{}' } });
     fireEvent.click(screen.getByText('Copy JSON'));
-    expect(screen.getByText('Provide at least one panel in panels')).toBeTruthy();
+    expect(screen.getByText('schemaVersion · Template.Version')).toBeTruthy();
     expect(copy).toHaveBeenCalledTimes(1);
   });
   it('锁定布局后可查看复制模板 JSON，禁止通过导入或应用变更画板', () => {
@@ -298,7 +299,7 @@ describe('设计器模板设置', () => {
     expect(screen.getByRole('status').textContent).toBe('Unsaved');
     fireEvent.click(screen.getByText('Version.SaveDraft'));
     await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Saved'));
-    expect(write.mock.calls[1][1]).toMatchObject({ version: 2, name: '新名称', template: { panels: [{ width: 50 }] } });
+    expect(write.mock.calls[1][1]).toMatchObject({ version: 2, name: '新名称', template: { pages: [{ width: 50 }] } });
   });
 
   it('新模板首次从设置保存为停用草稿，失败时保留输入并允许重试', async () => {
@@ -321,7 +322,7 @@ describe('设计器模板设置', () => {
       expect.objectContaining({
         name: '首次保存',
         enabled: false,
-        template: expect.objectContaining({ panels: expect.any(Array) }),
+        template: expect.objectContaining({ pages: expect.any(Array) }),
       }),
     );
     expect(screen.getByRole('status').textContent).toBe('Saved');
@@ -355,7 +356,7 @@ describe('设计器模板设置', () => {
 });
 
 describe('设计器版本管理', () => {
-  it('未保存的模板可直接发布，首次启用需要手动勾选，旧拼版随版式提交', async () => {
+  it('未保存的模板可直接发布，首次启用需要手动勾选，不会夹带未保存的拼版', async () => {
     const post = vi.fn().mockImplementation(async (_, values) => ({
       ...values,
       id: 12,
@@ -380,10 +381,11 @@ describe('设计器版本管理', () => {
         version: undefined,
         category: 'LABEL',
         note: 'Version.First',
-        layout: expect.objectContaining({ layoutVersion: 2, x: 5, enabled: true }),
+        template: expect.objectContaining({ schemaVersion: 1 }),
         enableOnPublish: true,
       }),
     );
+    expect(post.mock.calls[0][1]).not.toHaveProperty('layout');
     expect(write).not.toHaveBeenCalled();
     expect(screen.getByText('Version.Publish').closest('button').disabled).toBe(true);
   });
@@ -419,14 +421,14 @@ describe('设计器版本管理', () => {
         note: '适配小标签',
       }),
     );
-    expect(post.mock.calls[0][1].template.panels[0].width).toBe(50);
+    expect(post.mock.calls[0][1].template.pages[0].width).toBe(50);
     expect(screen.getByText('Version.Publish').closest('button').disabled).toBe(true);
   });
 
   it('发布校验覆盖非当前画板，空画板允许保存草稿', async () => {
-    const first = blank('首张').source.panels[0];
-    first.printElements.push({ printElementType: { type: 'text' }, options: {} });
-    const template = { panels: [first, blank('空白').source.panels[0]] };
+    const first = blank('首张').source.pages[0];
+    first.elements.push({ id: 'a', type: 'text', width: 30, height: 5, value: 'A', x: 0, y: 0 });
+    const template = { schemaVersion: 1, pages: [first, blank('空白').source.pages[0]] };
     const write = mount(true, undefined, 'LABEL', { record: { template } });
     fireEvent.click(screen.getByText('Version.SaveDraft'));
     await screen.findByText('Version.DraftSaved');
@@ -485,7 +487,7 @@ describe('设计器版本管理', () => {
     await screen.findByText('张三 · 15:20');
     expect(get).not.toHaveBeenCalled();
     fireEvent.click(screen.getByText('Copy JSON'));
-    expect(JSON.parse(vi.mocked(copy).mock.calls[0][0]).panels[0].width).toBe(50);
+    expect(JSON.parse(vi.mocked(copy).mock.calls[0][0]).pages[0].width).toBe(50);
     fireEvent.click(screen.getByText('Version.Reload'));
     await screen.findByText('新名称');
     expect(get).toHaveBeenCalledWith(1);

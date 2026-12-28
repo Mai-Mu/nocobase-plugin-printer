@@ -12,6 +12,7 @@ delete process.env.DB_TEST_PREFIX;
 
 import { mockServer, MockServer, ExtendedAgent } from '@nocobase/test';
 import { DataTypes, mockDatabase, type BelongsToManyRepository } from '@nocobase/database';
+import { fingerprint } from '../actions/snapshots';
 import { registerPrinterCollections } from '../catalog';
 import recordDetail from '../collections/record_detail';
 import templateSnapshot from '../collections/template_snapshot';
@@ -23,7 +24,14 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 
 const page = { pageUid: 'printPage', blockUid: 'printBlock' };
 const template = {
-  panels: [{ width: '5', height: '5', printElements: [{ options: { formatter: 'function(){return 42}' } }] }],
+  schemaVersion: 1,
+  pages: [
+    {
+      width: 5,
+      height: 5,
+      elements: [{ id: 'a', type: 'text', width: 4, height: 4, value: 'test', formatter: 'function(){return 42}' }],
+    },
+  ],
 };
 const layout = {
   enabled: true,
@@ -381,7 +389,7 @@ describe('打印工作台接口', () => {
   });
 
   it('按新画板尺寸校验并一起保存模板和拼版，失败时保留旧版本', async () => {
-    const old = { panels: [{ width: 100, height: 70, printElements: [] }] };
+    const old = { schemaVersion: 1, pages: [{ width: 100, height: 70, elements: [] }] };
     const { id, version } = (await post('create', { name: '旧尺寸', template: old })).body.data;
     const changes = { id, version, name: '新尺寸', template, layout };
     expect((await post('update', { ...changes, layout: { ...layout, width: 25 } })).status).toBe(400);
@@ -392,14 +400,14 @@ describe('打印工作台接口', () => {
     expect((await post('update', changes)).status).toBe(409);
   });
 
-  it('校验模板结构、拼版几何及活动画板，保留外层业务封装', async () => {
+  it('校验模板结构、拼版几何及活动画板，拒绝旧协议和外层封装', async () => {
     expect((await post('create', { name: '无效', template: {} })).status).toBe(400);
-    const wrapped = {
-      template: JSON.stringify({ panels: [{ width: 100, height: 70, printElements: [] }, ...template.panels] }),
-    };
-    expect((await post('create', { name: '超宽', template: wrapped, layout })).status).toBe(400);
-    const result = await post('create', { name: '多画板', template: wrapped, layout, panelIndex: 1 });
-    expect(result.body.data).toMatchObject({ template: wrapped, layout });
+    for (const old of [{ panels: [] }, { template: JSON.stringify(template) }])
+      expect((await post('create', { name: '旧协议', template: old })).status).toBe(400);
+    const multiple = { schemaVersion: 1, pages: [{ width: 100, height: 70, elements: [] }, ...template.pages] };
+    expect((await post('create', { name: '超宽', template: multiple, layout })).status).toBe(400);
+    const result = await post('create', { name: '多画板', template: multiple, layout, panelIndex: 1 });
+    expect(result.body.data).toMatchObject({ template: multiple, layout });
     const { id, version, code } = result.body.data;
     const list = await member.resource('printer').list({ ...page, search: code });
     expect(list.body.data[0]).toMatchObject({ width: 100, height: 70, panelCount: 2, elementCount: 1 });
@@ -429,6 +437,34 @@ describe('打印工作台接口', () => {
   const count = async (id: number) =>
     (await app.db.getRepository('testOrders').findOne({ filterByTk: id })).get('printCount');
 
+  it('旧格式和不完整记录保持原样，可归档，不能覆盖新模板的匹配、试印与计数', async () => {
+    const { code: typeCode } = await addType('mixedRelease');
+    const id = await addOrder('mixed-order');
+    const before = await count(id);
+    const db = app.db.getRepository(tables.template);
+    const active = await live({ name: '可用版式', typeCode, template });
+    const request = { typeCode, collectionName: 'testOrders', ids: [id] };
+    for (const invalid of [{ panels: [] }, { schemaVersion: 1, pages: [{ width: 10, height: 5 }] }]) {
+      expect((await post('create', { name: '禁止导入', typeCode, template: invalid })).status).toBe(400);
+      const old = await live({ name: '历史记录', typeCode, priority: 20, template });
+      await db.update({ filterByTk: old.id, values: { template: invalid } });
+      const list = (await root.resource('printer').list({ ...page, typeCode })).body.data;
+      expect(list).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ code: old.code, unsupported: true }),
+          expect.objectContaining({ code: active.code, elementCount: 1 }),
+        ]),
+      );
+      const fixed = { ...request, printMode: 'fixed', templateCode: old.code };
+      expect((await post('prepare', fixed)).status).toBe(400);
+      expect((await ok('prepare', { ...request, printMode: 'auto' })).groups.map((g) => g.code)).toEqual([active.code]);
+      expect((await ok('match', { ...request, printMode: 'manual' })).map((g) => g.code)).toEqual([active.code]);
+      expect((await archiveTemplate(old)).archived).toBe(true);
+      expect((await db.findOne({ filterByTk: old.id })).get('template')).toEqual(invalid);
+    }
+    expect(await count(id)).toBe(before);
+  });
+
   it('保存草稿隔离业务取数，历史恢复再发布递增版本号并拦截同版式的旧预览', async () => {
     const { code: typeCode } = await addType('v1Release');
     const orderId = await addOrder('v1-a');
@@ -442,7 +478,14 @@ describe('打印工作台接口', () => {
     const preview = await ok('prepare', input);
     expect(preview.groups[0]).toMatchObject({ publishedVersion: 1, template });
     const changed = {
-      panels: [{ width: 5, height: 5, printElements: [{ options: { field: 'code', required: true } }] }],
+      schemaVersion: 1,
+      pages: [
+        {
+          width: 5,
+          height: 5,
+          elements: [{ id: 'a', type: 'text', width: 5, height: 5, value: { field: 'code' }, required: true }],
+        },
+      ],
     };
     const edited = await ok('update', { ...ref(first), template: changed });
     expect(edited).toMatchObject({
@@ -464,9 +507,9 @@ describe('打印工作台接口', () => {
       hasDraft: false,
       requiredFields: ['code'],
     });
-    expect(
-      (await post('publish', { ...ref(second), template: { template: JSON.stringify(changed) }, note: '未改' })).status,
-    ).toBe(400);
+    expect((await post('publish', { ...ref(second), template: structuredClone(changed), note: '未改' })).status).toBe(
+      400,
+    );
     const restored = await ok('restoreVersion', { ...ref(second), publishedVersion: 1 });
     expect(restored).toMatchObject({ restoredFrom: 1, hasDraft: true, template, publishedTemplate: changed });
     expect((await ok('prepare', input)).groups[0]).toMatchObject({ publishedVersion: 2, template: changed });
@@ -512,7 +555,14 @@ describe('打印工作台接口', () => {
     const draft = await ok('update', {
       ...ref(initial),
       template: {
-        panels: [{ width: 5, height: 5, printElements: [{ options: { field: 'buyer.title', required: true } }] }],
+        schemaVersion: 1,
+        pages: [
+          {
+            width: 5,
+            height: 5,
+            elements: [{ id: 'a', type: 'text', width: 5, height: 5, value: { field: 'buyer.title' }, required: true }],
+          },
+        ],
       },
     });
     const preview = await ok('prepare', control);
@@ -526,18 +576,23 @@ describe('打印工作台接口', () => {
     expect(await count(other)).toBeNull();
   });
 
-  it('复制封装模板取消拼版，不回填旧 options，也不更改原件', async () => {
-    const source = { template: JSON.stringify(template), options: { ...layout, customer: '保留' } };
+  it('复制模板取消拼版，不更改版式与原件', async () => {
+    const source = { ...template, variables: { customer: '保留' } };
     const original = await ok('create', { name: '外部模板', template: source, layout });
     const copy = await ok('copy', { ...ref(original), copyLayout: false });
     expect(copy.layout).toBeNull();
-    expect(copy.template).toEqual({ template: source.template, options: { customer: '保留' } });
+    expect(copy.template).toEqual(source);
     const saved = await root.resource('printer').get({ ...page, id: original.id });
     expect(saved.body.data).toMatchObject({ template: source, layout });
   });
 
   it('拼版按正式版校验，草稿尺寸可以不同，发布时重新核对所有画板', async () => {
-    const large = { panels: [{ ...template.panels[0], width: 10, height: 10 }] };
+    const large = {
+      schemaVersion: 1,
+      pages: [
+        { ...template.pages[0], width: 10, height: 10, elements: [{ ...template.pages[0].elements[0], id: 'wide' }] },
+      ],
+    };
     const first = await ok('publish', { name: '未绑定', template, layout });
     expect(first).toMatchObject({ enabled: false, publishedVersion: 1 });
     const edited = await ok('update', { ...ref(first), template: large });
@@ -547,7 +602,7 @@ describe('打印工作台接口', () => {
       (
         await post('publish', {
           ...ref(saved),
-          template: { panels: [...template.panels, ...large.panels] },
+          template: { schemaVersion: 1, pages: [...template.pages, ...large.pages] },
           note: '第二页超宽',
         })
       ).status,
@@ -556,8 +611,12 @@ describe('打印工作台接口', () => {
     const second = await ok('publish', { ...ref(off), note: '新尺寸' });
     expect((await post('saveLayout', { ...ref(second), layout })).status).toBe(400);
     expect(
-      (await post('publish', { name: '空白', template: { panels: [{ width: 10, height: 5, printElements: [] }] } }))
-        .status,
+      (
+        await post('publish', {
+          name: '空白',
+          template: { schemaVersion: 1, pages: [{ width: 10, height: 5, elements: [] }] },
+        })
+      ).status,
     ).toBe(400);
   });
 
@@ -573,7 +632,7 @@ describe('打印工作台接口', () => {
       extraFields: ['code'],
       rules: { code: { $eq: 'x' } },
     });
-    const changed = { panels: [{ ...template.panels[0], height: 4 }] };
+    const changed = { schemaVersion: 1, pages: [{ ...template.pages[0], height: 4 }] };
     const item = await ok('update', { ...ref(first), template: changed });
     const copy = await ok('copy', { ...ref(item), name: '复制' });
     expect(copy).toMatchObject({
@@ -657,7 +716,14 @@ describe('打印工作台接口', () => {
       category: 'DOCUMENT',
       rules: { 'detail.sku': { $eq: 'P2' } },
       template: {
-        panels: [{ width: 5, height: 5, printElements: [{ options: { field: 'detail.sku', required: true } }] }],
+        schemaVersion: 1,
+        pages: [
+          {
+            width: 5,
+            height: 5,
+            elements: [{ id: 'a', type: 'text', width: 5, height: 5, value: { field: 'detail.sku' }, required: true }],
+          },
+        ],
       },
     });
     expect(tpl.requiredFields).toEqual(['detail.sku']);
@@ -830,7 +896,14 @@ describe('打印工作台接口', () => {
     const b = await addOrder('unmatched');
     const input = { ids: [a, b], typeCode, collectionName: 'testOrders', printMode: 'auto', source: '失败测试' };
     const strict = {
-      panels: [{ width: 5, height: 5, printElements: [{ options: { field: 'buyer.title', required: true } }] }],
+      schemaVersion: 1,
+      pages: [
+        {
+          width: 5,
+          height: 5,
+          elements: [{ id: 'a', type: 'text', width: 5, height: 5, value: { field: 'buyer.title' }, required: true }],
+        },
+      ],
     };
     const tpl = await live({
       name: '必填',
@@ -890,33 +963,32 @@ describe('打印工作台接口', () => {
     expect(await count(b)).toBeNull();
   });
 
-  it('为旧版模板幂等回填依赖，保留版本、封装与手写函数', async () => {
+  it('只为有效模板幂等回填依赖，保留版本、手写函数和无法解析的原始记录', async () => {
     const template = {
-      template: JSON.stringify({
-        panels: [
-          {
-            height: 70,
-            width: 100,
-            printElements: [
-              {
-                options: {
-                  field: 'code',
-                  required: true,
-                  formatter: 'function (t, v) { return "编号 " + v; }',
-                  styler: 'function () { return {color:"red"}; }',
-                },
-              },
-            ],
-          },
-        ],
-      }),
+      schemaVersion: 1,
+      pages: [
+        {
+          width: 100,
+          height: 70,
+          elements: [
+            {
+              id: 'a',
+              type: 'text',
+              width: 80,
+              height: 10,
+              value: { field: 'code' },
+              required: true,
+              formatter: 'function(t,v){return "编号 "+v}',
+              styler: 'function(){return {color:"red"}}',
+            },
+          ],
+        },
+      ],
     };
     const row = await app.db
       .getRepository(tables.template)
       .create({ values: { code: 'legacy', name: '旧模板', version: 7, template } });
-    const invalid = {
-      panels: [{ width: 10, height: 10, printElements: [{ options: { dataType: 'format', format: '[bad' } }] }],
-    };
+    const invalid = { panels: [{ width: 10, height: 10 }] };
     await app.db
       .getRepository(tables.template)
       .create({ values: { code: 'legacy-invalid', name: '需修复', template: invalid } });
@@ -949,7 +1021,7 @@ describe('打印工作台接口', () => {
         Array.from({ length: 100 }, (_, i) => ({ code: String(i + 1).padStart(3, '0'), privateNote: '保留字段' })),
       );
     const ids = rows.map((row) => row.get('id'));
-    const source = { ...template, note: '快照测试'.repeat(500) };
+    const source = { ...template, variables: { note: '快照测试'.repeat(500) } };
     const tpl = await live({ typeCode, name: '原名', template: source, layout });
     const print = async (code: string, selected = [ids[0]]) => {
       const { batchId } = await ok('issue', {
@@ -974,7 +1046,7 @@ describe('打印工作台接口', () => {
       id: tpl.id,
       version: tpl.version,
       name: '改名',
-      template: { note: source.note, panels: source.panels },
+      template: { variables: source.variables, pages: source.pages, schemaVersion: 1 },
     });
     expect((await print(tpl.code)).snapshotId).toBe(first.snapshotId);
     const other = await live({ typeCode, name: '相同版式的新模板', template: source, layout });
@@ -1025,6 +1097,34 @@ describe('打印工作台接口', () => {
     const current = await fields.findOne({ where });
     expect(current.get('key')).toBe(ref.get('key'));
     expect(current.getDataValue('options')).toEqual({ ...original, allowNull: false });
+  });
+
+  it('旧版快照可查阅，直接调用补打也不会生成履历，新的版本仍能补打', async () => {
+    const { code: typeCode } = await addType('old-print');
+    const id = await addOrder('old-print');
+    const item = await live({ typeCode, name: '历史复印', template });
+    const print = () => ok('issue', { printMode: 'auto', typeCode, collectionName: 'testOrders', ids: [id] });
+    const { batchId } = await print();
+    const details = app.db.getRepository(tables.recordDetail);
+    const old = await details.findOne({ filter: { recordId: batchId } });
+    const snapshots = app.db.getRepository(tables.templateSnapshot);
+    const archived = { template: { panels: [{}] }, layout: null };
+    const entry = await snapshots.create({
+      values: { ...archived, code: item.code, digest: fingerprint(item.code, archived) },
+    });
+    await details.update({ filterByTk: old.get('id'), values: { snapshotId: entry.get('id') } });
+    const record = await ok('record', { id: batchId, compact: true });
+    expect(record.snapshots[0]).toEqual(archived);
+    for (const logsOnly of [false, true]) {
+      expect((await post('reprint', { id: batchId, detailIds: [old.get('id')], logsOnly })).status).toBe(400);
+    }
+    expect(await app.db.getRepository(tables.reprintLog).count({ filter: { recordId: batchId } })).toBe(0);
+    expect(await count(id)).toBe(1);
+    const next = await print();
+    const current = await details.findOne({ filter: { recordId: next.batchId } });
+    const result = await ok('reprint', { id: next.batchId, detailIds: [current.get('id')] });
+    expect(result.groups[0].template).toEqual(template);
+    expect(await count(id)).toBe(2);
   });
 
   it('缺失或损坏的历史快照不回退到现有模板，补打失败不写履历', async () => {
@@ -1080,26 +1180,19 @@ describe('打印工作台接口', () => {
     const source = {
       width: 5,
       height: 5,
-      paperNumberDisabled: true,
-      printElements: [
-        {
-          printElementType: { type: 'text' },
-          options: {
-            top: 0.93,
-            left: 0.95,
-            width: 12.04,
-            height: 11.94,
-            field: 'code',
-            textType: 'qrcode',
-            hideTitle: true,
-            required: true,
-          },
-        },
-      ],
+      pageNumber: { enabled: false },
+      elements: [{ id: 'code', type: 'qr', x: 0.33, y: 0.33, size: 4.2, value: { field: 'code' }, required: true }],
     };
     const pdf = { format: 'pdf' };
     const png = { format: 'png', dpi: 300, encoding: 'base64' };
-    const trial = { kind: 'trial', category: 'LABEL', panel: source, data: [{ code: 'T00001' }], layout, output: pdf };
+    const trial = {
+      kind: 'trial',
+      category: 'LABEL',
+      template: { schemaVersion: 1, pages: [source] },
+      data: [{ code: 'T00001' }],
+      layout,
+      output: pdf,
+    };
     const send = (actor: ExtendedAgent, input: object, scope = page) =>
       actor
         .post((app.resourceManager.options.prefix || '').replace(/\/+$/, '') + '/printer:render')
@@ -1135,10 +1228,18 @@ describe('打印工作台接口', () => {
         400,
       );
       expect((await send(root, { ...trial, copies: 1001 })).status).toBe(413);
-      expect((await send(root, { ...trial, panel: { ...source, width: 2500 }, layout: null })).status).toBe(413);
+      expect(
+        (
+          await send(root, {
+            ...trial,
+            template: { schemaVersion: 1, pages: [{ ...source, width: 2500 }] },
+            layout: null,
+          })
+        ).status,
+      ).toBe(413);
       expect((await send(root, { output: pdf, templateCode: 'T', recordIds: [1], data: {} })).status).toBe(400);
       expect((await send(root, { output: pdf, templateCode: 'T' })).status).toBe(400);
-      const draft = await ok('create', { name: '导出仅草稿', template: { panels: [source] } });
+      const draft = await ok('create', { name: '导出仅草稿', template: { schemaVersion: 1, pages: [source] } });
       expect((await send(root, { output: pdf, templateCode: draft.code, data: {} })).status).toBe(404);
     });
 
@@ -1168,13 +1269,18 @@ describe('打印工作台接口', () => {
           name: '导出测试',
           code: 'PDF-TEST',
           typeCode,
-          template: { panels: [source] },
+          template: { schemaVersion: 1, pages: [source] },
           layout,
         });
         const code = first.code;
-        const plain = await live({ name: '改选单张', typeCode, template: { panels: [source] }, priority: 50 });
+        const plain = await live({
+          name: '改选单张',
+          typeCode,
+          template: { schemaVersion: 1, pages: [source] },
+          priority: 50,
+        });
         const data = Array.from({ length: 7 }, (_, i) => ({ code: 'T0000' + i }));
-        const modified = { panels: [{ ...source, width: 4 }] };
+        const modified = { schemaVersion: 1, pages: [{ ...source, width: 4 }] };
         await ok('update', { ...ref(first), template: modified });
         const multi = (await requestFile({ templateCode: code, data, output: png })).body.data;
         expect(multi).toMatchObject({
@@ -1229,9 +1335,9 @@ describe('打印工作台接口', () => {
         expect(await count(id)).toBe(1);
         const bad = {
           ...source,
-          printElements: [{ printElementType: { type: 'image' }, options: { src: 'https://example.invalid/picture' } }],
+          elements: [{ id: 'bad', type: 'image', width: 4, height: 4, value: 'https://example.invalid/picture' }],
         };
-        expect((await send(root, { ...trial, panel: bad })).status).toBe(422);
+        expect((await send(root, { ...trial, template: { schemaVersion: 1, pages: [bad] } })).status).toBe(422);
       },
       120000,
     );
@@ -1491,8 +1597,8 @@ describe('打印工作台接口', () => {
         templateFields: [],
         requiredFields: [],
       });
-      expect(saved.template.panels[0].printElements[0].options.textContentVerticalAlign).toBe('middle');
-      expect(saved.template.panels[0].printElements[1].options.testData).toBe('DEMO-QR');
+      expect(saved.template.pages[0].elements[0].style.verticalAlign).toBe('middle');
+      expect(saved.template.pages[0].elements[1].value).toBe('DEMO-QR');
       expect((await post('update', { id: saved.id, name: '人工改名', version: 1 })).status).toBe(200);
       const again = (await call(token, { ...args, notes: ['换备注'] })).body.result.structuredContent;
       expect(again).toMatchObject({ id: saved.id, code: saved.code, name: '人工改名' });

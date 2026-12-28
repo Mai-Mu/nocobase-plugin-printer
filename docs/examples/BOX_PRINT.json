@@ -1,162 +1,132 @@
 {
-  "panels": [
+  "schemaVersion": 1,
+  "pages": [
     {
-      "name": 1,
-      "index": 0,
       "width": 50,
       "height": 50,
-      "paperNumberDisabled": true,
-      "printElements": [
+      "elements": [
         {
-          "printElementType": {
-            "type": "text",
-            "title": "文本"
-          },
-          "options": {
-            "left": 8,
-            "top": 6,
-            "width": 74,
-            "height": 16,
-            "title": "装箱标签",
+          "id": "title",
+          "type": "text",
+          "x": 2.822,
+          "y": 2.117,
+          "width": 26.106,
+          "height": 5.644,
+          "value": "装箱标签",
+          "style": {
             "fontSize": 11,
-            "textContentVerticalAlign": "middle",
-            "fontWeight": "bold"
+            "weight": 700
           }
         },
         {
-          "printElementType": {
-            "type": "text",
-            "title": "文本"
-          },
-          "options": {
-            "left": 80,
-            "top": 7,
-            "width": 53.7,
-            "height": 14,
-            "title": "PACKING",
+          "id": "en",
+          "type": "text",
+          "x": 28.222,
+          "y": 2.469,
+          "width": 18.944,
+          "height": 4.939,
+          "value": "PACKING",
+          "style": {
             "fontSize": 7.5,
-            "textContentVerticalAlign": "middle",
-            "textAlign": "right",
-            "fontWeight": "500"
+            "weight": 500,
+            "align": "right"
           }
         },
         {
-          "printElementType": {
-            "type": "hline",
-            "title": "横线"
-          },
-          "options": {
-            "left": 8,
-            "top": 25,
-            "width": 125.7,
-            "height": 0.5,
-            "borderWidth": 0.6,
-            "borderStyle": "solid",
-            "borderColor": "#1a1a1a"
-          }
+          "id": "topRule",
+          "type": "line",
+          "x": 2.822,
+          "y": 8.819,
+          "x2": 47.166,
+          "y2": 8.819,
+          "strokeWidth": 0.212,
+          "color": "#1a1a1a"
         },
         {
-          "printElementType": {
-            "type": "text",
-            "title": "文本"
+          "id": "boxNumber",
+          "type": "text",
+          "x": 2.822,
+          "y": 10.583,
+          "width": 44.097,
+          "height": 6.35,
+          "value": {
+            "field": "code"
           },
-          "options": {
-            "left": 8,
-            "top": 30,
-            "width": 125,
-            "height": 18,
-            "title": "箱号",
+          "style": {
             "fontSize": 11,
-            "textContentVerticalAlign": "middle",
-            "field": "code",
-            "testData": "BOX-001",
-            "fontWeight": "bold"
-          }
+            "weight": 700
+          },
+          "sample": "BOX-001",
+          "title": "箱号"
         },
         {
-          "printElementType": {
-            "type": "text",
-            "title": "二维码"
+          "id": "boxCode",
+          "type": "qr",
+          "x": 2.822,
+          "y": 20.108,
+          "size": 20.108,
+          "value": {
+            "field": "code"
           },
-          "options": {
-            "left": 8,
-            "top": 57,
-            "width": 57,
-            "height": 57,
-            "textType": "qrcode",
-            "field": "code",
-            "hideTitle": true,
-            "testData": "BOX-001"
-          }
+          "sample": "BOX-001"
         },
         {
-          "printElementType": {
-            "type": "text",
-            "title": "文本"
-          },
-          "options": {
-            "left": 75,
-            "top": 58,
-            "width": 58,
-            "height": 14,
-            "title": "张号 / NO.",
+          "id": "copyTitle",
+          "type": "text",
+          "x": 26.458,
+          "y": 20.461,
+          "width": 20.461,
+          "height": 4.939,
+          "value": "张号 / NO.",
+          "style": {
             "fontSize": 8.5,
-            "textContentVerticalAlign": "middle",
-            "textAlign": "center"
+            "align": "center"
           }
         },
         {
-          "printElementType": {
-            "type": "text",
-            "title": "文本"
+          "id": "copyNumber",
+          "type": "text",
+          "x": 26.458,
+          "y": 25.753,
+          "width": 20.461,
+          "height": 12.347,
+          "value": {
+            "field": "printPage"
           },
-          "options": {
-            "left": 75,
-            "top": 73,
-            "width": 58,
-            "height": 35,
-            "title": "张号",
+          "style": {
             "fontSize": 22,
-            "textContentVerticalAlign": "middle",
-            "field": "printPage",
-            "testData": "1",
-            "hideTitle": true,
-            "fontWeight": "bold",
-            "textAlign": "center"
-          }
+            "weight": 700,
+            "align": "center"
+          },
+          "sample": "1"
         },
         {
-          "printElementType": {
-            "type": "hline",
-            "title": "横线"
-          },
-          "options": {
-            "left": 8,
-            "top": 121,
-            "width": 125.7,
-            "height": 0.5,
-            "borderWidth": 0.6,
-            "borderStyle": "solid",
-            "borderColor": "#1a1a1a"
-          }
+          "id": "bottomRule",
+          "type": "line",
+          "x": 2.822,
+          "y": 42.686,
+          "x2": 47.166,
+          "y2": 42.686,
+          "strokeWidth": 0.212,
+          "color": "#1a1a1a"
         },
         {
-          "printElementType": {
-            "type": "text",
-            "title": "文本"
-          },
-          "options": {
-            "left": 8,
-            "top": 123,
-            "width": 125.7,
-            "height": 14,
-            "title": "BOX_PRINT    /    联调样张",
+          "id": "remark",
+          "type": "text",
+          "x": 2.822,
+          "y": 43.392,
+          "width": 44.344,
+          "height": 4.939,
+          "value": "BOX_PRINT    /    联调样张",
+          "style": {
             "fontSize": 7.5,
-            "textContentVerticalAlign": "middle",
-            "textAlign": "center"
+            "align": "center"
           }
         }
-      ]
+      ],
+      "textStyle": {
+        "verticalAlign": "middle"
+      }
     }
   ]
 }

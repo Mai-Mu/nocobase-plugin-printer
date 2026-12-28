@@ -78,7 +78,7 @@ export function outerBorders(edges: Edges) {
   };
 }
 
-// 9 pt 字体沿用 HiPrint 的 9.75 pt 行距。增大字号时，自动行高也要给换行后的文字留出空间。
+// 9 pt 字体默认使用 9.75 pt 行距。增大字号时，自动行高也要给换行后的文字留出空间。
 function automaticLineHeight(fontSize: number) {
   return Math.max(9.75, Number(((fontSize * 13) / 12).toFixed(2)));
 }

@@ -1,3 +1,5 @@
+import { validateTemplate, pageElements } from '../../common/template-protocol';
+import { TemplateError } from '../../common/template-schema';
 import type { Context } from '@nocobase/actions';
 
 export function fail(ctx: Context, status = 400, key = 'Invalid printer parameters'): never {
@@ -23,29 +25,18 @@ export function readName(ctx: Context, name: unknown) {
   return name.trim();
 }
 
-// 兼容业务系统外层对象与字符串形式的 template，校验时不修改用户原始 JSON。
+// 全部入口只接受 V1。保留精确路径，便于纠正手工编辑的模板。
 export function readPanels(ctx: Context, source: unknown) {
-  const invalid = () => fail(ctx, 400, 'Invalid print template');
-  if (!record(source)) return invalid();
-  let value = Array.isArray(source.panels) ? source : source.template;
-  if (typeof value === 'string') {
-    try {
-      value = JSON.parse(value);
-    } catch {
-      return invalid();
-    }
+  try {
+    return validateTemplate(source).pages.map((page) => ({
+      width: page.width,
+      height: page.height,
+      elements: pageElements(page),
+    }));
+  } catch (error) {
+    if (error instanceof TemplateError) detailsError(ctx, error.reason, [error.path]);
+    fail(ctx, 400, 'Invalid print template');
   }
-  const panels = value?.panels;
-  const dimension = (n: unknown) =>
-    (typeof n === 'string' || typeof n === 'number') && Number.isFinite(Number(n)) && Number(n) > 0;
-  if (!Array.isArray(panels) || !panels.length) return invalid();
-  for (const panel of panels) {
-    if (!record(panel) || !dimension(panel.width) || !dimension(panel.height) || !Array.isArray(panel.printElements)) {
-      return invalid();
-    }
-    if (!panel.printElements.every((element) => record(element) && record(element.options))) return invalid();
-  }
-  return panels;
 }
 
 export function readLayout(ctx: Context, value: unknown, source: unknown, allPanels = false) {

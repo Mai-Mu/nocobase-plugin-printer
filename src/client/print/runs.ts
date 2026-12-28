@@ -10,7 +10,7 @@ export function unwrapPrintGroup(group: PrintGroup, t: Translate) {
 
 // 独立任务的末页不合并。多画板单据按记录依次打印整份；标签按画板各自拼版。
 export function printRuns(group: PrintGroup, t: Translate, sample?: { copies: number }) {
-  const { panels } = unwrapPrintGroup(group, t);
+  const { boards: panels } = unwrapPrintGroup(group, t);
   const documentMode = group.category === 'DOCUMENT';
   if (!group.data.length) throw new Error(t('Print.NoData'));
   const chunks = documentMode && panels.length > 1 ? group.data.map((row) => [row]) : [group.data];
@@ -21,7 +21,7 @@ export function printRuns(group: PrintGroup, t: Translate, sample?: { copies: nu
   return chunks.flatMap((rows, index) =>
     panels.map((panel: any, panelIndex: number) => {
       const label = { width: Number(panel.width), height: Number(panel.height) };
-      if (!panel.printElements.length) throw new Error(t('Print.NoContent'));
+      if (!panel.items.length) throw new Error(t('Print.NoContent'));
       const layout = documentMode ? defaults(label) : loadLayout(label, group.layout);
       const job = printJob(planSheet(label, layout, t), 'batch', rows, sample?.copies ?? 1, t);
       return {

@@ -65,14 +65,11 @@ export function sizeCheck(ctx: Context, value: unknown) {
 export function checkJob(ctx: Context, job: RenderJob) {
   let count = 0;
   for (const group of job.groups) {
-    // 原始快照也可能保存为字符串，按业务打印已有的解析规则校验。
-    const panels = readPanels(ctx, typeof group.template === 'string' ? { template: group.template } : group.template);
+    const panels = readPanels(ctx, group.template);
     count += group.data.length * (job.sample?.copies ?? 1) * panels.length;
     if (
       panels.length > renderLimits.panels ||
-      panels.some(
-        (p) => p.printElements.length > renderLimits.elements || Math.max(p.width, p.height) > renderLimits.sideMm,
-      )
+      panels.some((p) => p.elements.length > renderLimits.elements || Math.max(p.width, p.height) > renderLimits.sideMm)
     ) {
       fail(ctx, 413, 'Export.SizeLimit');
     }
@@ -140,10 +137,9 @@ async function prepare(
   switch (kind) {
     case 'trial': {
       // 试印与当前画板一致，接受未保存的设计，不创建模板、不改变草稿。
-      const { panel, category } = input;
+      const { template, category } = input;
       if (!['LABEL', 'DOCUMENT'].includes(category)) fail(ctx);
-      const template = { panels: [panel] };
-      readPanels(ctx, template);
+      if (readPanels(ctx, template).length !== 1) fail(ctx);
       const layout = input.layout ? readLayout(ctx, input.layout, template, true) : null;
       const data = readData(ctx, input.data);
       const copies = positiveInt(ctx, input.copies ?? 1);

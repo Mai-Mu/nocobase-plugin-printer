@@ -13,7 +13,7 @@ vi.mock('../../locale', () => ({ useT: () => String }));
 afterEach(cleanup);
 
 it('普通文本切换成码图时为码图保留整行，切回后恢复文本默认值，显式设置优先', () => {
-  const text = { printElementType: { type: 'text' }, options: { height: 14, fontSize: 9 } };
+  const text = { id: 'txt', type: 'text', options: { height: 14, fontSize: 9 } };
   const code = patchItem(text, { textType: 'qrcode' });
   expect(code.options.hideTitle).toBe(true);
   expect(patchItem(code, { textType: 'text' }).options.hideTitle).toBeUndefined();
@@ -21,41 +21,42 @@ it('普通文本切换成码图时为码图保留整行，切回后恢复文本�
   expect(patchItem(manual, { textType: 'text' }).options.hideTitle).toBe(false);
 });
 
-it('旧模板中仅有 tid 的二维码也能切换回文本', async () => {
+it('二维码能切换回文本并保留绑定', async () => {
   const item = patchItem(
-    { tid: 'defaultModule.qrcode', options: { field: 'code', qrcodeType: 'datamatrix' } },
+    { id: 'qr', type: 'qrcode', options: { field: 'code', qrcodeType: 'datamatrix' } },
     { textType: 'text' },
   );
   expect(kindOf(item)).toBe('text');
   const result = await preparePreview(
-    { panels: [{ width: 50, height: 50, printElements: [item] }] },
+    { boards: [{ width: 50, height: 50, items: [item] }] },
     { code: '007' },
     String,
     true,
   );
-  expect(result.template.panels[0].printElements[0].options.textType).toBe('text');
+  expect(result.template.boards[0].items[0].type).toBe('text');
 });
 
-it('旧模板的条形码也能切换成 Data Matrix', async () => {
+it('条形码能切换成 Data Matrix', async () => {
   const item = patchItem(
-    { tid: 'defaultModule.barcode', options: { field: 'code' } },
+    { id: 'bar', type: 'barcode', options: { field: 'code' } },
     { textType: 'qrcode', qrcodeType: 'datamatrix' },
   );
   const result = await preparePreview(
-    { panels: [{ width: 50, height: 50, printElements: [item] }] },
+    { boards: [{ width: 50, height: 50, items: [item] }] },
     { code: '007' },
     String,
     true,
   );
-  expect(result.template.panels[0].printElements[0].matrix.value).toBe('007');
+  expect(result.template.boards[0].items[0].matrix.value).toBe('007');
 });
 
 it('高级页只显示当前打印类型的专属属性，切回 QR Code 后仍保留容错率', async () => {
   const form = (textType: string, qrcodeType?: string) => (
     <Inspector
       item={{
-        printElementType: { type: 'text' },
-        options: { textType, qrcodeType, qrCodeLevel: 2, barcodeMode: 'EAN13' },
+        id: 'test',
+        type: textType,
+        options: { qrcodeType, qrCodeLevel: 2, barcodeMode: 'EAN13' },
       }}
       layoutLocked={false}
       fields={[]}
@@ -96,7 +97,7 @@ it('表格列按码制显隐容错率，保留其他通用属性', () => {
   expect(screen.getByText('显示码值')).toBeTruthy();
 });
 
-it('Data Matrix 的画布和业务拼接得到同一轮廓，旧二维码不受影响', async () => {
+it('Data Matrix 的画布和业务拼接得到同一轮廓，同画板的 QR 码不受影响', async () => {
   const options = {
     width: 32,
     height: 32,
@@ -110,19 +111,19 @@ it('Data Matrix 的画布和业务拼接得到同一轮廓，旧二维码不受�
       { type: 'field', field: 'code' },
     ]),
   };
-  const item = { printElementType: { type: 'text' }, options };
+  const item = { id: 'matrix', type: 'qrcode', options };
   render(<ElementView item={item} />);
   const svg = await screen.findByLabelText('Data Matrix');
-  const old = { ...item, options: { ...options, qrcodeType: undefined } };
+  const other = { ...item, id: 'qr', options: { ...options, qrcodeType: undefined } };
   const result = await preparePreview(
-    { panels: [{ width: 30, height: 30, printElements: [item, old] }] },
+    { boards: [{ width: 30, height: 30, items: [item, other] }] },
     { code: '007' },
     String,
     true,
   );
-  const [matrix, qr] = result.template.panels[0].printElements;
+  const [matrix, qr] = result.template.boards[0].items;
   expect(matrix.matrix.value).toBe(options.testData);
   expect(matrix.matrix.path).toBe(svg.querySelector('path').getAttribute('d'));
   expect(qr.matrix).toBeUndefined();
-  expect(qr.options.textType).toBe('qrcode');
+  expect(qr.type).toBe('qrcode');
 });

@@ -1,3 +1,4 @@
+import { placeFlow, flowOrder } from '../../common/design-model';
 const ptPerMm = 72 / 25.4;
 const round = (value: number) => Number(value.toFixed(2));
 type Paper = { height: number | string; paperHeader?: number; paperFooter?: number; pageGuides?: boolean };
@@ -16,12 +17,7 @@ export function paperSizeLabel(width: number, height: number, t: (key: string) =
 
 export const defaultPageFormat = '${paperNo}-${paperCount}';
 
-export function pageFormatError(format: unknown) {
-  if (format == null || format === '') return;
-  if (typeof format !== 'string') return 'Provide a page number format as text';
-  const literal = format.replace('${paperNo}', '').replace('${paperCount}', '');
-  if (/[${}`\\]/.test(literal) || /paperNo|paperCount/.test(literal)) return 'Page format variables';
-}
+export { pageFormatError } from '../../common/template-protocol';
 
 export function pageNumberText(format: string | undefined, current: number, total: number) {
   const pattern = typeof format === 'string' && format.trim() ? format : defaultPageFormat;
@@ -61,7 +57,7 @@ export function pageNumberStyle(panel: NumberedPaper, scale = 1) {
   } as const;
 }
 
-// HiPrint 在内容层以 pt 设置 CSS left/top，向右、向下为正。元素坐标和拼版的 mm 补偿各自独立。
+// 内容层以 pt 设置 CSS left/top，向右、向下为正。元素坐标和拼版的 mm 补偿各自独立。
 export function panelOffset(panel: Record<string, unknown>) {
   function points(value: unknown) {
     const n = typeof value === 'string' ? Number(value) : value;
@@ -96,11 +92,16 @@ export function resizeGuides(panel: Paper, height: number) {
 
 // 仅补全缺失的属性，不改原始模板。标签默认不印页码，单据默认自动分页。
 export function renderPanel(panel: any, documentMode: boolean) {
-  const normalized = { ...panel, paperNumberDisabled: panel.paperNumberDisabled ?? !documentMode };
-  if (showGuides(panel, documentMode)) {
+  const normalized: typeof panel = {
+    ...placeFlow(panel),
+    paperNumberDisabled: panel.paperNumberDisabled ?? (!documentMode || !!panel.flow),
+  };
+  if (panel.flow) normalized.items = flowOrder(normalized.items);
+  else if (showGuides(panel, documentMode)) {
     const { paperHeader, paperFooter } = pageBounds(panel);
-    Object.assign(normalized, { paperHeader, paperFooter });
+    normalized.paperHeader = panel.paperHeader ?? paperHeader;
+    normalized.paperFooter = panel.paperFooter ?? paperFooter;
   }
-  if (documentMode) delete normalized.panelPageRule;
+  if (!documentMode) normalized.panelPageRule = 'none';
   return normalized;
 }

@@ -1,21 +1,12 @@
+import { openDesign, saveDesign } from './design-model';
+import { isV1 } from './template-protocol';
+
 export interface PublishedDesign {
   publishedVersion: number;
   note: string;
   publishedBy: string;
   createdAt: string;
   template?: any;
-}
-
-// 业务封装字段与拼版独立更新。只比较交给 HiPrint 的版式，保留画板、元素与明细列顺序。
-function design(source: any) {
-  if (!source || Array.isArray(source.panels) || !Object.prototype.hasOwnProperty.call(source, 'template'))
-    return source;
-  if (typeof source.template !== 'string') return source.template;
-  try {
-    return JSON.parse(source.template);
-  } catch {
-    return source.template;
-  }
 }
 
 // 忽略对象键顺序。标签、明细和元素的数组顺序会影响成品，必须保留。
@@ -31,6 +22,13 @@ export function stableJson(source: unknown) {
   );
 }
 
-export function sameDesign(left: any, right: any) {
-  return left === right || stableJson(design(left)) === stableJson(design(right));
+// 手工输入的简写、缺省坐标和设计器补全的默认值都以相同的编辑模型比较。
+export function sameDesign(left: unknown, right: unknown) {
+  if (left === right || stableJson(left) === stableJson(right)) return true;
+  if (!isV1(left) || !isV1(right)) return false;
+  try {
+    return stableJson(saveDesign(openDesign(left))) === stableJson(saveDesign(openDesign(right)));
+  } catch {
+    return false;
+  }
 }

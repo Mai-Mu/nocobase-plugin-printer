@@ -1,5 +1,7 @@
 # 打印接入示例与 SDK
 
+需要直接生成或校验模板时，请使用 [V1 协议](../docs/template-v1.md)、[TypeScript 类型](../docs/template-v1.d.ts) 与[离线校验器](template/check.cjs)。解压安装包后在插件目录执行 `node sdk/template/check.cjs` 即可核对随包样例。
+
 [返回插件首页](../README.md) · [场景配置与在线调试](../docs/scenes.md) · [开发与测试](../docs/development.md#打印场景与跨端回归)
 
 先在目标环境[用装箱标签跑通试渲染](../docs/scenes.md#用一张装箱标签跑通)，再根据调用位置选择一种接法。启用的场景在各端共用，按 ID 取数沿用当前登录用户的数据权限。

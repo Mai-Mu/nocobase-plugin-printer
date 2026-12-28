@@ -1,3 +1,4 @@
+import { templateDependencies } from './template-protocol';
 import type { MappingDetail } from './contracts';
 
 // 只读取自有属性。字段路径由模板作者提供，禁止沿原型链读取或赋值。
@@ -23,45 +24,17 @@ export function readPath(row: any, path: string): any {
   return read(row, path.split('.'));
 }
 
-// 设计、试印和服务端取数共用这条规则。只有非空拼接接管原字段，错误的 JSON 不可静默回退。
+// 内存中的编辑片段支持尚未提交的 JSON 文本。持久化协议只接受原生值和数组。
 export function readFormatParts({ dataType, format }: Record<string, any>): Record<string, any>[] {
   if (dataType !== 'format' || format == null || (typeof format === 'string' && !format.trim())) return [];
   const parts = typeof format === 'string' ? JSON.parse(format) : format;
-  if (!Array.isArray(parts) || !parts.every((part) => part?.type === 'field' || part?.type === 'string')) {
+  if (!Array.isArray(parts) || !parts.every((part) => ['field', 'string', 'var', 'system'].includes(part?.type)))
     throw new TypeError('Use field or string entries in field expressions');
-  }
   return parts;
 }
 
-export function extractFields(source: any, extraFields: string[] = []) {
-  const fields = new Set<string>(),
-    required = new Set<string>();
-  const add = (path: any, mandatory?: boolean) => {
-    if (!validPath(path)) return;
-    fields.add(path);
-    if (mandatory) required.add(path);
-  };
-  const raw = source?.panels ? source : (source?.template ?? source);
-  const template = typeof raw === 'string' ? JSON.parse(raw) : raw;
-  for (const panel of template?.panels ?? [])
-    for (const item of panel.printElements ?? []) {
-      const o = item.options ?? {};
-      const field = o.field || item.printElementType?.field;
-      const type = item.printElementType?.type || item.tid?.replace(/^defaultModule\./, '');
-      if (['emptyTable', 'table'].includes(type)) {
-        if (!validPath(field)) continue;
-        add(field, o.required);
-        for (const col of (o.columns ?? item.printElementType?.columns ?? []).flat()) {
-          if (col?.field && col.checked !== false) add(field + '.' + col.field, col.required);
-        }
-      } else {
-        const parts = readFormatParts(o);
-        if (!parts.length) add(field, o.required);
-        for (const part of parts) if (part.type === 'field') add(part.field, part.required ?? o.required);
-      }
-    }
-  for (const f of extraFields ?? []) add(f);
-  return { templateFields: [...fields], requiredFields: [...required] };
+export function extractFields(source: unknown, extraFields: string[] = []) {
+  return templateDependencies(source, (extraFields || []).filter(validPath));
 }
 
 export function missingFields(row: any, requiredFields: string[] = []) {

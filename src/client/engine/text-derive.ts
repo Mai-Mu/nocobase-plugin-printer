@@ -1,7 +1,7 @@
 import { dateText } from './date-derive';
 import { readFormatParts } from '../../common/resolve';
 
-// HiPrint 在绑定文本标题后自动追加一个全角冒号。只归一化渲染副本，保留模板和函数收到的原始标题。
+// 绑定标题时自动追加一个全角冒号。只归一化渲染副本，保留模板和函数收到的原始标题。
 export function boundTextTitle(title: string) {
   return title.trimEnd().replace(/[:：]+$/, '');
 }
@@ -17,7 +17,11 @@ export function designText(options: Record<string, any>, title: string, field?: 
   if (!field && !parts.length) return title;
   const caption = options.hideTitle ? '' : boundTextTitle(title);
   const value = parts.length
-    ? parts.map((part) => (part.type === 'string' ? (part.value ?? '') : '{' + (part.field ?? '') + '}')).join('')
+    ? parts
+        .map((part) =>
+          part.type === 'string' ? (part.value ?? '') : '{' + (part.field ?? part.var ?? part.system ?? '') + '}',
+        )
+        .join('')
     : options.dataType === 'datetime' && !options.dateScript && (!options.format || typeof options.format === 'string')
       ? dateText(options.testData, options.format)
       : (options.testData ?? '');

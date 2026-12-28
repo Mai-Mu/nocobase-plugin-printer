@@ -1,5 +1,6 @@
 import type { PrinterAPI, Category } from '../common/contracts';
-import { parseTemplate, serializeTemplate } from './engine/template';
+import { saveDesign, type Design } from '../common/design-model';
+import { parseTemplate } from './engine/template';
 import type { Layout } from './print/layout-derive';
 
 export interface TemplateConfig {
@@ -26,6 +27,7 @@ export interface Summary extends TemplateConfig {
   width?: number;
   height?: number;
   elementCount?: number;
+  unsupported?: boolean;
 }
 
 export interface Saved extends Summary {
@@ -55,7 +57,7 @@ export interface LibraryAPI extends PrinterAPI {
   remove: (row: Summary) => Promise<void>;
 }
 
-export const pageSize = 50;
+export { errorText, pageSize } from './api-derive';
 
 // 两个设置入口共用配置白名单，避免列表保存时把详情中的模板正文和共享拼版带回服务端。
 export function configOf(item?: TemplateConfig): TemplateConfig {
@@ -71,22 +73,17 @@ export function configOf(item?: TemplateConfig): TemplateConfig {
 }
 
 export function blank(name: string, category: Category = 'LABEL'): Draft {
-  const panel = { name: 1, index: 0, width: 100, height: 70, paperNumberDisabled: true, printElements: [] };
-  if (category === 'DOCUMENT')
-    Object.assign(panel, { width: 210, height: 297, paperHeader: 90, paperFooter: 778, paperNumberDisabled: false });
-  return { name, source: { panels: [panel] }, data: '{}', config: { category } };
+  const page =
+    category === 'DOCUMENT'
+      ? { width: 210, height: 297, pageNumber: { enabled: true }, elements: [] }
+      : { width: 100, height: 70, pageNumber: { enabled: false }, elements: [] };
+  return { name, source: { schemaVersion: 1, pages: [page] }, data: '{}', config: { category } };
 }
 
 export function unpack(source: Draft['source'], t: (key: string) => string) {
   return parseTemplate(JSON.stringify(source), t).template;
 }
 
-// 只替换有效载荷。保留上游所有扩展字段和 template 原有的字符串/对象形式。
-export function pack(source: Draft['source'], template: Draft['source']): Draft['source'] {
-  if (Array.isArray(source.panels)) return template;
-  return { ...source, template: typeof source.template === 'string' ? serializeTemplate(template) : template };
-}
-
-export function errorText(e: any) {
-  return e?.response?.data?.errors?.[0]?.message || e?.message || String(e);
+export function pack(template: Design) {
+  return saveDesign(template);
 }

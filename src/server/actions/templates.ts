@@ -1,3 +1,4 @@
+import { isV1, pageElements } from '../../common/template-protocol';
 import { randomBytes } from 'node:crypto';
 import { Context, DEFAULT_PAGE, DEFAULT_PER_PAGE, Next } from '@nocobase/actions';
 import { withTransaction } from '@orchisky/core';
@@ -82,13 +83,14 @@ async function list(ctx: Context, next: Next) {
   // 仅计算当前页的摘要，模板正文和自定义函数只通过详情接口返回。
   const summaries = rows.map((row) => {
     const { template, ...summary } = normalized(row);
-    const panels = readPanels(ctx, template);
+    if (!isV1(template)) return { ...summary, unsupported: true };
+    const panels = template.pages;
     return {
       ...summary,
       width: Number(panels[0].width),
       height: Number(panels[0].height),
       panelCount: panels.length,
-      elementCount: panels.reduce((sum, panel) => sum + panel.printElements.length, 0),
+      elementCount: panels.reduce((sum, panel) => sum + pageElements(panel).length, 0),
     };
   });
   ctx.body = { rows: summaries, count, page, pageSize, totalPage: Math.ceil(count / pageSize) };
@@ -154,30 +156,6 @@ const create = withTransaction(async (ctx, next) => {
   await next();
 });
 
-// 旧工作台将拼版保存在 HiPrint 外层的 options。仅删拼版键，保留业务扩展和原始 template 类型。
-function withoutEmbeddedLayout(source: any) {
-  const options = source.options;
-  if (Array.isArray(source.panels) || !options || typeof options !== 'object' || Array.isArray(options)) return source;
-  if (!('enabled' in options || 'layoutVersion' in options || ('x' in options && 'y' in options))) return source;
-  const rest = { ...options };
-  for (const key of [
-    'layoutVersion',
-    'enabled',
-    'x',
-    'y',
-    'width',
-    'height',
-    'leftMargin',
-    'horizontalGap',
-    'offset',
-    'offsetX',
-    'offsetY',
-  ]) {
-    delete rest[key];
-  }
-  return { ...source, options: rest };
-}
-
 const copy = withTransaction(async (ctx, next) => {
   const input = body(ctx);
   for (const key of ['copyType', 'copyRules', 'copyLayout']) {
@@ -207,7 +185,7 @@ const copy = withTransaction(async (ctx, next) => {
       priority: copyRules ? item.priority : 0,
     },
     name,
-    input.copyLayout === false ? withoutEmbeddedLayout(template) : template,
+    template,
     layout,
   );
   await next();
@@ -236,7 +214,7 @@ async function saveVersion(ctx: Context, templateId, publishedVersion: number, t
 
 function checkPublish(ctx: Context, template: unknown, layout: any, category: string) {
   const panels = readPanels(ctx, template);
-  if (panels.some((panel) => !panel.printElements.length)) fail(ctx, 400, 'Print.NoContent');
+  if (panels.some((panel) => !panel.elements.length)) fail(ctx, 400, 'Print.NoContent');
   if (category !== 'DOCUMENT' && layout?.enabled) readLayout(ctx, layout, template, true);
 }
 

@@ -13,37 +13,37 @@ import { blank } from '../library-derive';
 
 describe('打印类型与字段依赖', () => {
   it('提取表格相对列、拼接字段、必填与额外字段，不改变原始配置', () => {
-    const parts = [
-      { type: 'field', field: 'batch', required: true },
-      { type: 'string', value: '-' },
-      { type: 'field', field: 'code' },
-    ];
     const template = {
-      panels: [
+      schemaVersion: 1,
+      pages: [
         {
-          printElements: [
+          width: 100,
+          height: 70,
+          elements: [
             {
-              printElementType: { type: 'table' },
-              options: {
-                field: 'lines',
-                required: true,
-                columns: [
-                  [
-                    { field: 'product.name', required: true },
-                    { field: 'memo', checked: false },
-                  ],
-                ],
-              },
+              id: 'lines',
+              type: 'table',
+              width: 90,
+              height: 30,
+              rows: 'lines',
+              required: true,
+              columns: [
+                { field: 'product.name', required: true },
+                { field: 'memo', visible: false },
+              ],
             },
             {
-              printElementType: { type: 'text' },
-              options: { field: 'systemQrCode', dataType: 'format', format: JSON.stringify(parts) },
+              id: 'code',
+              type: 'text',
+              width: 50,
+              height: 10,
+              value: [{ field: 'batch', required: true }, '-', { field: 'code' }],
             },
           ],
         },
       ],
     };
-    expect(extractFields({ template: JSON.stringify(template) }, ['batch', 'extra'])).toEqual({
+    expect(extractFields(template, ['batch', 'extra'])).toEqual({
       templateFields: ['lines', 'lines.product.name', 'batch', 'code', 'extra'],
       requiredFields: ['lines', 'lines.product.name', 'batch'],
     });
@@ -92,11 +92,11 @@ describe('打印类型与字段依赖', () => {
     expect(matches({ active: true, orderNo: 'VIP01' }, filter)).toBe(true);
   });
   it('单据和标签有不同的初始纸张', () => {
-    expect(blank('A', 'DOCUMENT').source.panels[0]).toMatchObject({
+    expect(blank('A', 'DOCUMENT').source.pages[0]).toMatchObject({
       width: 210,
       height: 297,
-      paperNumberDisabled: false,
+      pageNumber: { enabled: true },
     });
-    expect(blank('B').source.panels[0]).toMatchObject({ width: 100, height: 70, paperNumberDisabled: true });
+    expect(blank('B').source.pages[0]).toMatchObject({ width: 100, height: 70, pageNumber: { enabled: false } });
   });
 });

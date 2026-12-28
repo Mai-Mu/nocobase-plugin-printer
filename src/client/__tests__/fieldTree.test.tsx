@@ -77,7 +77,7 @@ describe('多级关联按需加载', () => {
         config={{ typeCode: 'test', code: 'demo', rules: { [path]: { $eq: 'A' } }, extraFields: [path] }}
         saved
         name="示例"
-        template={{ panels: [] }}
+        template={{ schemaVersion: 1, pages: [{ width: 100, height: 70, elements: [] }] }}
         onApply={apply}
         onClose={vi.fn()}
       />,

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Help } from '../Help';
 import { Button, Checkbox, Collapse, Input, InputNumber, Modal, Select, Space, Typography } from 'antd';
 import { RotateRightOutlined, UndoOutlined } from '@ant-design/icons';
+import { millimeters, points as toPoints } from '../../common/design-model';
 import { useT } from '../locale';
 import { Field, fieldGrid, PresetInput } from './Controls';
 import { Panel, ptPerMm } from './designer-derive';
@@ -48,11 +49,11 @@ export function PaperSettings({
   const t = useT();
   const [draft, setDraft] = useState({
     ...panel,
-    paperNumberDisabled: panel.paperNumberDisabled ?? !documentMode,
+    paperNumberDisabled: panel.paperNumberDisabled ?? (!documentMode || !!panel.flow),
   } as Panel);
   const width = Number(draft.width);
   const height = Number(draft.height);
-  const wm = draft.watermarkOptions || {};
+  const wm = draft.watermark || {};
   const guides = showGuides(draft, documentMode);
   const { paperHeader, paperFooter, minimum, height: points } = pageBounds(draft);
   const resize = (w: number, h: number) =>
@@ -60,7 +61,9 @@ export function PaperSettings({
       ...draft,
       width: w,
       height: h,
-      ...(guides && h > 0 && height > 0 && h !== height ? resizeGuides(draft, h) : {}),
+      ...((guides || draft.flow || draft.paperFooter != null) && h > 0 && height > 0 && h !== height
+        ? resizeGuides(draft, h)
+        : {}),
     });
   const set = (key: string, value: any) =>
     key === 'height' ? resize(width, value) : setDraft({ ...draft, [key]: value });
@@ -98,7 +101,7 @@ export function PaperSettings({
     );
   };
   const { x, y } = panelOffset(draft);
-  // 相反方向共用一个有符号的值，向左输入后自动清空向右输入，旧模板也能直接回显。
+  // 相反方向共用一个有符号的值，向左输入后自动清空向右输入。
   const offsetInput = (name: string, key: 'leftOffset' | 'topOffset', sign: 1 | -1, gridArea: string) => {
     const amount = (key === 'leftOffset' ? x : y) * sign;
     return (
@@ -117,6 +120,13 @@ export function PaperSettings({
       />
     );
   };
+  const margin = draft.flow ? draft.margin || 0 : 0;
+  const marginError =
+    !!draft.flow &&
+    (margin * 2 >= Math.min(width, height) * ptPerMm ||
+      paperHeader + 0.01 < margin ||
+      paperFooter - 0.01 > height * ptPerMm - margin ||
+      paperFooter <= paperHeader);
   const dimensions = width + ' × ' + height + ' mm';
   const formatError = pageFormatError(draft.paperNumberFormat);
   const patterns = [
@@ -128,15 +138,21 @@ export function PaperSettings({
     t('Paper.PageOf'),
   ];
   function apply() {
-    const next = guides ? { ...draft, paperHeader, paperFooter } : draft;
+    const next =
+      guides || draft.flow
+        ? { ...draft, paperHeader: draft.paperHeader ?? paperHeader, paperFooter: draft.paperFooter ?? paperFooter }
+        : { ...draft };
+    if (panel.flow !== draft.flow) {
+      next.items = panel.items.map(({ region, gap, ...rest }) => rest);
+      if (draft.flow) next.items.sort((a, b) => a.options.top - b.options.top);
+    }
     if (Number(panel.width) === width && Number(panel.height) === height) return onApply(next);
     onApply({
       ...next,
       width,
       height,
-      paperFooter: guides ? paperFooter : height * ptPerMm,
+      paperFooter: guides || draft.flow ? paperFooter : height * ptPerMm,
       paperType: '',
-      paperList: { ...draft.paperList, width, height, paperType: '' },
     });
   }
   return (
@@ -148,7 +164,9 @@ export function PaperSettings({
       onOk={apply}
       okText={t('应用')}
       cancelText={t('取消')}
-      okButtonProps={{ disabled: !!formatError || !(width > 0 && height > 0 && width <= 2000 && height <= 2000) }}
+      okButtonProps={{
+        disabled: marginError || !!formatError || !(width > 0 && height > 0 && width <= 2000 && height <= 2000),
+      }}
     >
       <div style={{ ...fieldGrid, maxHeight: '64vh', overflowY: 'auto', padding: 2 }}>
         <Field wide label={t('纸张规格')}>
@@ -197,20 +215,48 @@ export function PaperSettings({
           </div>
         </Field>
         <span style={{ gridColumn: '1 / -1' }}>
-          <Checkbox
-            checked={guides}
-            onChange={(e) =>
-              setDraft({ ...draft, pageGuides: e.target.checked, paperHeader: undefined, paperFooter: undefined })
-            }
-          >
+          <Checkbox checked={guides} onChange={(e) => setDraft({ ...draft, pageGuides: e.target.checked })}>
             {t('显示页眉和页脚分界线')}
           </Checkbox>
           <Help title={t('在画布上拖动分界线。页眉线上方和页脚线下方的元素会在每页重复。')} />
         </span>
+        {documentMode && (
+          <span style={{ gridColumn: '1 / -1' }}>
+            <Checkbox
+              checked={!!draft.flow}
+              onChange={(e) => setDraft({ ...draft, flow: e.target.checked, margin: 0 })}
+            >
+              {t('Template.Flow')}
+            </Checkbox>
+            <Help title={t('Template.FlowHint')} />
+          </span>
+        )}
+        {documentMode && draft.flow && (
+          <Field wide label={t('Template.FlowMargin')} hint={t('Template.FlowMarginHint')}>
+            <InputNumber
+              aria-label={t('Template.FlowMargin')}
+              min={0}
+              precision={2}
+              value={millimeters(margin)}
+              style={{ width: '100%' }}
+              onChange={(n) => {
+                const next = toPoints(n ?? 0),
+                  delta = next - margin;
+                setDraft({
+                  ...draft,
+                  margin: next,
+                  paperHeader: (draft.paperHeader ?? paperHeader) + delta,
+                  paperFooter: (draft.paperFooter ?? paperFooter) - delta,
+                });
+              }}
+            />
+            {marginError && <Typography.Text type="danger">{t('Template.Region')}</Typography.Text>}
+          </Field>
+        )}
         {guides && (
           <>
-            {guideInput('paperHeader', '页眉线', paperHeader, 0, paperFooter - minimum)}
-            {guideInput('paperFooter', '页脚线', paperFooter, paperHeader + minimum, points)}
+            {guideInput('paperHeader', '页眉线', paperHeader, margin, paperFooter - minimum)}
+            {guideInput('paperFooter', '页脚线', paperFooter, paperHeader + minimum, points - margin)}
           </>
         )}
         <Collapse
@@ -223,6 +269,31 @@ export function PaperSettings({
               label: t('页码设置'),
               children: (
                 <div style={fieldGrid}>
+                  {documentMode && (
+                    <>
+                      <Checkbox
+                        style={{ alignSelf: 'center' }}
+                        checked={draft.panelPageRule !== 'none'}
+                        onChange={(e) => set('panelPageRule', e.target.checked ? undefined : 'none')}
+                      >
+                        {t('Template.Paginate')}
+                      </Checkbox>
+                      <Field label={t('Template.PadTo')}>
+                        <Select
+                          aria-label={t('Template.PadTo')}
+                          disabled={draft.panelPageRule === 'none'}
+                          style={{ width: '100%' }}
+                          value={draft.panelPaperRule || ''}
+                          onChange={(v) => set('panelPaperRule', v || undefined)}
+                          options={[
+                            { value: '', label: t('Template.KeepPages') },
+                            { value: 'even', label: t('Template.EvenPages') },
+                            { value: 'odd', label: t('Template.OddPages') },
+                          ]}
+                        />
+                      </Field>
+                    </>
+                  )}
                   <Checkbox
                     style={{ gridColumn: documentMode ? undefined : '1 / -1' }}
                     checked={!draft.paperNumberDisabled}
@@ -267,35 +338,32 @@ export function PaperSettings({
               children: (
                 <div style={fieldGrid}>
                   <Field wide label={t('水印文字')}>
-                    <Input
-                      value={wm.content}
-                      onChange={(e) => set('watermarkOptions', { ...wm, content: e.target.value })}
-                    />
+                    <Input value={wm.content} onChange={(e) => set('watermark', { ...wm, content: e.target.value })} />
                   </Field>
                   <Field label={t('水印字号（px）')}>
                     <InputNumber
                       style={{ width: '100%' }}
                       min={1}
-                      value={parseFloat(wm.fontSize) || 14}
-                      onChange={(n) => set('watermarkOptions', { ...wm, fontSize: n + 'px' })}
+                      value={wm.fontSize ? (wm.fontSize * 4) / 3 : 14}
+                      onChange={(n) => set('watermark', { ...wm, fontSize: n ? n * 0.75 : undefined })}
                     />
                   </Field>
                   <Field label={t('旋转角度')}>
                     <InputNumber
                       style={{ width: '100%' }}
                       value={wm.rotate}
-                      onChange={(n) => set('watermarkOptions', { ...wm, rotate: n })}
+                      onChange={(n) => set('watermark', { ...wm, rotate: n ?? undefined })}
                     />
                   </Field>
                   <Field label={t('水印颜色')}>
                     <Input
-                      value={wm.fillStyle}
-                      onChange={(e) => set('watermarkOptions', { ...wm, fillStyle: e.target.value })}
+                      value={wm.color}
+                      onChange={(e) => set('watermark', { ...wm, color: e.target.value || undefined })}
                     />
                   </Field>
                   <Checkbox
                     checked={!!wm.timestamp}
-                    onChange={(e) => set('watermarkOptions', { ...wm, timestamp: e.target.checked })}
+                    onChange={(e) => set('watermark', { ...wm, timestamp: e.target.checked })}
                   >
                     {t('水印显示日期')}
                   </Checkbox>

@@ -31,7 +31,7 @@ it('业务预览按拼版页跳转，替换展示字段，保留整批打印数�
         code: 'MINI',
         template: miniTemplate,
         category: 'LABEL',
-        layout: { ...defaults(miniTemplate.panels[0]), enabled: true },
+        layout: { ...defaults(miniTemplate.pages[0]), enabled: true },
         data: rows,
         display: rows,
       },

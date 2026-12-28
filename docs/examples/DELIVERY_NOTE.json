@@ -1,0 +1,104 @@
+{
+  "schemaVersion": 1,
+  "pages": [
+    {
+      "width": 210,
+      "height": 297,
+      "margin": 10,
+      "header": {
+        "height": 18,
+        "elements": [
+          {
+            "id": "title",
+            "type": "text",
+            "x": 0,
+            "y": 0,
+            "width": 190,
+            "height": 10,
+            "value": "送货单",
+            "style": {
+              "fontSize": 16,
+              "weight": 700,
+              "align": "center"
+            }
+          },
+          {
+            "id": "orderNo",
+            "type": "text",
+            "x": 0,
+            "y": 10,
+            "width": 190,
+            "height": 6,
+            "value": [
+              "单号：",
+              {
+                "field": "number"
+              }
+            ]
+          }
+        ]
+      },
+      "body": [
+        {
+          "id": "details",
+          "type": "table",
+          "rows": "items",
+          "columns": [
+            {
+              "label": "物料编号",
+              "field": "sku.code",
+              "width": 70
+            },
+            {
+              "label": "名称",
+              "field": "sku.name",
+              "width": 85
+            },
+            {
+              "label": "数量",
+              "field": "quantity",
+              "width": 35,
+              "align": "right"
+            }
+          ],
+          "repeatHeader": true
+        },
+        {
+          "id": "signature",
+          "type": "text",
+          "gap": 6,
+          "height": 10,
+          "value": "收货人签字 ____________________"
+        }
+      ],
+      "footer": {
+        "height": 10,
+        "elements": [
+          {
+            "id": "page",
+            "type": "text",
+            "x": 0,
+            "y": 2,
+            "width": 190,
+            "height": 6,
+            "value": [
+              {
+                "system": "pageNo"
+              },
+              " / ",
+              {
+                "system": "pageCount"
+              }
+            ],
+            "style": {
+              "align": "center"
+            }
+          }
+        ]
+      },
+      "textStyle": {
+        "verticalAlign": "middle"
+      }
+    }
+  ]
+}

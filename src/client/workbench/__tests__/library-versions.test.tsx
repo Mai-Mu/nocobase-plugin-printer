@@ -84,7 +84,7 @@ describe('模板库版本管理', () => {
         unpublished
         name={row.name}
         config={configOf(row)}
-        template={{ panels: [] }}
+        template={{ schemaVersion: 1, pages: [{ width: 100, height: 70, elements: [] }] }}
         onApply={apply}
         onClose={vi.fn()}
       />,

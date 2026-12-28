@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { openDesign } from '../../common/design-model';
 import { extractFields } from '../../common/resolve';
 import { compileDraft, inputSchema } from '../mcp/label';
 
@@ -32,33 +33,23 @@ describe('标签图片导入的静态草稿', () => {
       expect.stringContaining('CODE128'),
     ]);
     expect(extractFields(result.template)).toEqual({ templateFields: [], requiredFields: [] });
-    const [panel] = result.template.panels;
-    expect(panel).toMatchObject({
-      width: 100,
-      height: 70,
-      paperHeader: 0,
-      paperFooter: 198.43,
-      paperNumberDisabled: true,
+    const [page] = result.template.pages;
+    expect(page).toMatchObject({ width: 100, height: 70, pageNumber: { enabled: false } });
+    const elements = page.elements;
+    expect(elements[0]).toMatchObject({
+      id: 'e1',
+      type: 'text',
+      x: 0,
+      y: 0,
+      value: text,
+      style: { fontSize: 9.5, weight: 'bold', align: 'right', verticalAlign: 'middle' },
     });
-    const elements = panel.printElements;
-    expect(elements[0]).toEqual({
-      options: {
-        left: 0,
-        top: 0,
-        width: 11.34,
-        height: 11.34,
-        title: text,
-        fontSize: 9.5,
-        fontWeight: 'bold',
-        textAlign: 'right',
-        textContentVerticalAlign: 'middle',
-      },
-      printElementType: { type: 'text', title: '文本' },
-    });
-    expect(elements[5].options).toMatchObject({ textType: 'qrcode', testData: 'DEMO-QR', hideTitle: true });
-    expect(elements[6].options).toMatchObject({ textType: 'barcode', barcodeMode: 'CODE128', testData: '1234567890' });
-    expect(elements[7].options).toMatchObject({ barcodeMode: 'EAN13', testData: '5901234123457' });
-    expect(elements[8].printElementType).toEqual({ type: 'oval' });
+    expect(elements[0].width).toBeCloseTo(4, 2);
+    expect(elements[0].height).toBeCloseTo(4, 2);
+    expect(elements[5]).toMatchObject({ type: 'qr', value: 'DEMO-QR' });
+    expect(elements[6]).toMatchObject({ type: 'barcode', format: 'CODE128', value: '1234567890' });
+    expect(elements[7]).toMatchObject({ format: 'EAN13', value: '5901234123457' });
+    expect(elements[8].type).toBe('oval');
     expect(inputSchema.additionalProperties).toBe(false);
     for (const variant of inputSchema.properties.elements.items.oneOf) {
       expect(variant.additionalProperties).toBe(false);
@@ -80,7 +71,7 @@ describe('标签图片导入的静态草稿', () => {
         { ...qr, xMm: 62, yMm: 10 },
       ],
     });
-    const [label, value, title, version, code] = draft.template.panels[0].printElements.map((e) => e.options);
+    const [label, value, title, version, code] = openDesign(draft.template).boards[0].items.map((e) => e.options);
     expect(label).toMatchObject({ textAlign: 'left', textContentVerticalAlign: 'middle' });
     expect(value).toMatchObject({
       textAlign: 'right',
@@ -116,8 +107,8 @@ describe('标签图片导入的静态草稿', () => {
         }),
       );
       const [left, top, right, bottom] = edges;
-      const units = result.template.panels[0].printElements.map(({ options, printElementType }) => [
-        printElementType.type,
+      const units = openDesign(result.template).boards[0].items.map(({ options, type }) => [
+        type,
         ...['left', 'top', 'width', 'height', 'borderWidth'].map((key) => Math.round(Number(options[key]) * 100)),
       ]);
       expect(units).toEqual([

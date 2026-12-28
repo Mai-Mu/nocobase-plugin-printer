@@ -22,7 +22,7 @@ import snapshots from '../collections/template_snapshot';
 import NormalizeDetails from '../migrations/20261224000003-normalize-print-details';
 import UpgradeVersions from '../migrations/20261224000004-template-versions';
 
-const template = { panels: [{ width: 50, height: 50, printElements: [] }] };
+const template = { panels: [{ width: 50, height: 50 }] };
 const layout = { enabled: false };
 const original = { name: '历史模板', template, enabled: false, version: 7, priority: 6, rules: { $and: [] } };
 const printed = { recordId: 1, sourceId: '037', name: '原名称', category: 'LABEL', data: { serial: '037' } };

@@ -43,7 +43,7 @@ vi.mock('@orchisky/client-kit/client', () => ({
   useKitTheme: () => ({}),
   EmptyState: ({ title }) => <div>{title}</div>,
 }));
-vi.mock('../../actions', () => ({ History: () => null }));
+vi.mock('../../actions/History', () => ({ History: () => null }));
 vi.mock('../Catalog', () => ({ Catalog: () => null }));
 vi.mock('../../locale', () => ({ useT: () => String }));
 vi.mock('copy-to-clipboard', () => ({ default: vi.fn(() => true) }));
@@ -145,7 +145,7 @@ describe('MCP 连接与模板链接', () => {
         name: '查看草稿',
         code: 'TPL-001',
         enabled: false,
-        template: { panels: [{ width: 50, height: 30, printElements: [] }] },
+        template: { schemaVersion: 1, pages: [{ width: 50, height: 30, elements: [] }] },
       }),
     );
     const view = mount();
@@ -180,7 +180,7 @@ describe('MCP 连接与模板链接', () => {
         name: '草稿直达',
         code: 'TPL-001',
         enabled: false,
-        template: { panels: [{ width: 50, height: 30, printElements: [] }] },
+        template: { schemaVersion: 1, pages: [{ width: 50, height: 30, elements: [] }] },
       }),
     );
     mount();

@@ -4,7 +4,7 @@ import { sameDesign } from '../../common/versioning';
 import { legacyFields } from '../dependencies';
 import { tables } from '../tables';
 import { fixedBindings } from './archive-bindings';
-import { body, fail, options, positiveInt, readName } from './validation';
+import { body, readPanels, fail, options, positiveInt, readName } from './validation';
 
 export function editor(ctx: Context) {
   const user = ctx.state.currentUser;
@@ -126,6 +126,7 @@ const restoreVersion = withTransaction(async (ctx, next) => {
   const input = body(ctx);
   const { id, row } = await checkVersion(ctx, input);
   const target = await versionRow(ctx, id, input.publishedVersion);
+  readPanels(ctx, target.template);
   const same = sameDesign(row.get('template'), target.template);
   ctx.body = await change(ctx, row, {
     draftTemplate: same ? null : target.template,

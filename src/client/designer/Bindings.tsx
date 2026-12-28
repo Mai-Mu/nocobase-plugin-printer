@@ -10,7 +10,8 @@ import {
   DownOutlined,
   RightOutlined,
 } from '@ant-design/icons';
-import { Button, Checkbox, Input, InputNumber, Modal, Radio, Select, Space } from 'antd';
+import { Alert, Button, Checkbox, Input, InputNumber, Modal, Radio, Select, Space } from 'antd';
+import { columnPlan } from '../../common/column-grid';
 import { DateFormat } from './DateFormat';
 import { PropertySelect } from './Controls';
 import { ColumnSettings } from './ColumnSettings';
@@ -165,6 +166,14 @@ export function ColumnEditor({
   const [rows, setRows] = useState<Entry[][]>();
   const [expanded, setExpanded] = useState<string>();
   const open = !!rows;
+  const gridWidth = useMemo(() => {
+    if (!rows) return 0;
+    try {
+      return columnPlan(rows.map((row) => row.filter((c) => c.checked !== false))).leaves.length;
+    } catch {
+      return 0;
+    }
+  }, [rows]);
   // 只有打开列编辑器后才读取绑定明细，多个列选择器共用这一层字段。
   const columnFields = useMemo(() => (open ? relativeFields(fields, path) : []), [fields, path, open]);
   const close = () => {
@@ -194,7 +203,7 @@ export function ColumnEditor({
             </>
           }
           onCancel={close}
-          okButtonProps={{ disabled: rows.some((row) => !row.length) }}
+          okButtonProps={{ disabled: !gridWidth }}
           onOk={() => {
             onChange(rows);
             close();
@@ -202,19 +211,46 @@ export function ColumnEditor({
         >
           <div style={{ maxHeight: '70vh', overflow: 'auto', padding: 2 }}>
             <div style={{ marginBottom: 14 }}>
-              <DetailSort rows={rows} onChange={setRows} />
+              <Space wrap size={12}>
+                <DetailSort rows={rows} onChange={setRows} />
+                <Button
+                  disabled={!gridWidth || rows.length >= 64}
+                  icon={<PlusOutlined />}
+                  onClick={() => {
+                    setRows([[{ title: t('Template.HeaderGroup'), colspan: gridWidth }], ...rows]);
+                    setExpanded(undefined);
+                  }}
+                >
+                  {t('Template.HeaderAdd')}
+                </Button>
+              </Space>
+              {!gridWidth && (
+                <Alert style={{ marginTop: 10 }} type="warning" showIcon message={t('Template.HeaderGap')} />
+              )}
             </div>
             {rows.map((row, i) => (
               <div key={i} style={{ marginBottom: 12 }}>
                 {rows.length > 1 && (
                   <strong>
                     {t('表头行')} {i + 1}
+                    <Button
+                      size="small"
+                      type="text"
+                      danger
+                      onClick={() => {
+                        setRows(rows.filter((_, n) => n !== i));
+                        setExpanded(undefined);
+                      }}
+                    >
+                      {t('Template.HeaderDelete')}
+                    </Button>
                   </strong>
                 )}
                 {row.map((column, j) => {
                   const change = (patch: Entry) => {
                     const next = { ...column, ...patch };
                     if (
+                      next.checked === false ||
                       next.field !== column.field ||
                       next.tableTextType === 'sequence' ||
                       next.tableTextType === 'image'
@@ -287,7 +323,14 @@ export function ColumnEditor({
                           replace(i, reorder(row, j, by));
                         }}
                       />
-                      {visible && <ColumnSettings column={column} table={options} onChange={change} />}
+                      {visible && (
+                        <ColumnSettings
+                          column={column}
+                          table={options}
+                          headerDepth={rows.length - i}
+                          onChange={change}
+                        />
+                      )}
                     </div>
                   );
                 })}
@@ -314,16 +357,19 @@ export function FormatEditor({
   onChange,
   required,
   parsed,
-}: EditorProps & { required?: boolean; parsed?: Entry[] }) {
+  variables = [],
+}: EditorProps & { required?: boolean; parsed?: Entry[]; variables?: string[] }) {
   const t = useT();
   const theme = useKitTheme();
   const [parts, setParts] = useState<Entry[]>();
   const close = () => setParts(undefined);
   const title = t('编辑拼接');
+  const systems = ['printUserName', 'printPage', 'systemPrintedAt', 'systemPrintedBy', 'pageNo', 'pageCount'];
   const formatOptions = [
     { value: '', label: t('文本') },
     { value: 'datetime', label: t('日期时间') },
     { value: 'boolean', label: t('布尔值') },
+    { value: 'number', label: t('数值') },
   ];
   return (
     <>
@@ -345,7 +391,7 @@ export function FormatEditor({
           title={
             <>
               {title}
-              <Help title={t('按顺序拼接。起点从 0 开始，指定长度后不足左侧补零。布尔映射直接输出。')} />
+              <Help title={t('Template.ExpressionHelp')} />
             </>
           }
           onCancel={close}
@@ -356,7 +402,7 @@ export function FormatEditor({
               parts.some((p) => p.type === 'field' && (typeof p.field !== 'string' || !p.field.trim())),
           }}
           onOk={() => {
-            onChange(!parts.length ? undefined : Array.isArray(value) ? parts : JSON.stringify(parts));
+            onChange(!parts.length ? undefined : parts);
             close();
           }}
         >
@@ -364,6 +410,8 @@ export function FormatEditor({
             {parts.map((part, index) => {
               const change = (patch: Entry) => setParts(parts.map((p, k) => (index === k ? { ...p, ...patch } : p)));
               const literal = part.type === 'string';
+              const reference = part.type === 'var' || part.type === 'system';
+              const configurable = !literal && part.type !== 'var' && !['pageNo', 'pageCount'].includes(part.system);
               const boolean = part.dataType === 'boolean';
               return (
                 <div
@@ -377,7 +425,17 @@ export function FormatEditor({
                 >
                   <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                     <strong style={{ color: theme.textMuted }}>{index + 1}</strong>
-                    <span>{t(literal ? '固定文本' : '字段名')}</span>
+                    <span>
+                      {t(
+                        literal
+                          ? '固定文本'
+                          : part.type === 'var'
+                            ? 'Template.VariableName'
+                            : part.type === 'system'
+                              ? 'Template.System'
+                              : '字段名',
+                      )}
+                    </span>
                     <div style={{ flex: 1, minWidth: 0 }}>
                       {literal ? (
                         <Input
@@ -385,11 +443,37 @@ export function FormatEditor({
                           aria-label={t('固定文本')}
                           onChange={(e) => change({ value: e.target.value })}
                         />
+                      ) : reference ? (
+                        <Select
+                          aria-label={t(part.type === 'var' ? 'Template.VariableName' : 'Template.System')}
+                          style={{ width: '100%' }}
+                          value={part[part.type]}
+                          options={(part.type === 'var' ? variables : systems).map((value) => ({
+                            value,
+                            label: value,
+                          }))}
+                          onChange={(v) =>
+                            change(
+                              part.type === 'system' && ['pageNo', 'pageCount'].includes(v)
+                                ? {
+                                    system: v,
+                                    dataType: undefined,
+                                    format: undefined,
+                                    dateScript: undefined,
+                                    start: undefined,
+                                    length: undefined,
+                                    padStart: undefined,
+                                    required: undefined,
+                                  }
+                                : { [part.type]: v },
+                            )
+                          }
+                        />
                       ) : (
                         <Binding fields={fields} value={part.field} onChange={(field) => change({ field })} />
                       )}
                     </div>
-                    {!literal && (
+                    {configurable && (
                       <Checkbox
                         checked={part.required ?? !!required}
                         onChange={(e) => change({ required: e.target.checked })}
@@ -399,7 +483,7 @@ export function FormatEditor({
                     )}
                     <RowActions index={index} count={parts.length} move={(by) => setParts(reorder(parts, index, by))} />
                   </div>
-                  {!literal && (
+                  {configurable && (
                     <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
                       <PropertySelect
                         fallback=""
@@ -410,12 +494,24 @@ export function FormatEditor({
                         onChange={(type) =>
                           change({
                             dataType: type || undefined,
-                            format: undefined,
+                            format: type === 'number' ? 2 : undefined,
+                            boolean: undefined,
                             dateScript: undefined,
                           })
                         }
                       />
                       {part.dataType === 'datetime' && <DateFormat spec={part} onChange={change} />}
+                      {part.dataType === 'number' && (
+                        <InputNumber
+                          aria-label={t('小数位数')}
+                          addonBefore={t('小数位数')}
+                          min={0}
+                          max={12}
+                          precision={0}
+                          value={part.format ?? 2}
+                          onChange={(v) => change({ format: v ?? 2 })}
+                        />
+                      )}
                       {boolean && (
                         <Input
                           aria-label={t('格式')}
@@ -445,7 +541,22 @@ export function FormatEditor({
                             style={{ width: 138 }}
                             value={part.length}
                             placeholder={t('不限')}
-                            onChange={(length) => change({ length: length ?? undefined })}
+                            onChange={(length) =>
+                              change({
+                                length: length || undefined,
+                              })
+                            }
+                          />
+                          <InputNumber
+                            aria-label={t('Template.PadStart')}
+                            addonBefore={t('Template.PadStart')}
+                            min={0}
+                            max={65536}
+                            precision={0}
+                            style={{ width: 152 }}
+                            value={part.padStart}
+                            placeholder={t('不限')}
+                            onChange={(v) => change({ padStart: v || undefined })}
                           />
                         </>
                       )}
@@ -455,7 +566,7 @@ export function FormatEditor({
               );
             })}
           </div>
-          <Space style={{ marginTop: 8 }}>
+          <Space wrap style={{ marginTop: 8 }}>
             <Button
               icon={<PlusOutlined />}
               onClick={() => setParts([...parts, { type: 'field', field: '', value: '' }])}
@@ -468,6 +579,17 @@ export function FormatEditor({
             >
               {t('添加固定文本')}
             </Button>
+            <Button
+              icon={<PlusOutlined />}
+              onClick={() => setParts([...parts, { type: 'system', system: 'printUserName' }])}
+            >
+              {t('Template.System')}
+            </Button>
+            {!!variables.length && (
+              <Button icon={<PlusOutlined />} onClick={() => setParts([...parts, { type: 'var', var: variables[0] }])}>
+                {t('Template.VariableName')}
+              </Button>
+            )}
           </Space>
         </Modal>
       )}

@@ -13,22 +13,16 @@ function label(count, matrix = false) {
   const panel = {
     width: 5,
     height: 5,
-    index: 0,
-    name: 1,
-    paperNumberDisabled: true,
-    printElements: [
+    elements: [
       {
-        printElementType: { type: 'text' },
-        options: {
-          left: 0.95,
-          top: 0.93,
-          width: 12.04,
-          height: 11.94,
-          field: 'code',
-          textType: 'qrcode',
-          hideTitle: true,
-          ...(matrix ? { qrcodeType: 'datamatrix' } : {}),
-        },
+        id: 'code',
+        type: matrix ? 'dataMatrix' : 'qr',
+        x: 0.33,
+        y: 0.33,
+        width: 4.247,
+        height: 4.212,
+        value: { field: 'code' },
+        quietZone: 1,
       },
     ],
   };
@@ -36,7 +30,7 @@ function label(count, matrix = false) {
     name: '导出回归',
     code: 'EXPORT',
     category: 'LABEL',
-    template: { panels: [panel] },
+    template: { schemaVersion: 1, pages: [panel] },
     data: Array.from({ length: count }, (_, i) => ({ code: 'T' + String(i + 1).padStart(5, '0') })),
     layout: {
       layoutVersion: 2,
@@ -104,7 +98,7 @@ test('安装包独立携带驱动，五列拼版 PDF 和 PNG 都保留末页与�
   }
   const excessive = label(1);
   excessive.layout = null;
-  excessive.template.panels[0].width = 1200;
+  excessive.template.pages[0].width = 1200;
   await assert.rejects(run(job(excessive, 'png', 600)), { status: 422 });
   const next = await run(job(single, 'pdf'));
   assert.equal(next.files[0].subarray(0, 5).toString(), '%PDF-');
@@ -157,23 +151,21 @@ test('中数混排在业务预览、打印文档和安装包 PDF / PNG 页面中
     category: 'LABEL',
     data: [{ code: '10000001' }],
     template: {
-      panels: [
+      schemaVersion: 1,
+      pages: [
         {
           width: 50,
           height: 50,
-          paperNumberDisabled: true,
-          printElements: [86, 50].map((width, i) => ({
-            printElementType: { type: 'text' },
-            options: {
-              field: 'code',
-              title: '物料编码',
-              fontSize: 9,
-              top: 23 + i * 26,
-              left: 11,
-              width,
-              height: i ? 42 : 14,
-              textContentVerticalAlign: 'middle',
-            },
+          elements: [86, 50].map((width, i) => ({
+            id: 'text' + i,
+            type: 'text',
+            value: { field: 'code' },
+            title: '物料编码',
+            x: (11 * 25.4) / 72,
+            y: ((23 + i * 26) * 25.4) / 72,
+            width: (width * 25.4) / 72,
+            height: ((i ? 42 : 14) * 25.4) / 72,
+            style: { fontSize: 9, verticalAlign: 'middle' },
           })),
         },
       ],
@@ -182,7 +174,7 @@ test('中数混排在业务预览、打印文档和安装包 PDF / PNG 页面中
   const layouts = await page.evaluate(
     async (jobs) => {
       function measure(doc) {
-        return Array.from(doc.querySelectorAll('.sheet .hiprint-printElement-text-content'), (el) => {
+        return Array.from(doc.querySelectorAll('.sheet .print-text-content'), (el) => {
           const range = doc.createRange();
           range.selectNodeContents(el);
           const lines = Array.from(range.getClientRects());

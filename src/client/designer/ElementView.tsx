@@ -1,8 +1,11 @@
 import { cellBorders, cellStyle, defaultElementFont, effectiveEdges, outerBorders } from '../engine/paper-style';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { QRCode, theme } from 'antd';
+import { theme } from 'antd';
 import { PictureOutlined } from '@ant-design/icons';
-import JsBarcode from 'jsbarcode';
+import { pageStyle } from '../../common/design-model';
+import type { CanvasSample } from '../engine/template';
+import { tablePaginator } from '../engine/table-pages';
+import { paintCode, codeArea } from '../engine/code-view';
 import { useT } from '../locale';
 import { designText } from '../engine/text-derive';
 import type { MatrixGraphic } from '../engine/matrix-derive';
@@ -12,34 +15,54 @@ import { Item, kindOf, names } from './designer-derive';
 // 工具栏跟随用户主题，纸张与油墨始终按浅色纸面呈现。
 export const paperTokens = theme.getDesignToken();
 
-function Barcode({ value, format }: { value: string; format: string }) {
-  const svg = useRef<SVGSVGElement>(null);
-  const [bad, setBad] = useState(false);
+function TableSample({ sample, width }: { sample: CanvasSample; width: number }) {
+  const t = useT();
+  const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
+    const holder = ref.current,
+      table = sample.table;
     try {
-      JsBarcode(svg.current, value, { format: format || 'CODE128', displayValue: false, margin: 0 });
-      svg.current.setAttribute('preserveAspectRatio', 'none');
-      setBad(false);
-    } catch {
-      setBad(true);
+      const definition = {
+        ...table,
+        options: { ...table.options, width, autoCompletion: false, maxRows: 1, tableFooterRepeat: 'no' },
+        tableData: { ...table.tableData, subtotal: false },
+      };
+      const view = tablePaginator(definition, sample.rows, holder, t)(Infinity, false);
+      holder.replaceChildren(view.node);
+    } catch (error) {
+      holder.textContent = error.message;
     }
-  }, [value, format]);
+  }, [sample, width, t]);
+  return <div ref={ref} style={{ width: '100%', height: '100%', overflow: 'hidden' }} />;
+}
+
+function CodeView({ value, kind, options: o }: { value: string; kind: string; options: Item['options'] }) {
+  const t = useT();
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const node = ref.current;
+    try {
+      paintCode(node, kind, value, codeArea(o, kind), t);
+    } catch {
+      node.textContent = value;
+    }
+  }, [value, kind, o, t]);
   return (
-    <>
-      <svg ref={svg} style={{ display: bad ? 'none' : 'block', width: '100%', height: '100%' }} />
-      {bad && value}
-    </>
+    <div
+      ref={ref}
+      style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center' }}
+    />
   );
 }
 
-function DataMatrix({ value, color }: { value: string; color: string }) {
+function DataMatrix({ value, color, quiet }: { value: string; color: string; quiet?: number }) {
   const t = useT();
   const [graphic, setGraphic] = useState<MatrixGraphic | null>();
   useEffect(() => {
     let active = true;
     import('../engine/matrix-derive')
       .then(({ encodeMatrix }) => {
-        if (active) setGraphic(encodeMatrix(value, t));
+        if (active) setGraphic(encodeMatrix(value, t, quiet));
       })
       .catch(() => {
         if (active) setGraphic(null);
@@ -47,7 +70,7 @@ function DataMatrix({ value, color }: { value: string; color: string }) {
     return () => {
       active = false;
     };
-  }, [value, t]);
+  }, [value, t, quiet]);
   if (graphic === null) return <span>{t('Print.InvalidDataMatrix')}</span>;
   if (graphic?.value !== value) return null;
   return (
@@ -60,11 +83,22 @@ function DataMatrix({ value, color }: { value: string; color: string }) {
 
 const pt = (n: unknown) => (Number.isFinite(Number(n)) ? Number(n) + 'pt' : undefined);
 
-// 设计模式只展示文本和静态测试值；函数执行与数据绑定由预览器负责。
-export const ElementView = React.memo(function ElementView({ item, panelFont }: { item: Item; panelFont?: string }) {
+// 画布可按首条数据取样，完整分页与脚本执行留给试印。
+export const ElementView = React.memo(function ElementView({
+  item,
+  panelFont,
+  defaults,
+  sample,
+}: {
+  sample?: CanvasSample;
+  item: Item;
+  panelFont?: string;
+  defaults?: Record<string, any>;
+}) {
   const t = useT();
   const kind = kindOf(item);
   const o = {
+    ...pageStyle(defaults),
     ...item.options,
     fontFamily: item.options.fontFamily || defaultElementFont(kind, panelFont),
   } as Item['options'];
@@ -73,9 +107,10 @@ export const ElementView = React.memo(function ElementView({ item, panelFont }: 
   const edges = effectiveEdges(o, kind);
   const shape = kind === 'rect' || kind === 'oval';
   const code = kind === 'barcode' || kind === 'qrcode';
-  const value = String(o.testData || item.printElementType?.data || o.field || o.title || '01');
-  const title = String(o.title ?? item.printElementType?.title ?? '');
-  const field = o.field || item.printElementType?.field;
+  const value = sample?.value || String(o.testData ?? (o.field || o.title || '01'));
+  const source = sample?.src || o.src;
+  const title = String(o.title ?? '');
+  const field = o.field;
   const visual: React.CSSProperties = {
     color,
     width: '100%',
@@ -96,7 +131,7 @@ export const ElementView = React.memo(function ElementView({ item, panelFont }: 
     fontWeight: o.fontWeight,
     fontStyle: o.fontStyle,
     fontFamily: o.fontFamily,
-    lineHeight: pt(o.lineHeight) || '9.75pt',
+    lineHeight: pt(o.lineHeight || Math.max(9.75, ((o.fontSize || 9) * 13) / 12)),
     letterSpacing: pt(o.letterSpacing),
     textAlign: o.textAlign,
     textDecoration: o.textDecoration,
@@ -110,40 +145,22 @@ export const ElementView = React.memo(function ElementView({ item, panelFont }: 
   };
   let content: React.ReactNode;
   if (code) {
-    const correction = (['M', 'L', 'H', 'Q'] as const)[Number(o.qrCodeLevel)] ?? 'M';
-    const line = kind === 'qrcode' ? codeCaptionHeight(o) : 0;
-    content = (
-      <div
-        style={{
-          flex: 1,
-          minHeight: 0,
-          display: 'grid',
-          placeItems: 'center',
-          gridTemplateRows: line ? 'minmax(0, 1fr) ' + pt(line) : '100%',
-          gridTemplateColumns: '100%',
-        }}
-      >
-        {kind === 'qrcode' && o.qrcodeType === 'datamatrix' ? (
-          <DataMatrix value={value} color={color} />
-        ) : kind === 'qrcode' ? (
-          <QRCode
-            value={value.slice(0, 1024)}
-            type="svg"
-            bordered={false}
-            errorLevel={correction}
-            color={color}
-            style={{ width: '100%', height: '100%', padding: 0, border: 'none', borderRadius: 0 }}
-          />
-        ) : (
-          <Barcode value={value.slice(0, 512)} format={o.barcodeMode} />
-        )}
-        {line > 0 && <span style={{ width: '100%', whiteSpace: 'nowrap', lineHeight: pt(line) }}>{value}</span>}
-      </div>
-    );
+    const line = codeCaptionHeight(o);
+    content =
+      kind === 'qrcode' && o.qrcodeType === 'datamatrix' ? (
+        <>
+          <div style={{ flex: 1, minHeight: 0 }}>
+            <DataMatrix value={value} color={color} quiet={o.quietZone} />
+          </div>
+          {line > 0 && <span style={{ lineHeight: pt(line), whiteSpace: 'nowrap', textAlign: 'center' }}>{value}</span>}
+        </>
+      ) : (
+        <CodeView value={value} kind={kind} options={o} />
+      );
   } else if (kind === 'image') {
-    content = /^data:image\/(?:png|gif|webp|jpeg|bmp);base64,/i.test(o.src) ? (
+    content = /^data:image\/(?:png|gif|webp|jpeg|bmp);base64,/i.test(source) ? (
       <img
-        src={o.src}
+        src={source}
         alt={title}
         draggable={false}
         style={{ width: '100%', height: '100%', objectFit: o.fit || 'fill' }}
@@ -151,8 +168,10 @@ export const ElementView = React.memo(function ElementView({ item, panelFont }: 
     ) : (
       <PictureOutlined style={{ margin: 'auto' }} />
     );
+  } else if (sample?.table) {
+    return <TableSample sample={sample} width={o.width} />;
   } else if (table) {
-    const columns = o.columns ?? item.printElementType?.columns;
+    const columns = o.columns;
     const heads = Array.isArray(columns?.[0])
       ? columns[0].filter((c: any) => c && c.checked !== false && c.checked !== 0)
       : [{ title: t(names[kind]) }];
@@ -199,12 +218,18 @@ export const ElementView = React.memo(function ElementView({ item, panelFont }: 
       <span
         style={{
           flexShrink: 0,
-          whiteSpace: o.textContentWrap ? 'nowrap' : 'pre-wrap',
-          textOverflow: o.textContentWrap,
+          whiteSpace: o.textContentWrap && o.textContentWrap !== 'wrap' ? 'pre' : 'pre-wrap',
+          textIndent: pt(o.longTextIndent),
+          textOverflow: o.textContentWrap === 'ellipsis' ? 'ellipsis' : 'clip',
           overflow: 'hidden',
         }}
       >
-        {kind === 'html' ? String(o.content ?? title) : designText(o, title, field)}
+        {sample?.value ??
+          (kind === 'html'
+            ? String(o.content ?? title)
+            : kind === 'longText' && !field && o.dataType !== 'format'
+              ? String(o.testData ?? title)
+              : designText(field && o.testData == null ? { ...o, testData: '{' + field + '}' } : o, title, field))}
       </span>
     );
   }

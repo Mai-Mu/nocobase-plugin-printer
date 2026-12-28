@@ -8,7 +8,7 @@ vi.mock('../../engine/print-css', () => ({ default: '' }));
 vi.mock('../../engine/render-label', () => ({ renderLabel: vi.fn() }));
 
 const t = (key: string) => key;
-const mini = { width: 5, height: 5, printElements: [{ options: { title: 'QR' } }] };
+const mini = { width: 5, height: 5, elements: [{ id: 'a', type: 'text', width: 5, height: 5, value: 'QR' }] };
 const sheet = { ...mini, width: 210, height: 297 };
 const records = Array.from({ length: 6 }, (_, i) => ({ qr: 'Q' + i }));
 const group: PrintGroup = {
@@ -16,7 +16,7 @@ const group: PrintGroup = {
   name: 'Mini',
   category: 'LABEL',
   data: records,
-  template: { template: JSON.stringify({ panels: [mini] }) },
+  template: { schemaVersion: 1, pages: [mini] },
   layout: { ...defaults(mini), enabled: true },
 };
 
@@ -36,7 +36,10 @@ describe('业务打印分组', () => {
       {
         ...group,
         category: 'DOCUMENT',
-        template: { panels: [sheet, { ...sheet, width: 100 }] },
+        template: {
+          schemaVersion: 1,
+          pages: [sheet, { ...sheet, width: 100, elements: [{ ...mini.elements[0], id: 'b' }] }],
+        },
         data: records.slice(0, 2),
       },
       t,
@@ -49,7 +52,7 @@ describe('业务打印分组', () => {
     ]);
   });
   it('按引擎实际页数展开每条记录，重复整组时不重复执行函数', async () => {
-    const [run] = printRuns({ ...group, category: 'DOCUMENT', template: { panels: [sheet] } }, t);
+    const [run] = printRuns({ ...group, category: 'DOCUMENT', template: { schemaVersion: 1, pages: [sheet] } }, t);
     const rows = records.slice(0, 2);
     const source = printJob(run.job.plan, 'batch', rows, 2, t);
     const pages = vi.fn().mockResolvedValueOnce([{}, {}, {}]).mockResolvedValueOnce([{}]);

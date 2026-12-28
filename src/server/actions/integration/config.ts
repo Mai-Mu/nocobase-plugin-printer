@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { Context } from '@nocobase/actions';
 import { withTransaction } from '@orchisky/core';
 import { integrationCode, type Scene } from '../../../common/integration';
+import { isV1 } from '../../../common/template-protocol';
 import { exportDpis } from '../../../common/render';
 import { integrationTables as db, tables } from '../../tables';
 import { readSerialConfig } from '../serial';
@@ -67,8 +68,9 @@ async function readScene(ctx: Context, input: any, code: string, revision: numbe
         archived: false,
         ...(enabled ? { enabled: true, publishedVersion: { $gt: 0 } } : {}),
       },
-      fields: ['code', 'category'],
+      fields: ['code', 'category', 'template'],
     });
+    if (enabled && rows.some((row) => !isV1(row.get('template')))) fail(ctx, 400, 'Template.Version');
     if (
       templateCodes.some((t) => !rows.some((row) => row.get('code') === t)) ||
       ((scope === 'label' || input.serial) && rows.some((row) => row.get('category') !== 'LABEL'))

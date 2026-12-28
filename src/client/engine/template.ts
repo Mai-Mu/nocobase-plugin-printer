@@ -1,9 +1,13 @@
 import Decimal from 'decimal.js';
+import type { TableDefinition } from './table-pages';
 import type { MatrixGraphic } from './matrix-derive';
 import { cleanEdges, defaultElementFont, isColor, safeFont } from './paper-style';
 import { formatDateValue } from './date-derive';
 import { sortDetailRows } from './detail-sort-derive';
 import { readFormatParts } from '../../common/resolve';
+import { type Board, booleanLabels, editAtom, openDesign, pageStyle, saveDesign } from '../../common/design-model';
+import { isPageCounter, templateDependencies, validateTemplate } from '../../common/template-protocol';
+import { TemplateError } from '../../common/template-schema';
 import { pageFormatError, panelOffset } from './page-derive';
 import { boundTextTitle } from './text-derive';
 
@@ -52,16 +56,8 @@ const tableRowBorders = [
   'topBottomBorder',
 ];
 type Translate = (key: string) => string;
-function engine(t: Translate, business = false) {
-  const defaultTableColumns = [
-    [
-      { title: t('Row'), field: 'id' },
-      { title: t('Name'), field: 'name' },
-      { title: t('Gender'), field: 'gender' },
-      { title: t('Quantity'), field: 'count' },
-      { title: t('Amount'), field: 'amount' },
-    ],
-  ];
+export type CanvasSample = { value?: string; src?: string; table?: TableDefinition; rows?: Record<string, string>[] };
+function engine(t: Translate, business = false, designOnly = false) {
   const scriptStyleProperties = new Set([
     'color',
     'backgroundColor',
@@ -104,6 +100,7 @@ function engine(t: Translate, business = false) {
     'tableHeaderLineHeight',
     'tableBodyRowHeight',
     'gridColumnsGutter',
+    'quietZone',
     'lHeight',
   ];
   const booleanOptions = [
@@ -131,7 +128,7 @@ function engine(t: Translate, business = false) {
     barTextMode: ['svg', 'text'],
     fit: ['contain', 'cover', 'fill', 'none', 'scale-down'],
     showInPage: ['none', 'all', 'first', 'last', 'odd', 'even'],
-    unShowInPage: ['first', 'last'],
+    unShowInPage: ['first', 'last', 'odd', 'even'],
     tableBorder: tableBorders,
     tableHeaderBorder: tableRowBorders,
     tableHeaderCellBorder: tableBorders,
@@ -145,7 +142,8 @@ function engine(t: Translate, business = false) {
     tableHeaderFontStyle: ['normal', 'italic', 'oblique'],
     tableHeaderAlign: textAlignment,
     tableHeaderVerticalAlign: verticalAlignment,
-    gridColumnsDirection: ['horizontal'],
+    gridColumnsDirection: ['horizontal', 'vertical'],
+    upperCase: ['1', '2'],
   };
 
   function isRecord(value) {
@@ -171,47 +169,19 @@ function engine(t: Translate, business = false) {
     return Number.isSafeInteger(number) && number > 0 ? number : undefined;
   }
 
-  function elementId(element) {
-    return typeof element.tid === 'string' ? element.tid.replace(/^defaultModule\./, '') : '';
-  }
-
-  function elementField(element) {
-    return element.options.field || element.printElementType?.field || (elementId(element) === 'table' ? 'table' : '');
-  }
-
-  function parseTemplate(input) {
+  const elementField = (element: any) => element.options.field;
+  function parseTemplate(input: string) {
     const source = parseJSON(input, t('Template'));
-    const wrapped =
-      isRecord(source) && !Array.isArray(source.panels) && Object.prototype.hasOwnProperty.call(source, 'template');
-    const template = wrapped
-      ? typeof source.template === 'string'
-        ? parseJSON(source.template, t('Template contents'))
-        : source.template
-      : source;
-
-    if (!isRecord(template) || !Array.isArray(template.panels) || template.panels.length === 0) {
-      throw new Error(t('Provide at least one panel in panels'));
+    try {
+      return { template: openDesign(source), source };
+    } catch (error) {
+      if (error instanceof TemplateError) throw new Error(error.path + ' · ' + t(error.reason));
+      throw error;
     }
-
-    template.panels.forEach((panel, index) => {
-      const label = `${t('Panel')} ${index + 1}`;
-      if (!isRecord(panel) || !Array.isArray(panel.printElements)) {
-        throw new Error(`${label} ${t('Missing printElements array')}`);
-      }
-      if (!(optionalNumber(panel.width) > 0 && optionalNumber(panel.height) > 0)) {
-        throw new Error(`${label} ${t('Width and height must be positive millimetre values')}`);
-      }
-      for (const element of panel.printElements) {
-        if (!isRecord(element) || !isRecord(element.options))
-          throw new Error(`${label} ${t('Missing element options')}`);
-      }
-    });
-
-    return { template, wrapped, source };
   }
 
-  function serializeTemplate(source) {
-    return JSON.stringify(source, null, ' ').replace(/,\n */g, ', ').replace(/\n */g, '');
+  function serializeTemplate(source: unknown) {
+    return JSON.stringify(validateTemplate(source));
   }
 
   function parsePrintRows(input) {
@@ -238,25 +208,15 @@ function engine(t: Translate, business = false) {
   }
 
   function describeTemplate(template) {
-    const fields = new Set<string>();
-    let elementCount = 0;
-    for (const panel of template.panels) {
-      elementCount += panel.printElements.length;
-      for (const element of panel.printElements) {
-        const { options } = element;
-        const parts = formatParts(options);
-        if (parts.length) {
-          for (const part of parts) {
-            if (part.type === 'field' && typeof part.field === 'string' && part.field) fields.add(part.field);
-          }
-        } else {
-          const field = elementField(element);
-          if (typeof field === 'string' && field) fields.add(field);
-        }
-      }
-    }
-    const { width, height } = template.panels[0];
-    return { width: Number(width), height: Number(height), elementCount, fields: [...fields] };
+    const spec = template.boards ? saveDesign(template) : template;
+    const { width, height } = spec.pages[0];
+    const { templateFields: fields } = templateDependencies(spec);
+    return {
+      width,
+      height,
+      elementCount: openDesign(spec).boards.reduce((total, p) => total + p.items.length, 0),
+      fields,
+    };
   }
 
   function readField(data, field) {
@@ -281,41 +241,70 @@ function engine(t: Translate, business = false) {
   }
 
   async function formatValue(value, spec) {
-    if (spec.dataType === 'datetime') return formatDateValue(value, spec, t);
+    if (spec.dataType === 'datetime')
+      return formatDateValue(value, designOnly ? { ...spec, dateScript: undefined } : spec, t);
     if (spec.dataType === 'number' && value !== '' && value != null && spec.format != null && spec.format !== '') {
       const precision = Number(spec.format);
       if (!Number.isInteger(precision) || precision < 0 || precision > 12 || !Number.isFinite(Number(value)))
         throw new Error(t('Column.InvalidNumber'));
       return new Decimal(String(value).trim()).toFixed(precision);
     }
-    if (spec.dataType === 'boolean' && spec.format) {
-      const [on, off] = textValue(spec.format).split(':');
-      if (on && off) return [true, 1, 'true', '1'].includes(value) ? on : off;
+    if (spec.dataType === 'boolean') {
+      const [on, off] = booleanLabels(spec);
+      return [true, 1, 'true', '1'].includes(value) ? on : off;
     }
     return textValue(value);
   }
 
-  async function formattedPart(part, data) {
-    if (part.type === 'string') return textValue(part.value);
-    const input = readField(data, part.field);
-    const value = await formatValue(input ?? '', part);
-    if (part.dataType === 'boolean' && String(part.format).split(':').slice(0, 2).filter(Boolean).length === 2)
-      return value;
-    const start = Number(part.start) || 0;
-    const length = Number(part.length) || 0;
-    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(length) || length > 65536)
+  function sliceText(value: string, part: any) {
+    const start = part.start ?? 0,
+      length = part.length ?? 0;
+    if (![start, length, part.padStart ?? 0].every((n) => Number.isSafeInteger(n) && Math.abs(n) <= 65536))
       throw new Error(t('截取长度或起始位置无效'));
-    // 起点从 0 开始，允许负数从尾部取；指定正长度后才截断并在左侧补零。
-    return length > 0 ? value.slice(start, start + length).padStart(length, '0') : value.slice(start);
+    if (!start && !length && !part.padStart) return value;
+    const chars = Array.from(value);
+    const tail = chars.slice(start);
+    const piece = (length > 0 ? tail.slice(0, length) : tail).join('');
+    return part.padStart ? '0'.repeat(Math.max(0, part.padStart - Array.from(piece).length)) + piece : piece;
   }
 
-  function escapeHTML(value) {
-    return value
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#39;');
+  // 变量按记录和画板缓存。页码仅保留计数标记，排完全部纸页后写入独立文本节点。
+  function expressionReader(inputData, variables, samples) {
+    type Segment = string | { system: string };
+    const memo = new Map<string, Segment[]>();
+    const active = new Set<string>();
+    async function evaluate(parts: any[]): Promise<Segment[]> {
+      const values: Segment[] = [];
+      let size = 0;
+      for (const part of parts) {
+        if (part.type === 'var') {
+          const name = part.var;
+          if (active.has(name) || !Object.prototype.hasOwnProperty.call(variables ?? {}, name))
+            throw new Error(t('Template.Variable'));
+          if (!memo.has(name)) {
+            active.add(name);
+            const raw = variables[name];
+            memo.set(name, await evaluate((Array.isArray(raw) ? raw : [raw]).map(editAtom)));
+            active.delete(name);
+          }
+          for (const segment of memo.get(name)) {
+            values.push(segment);
+            size += typeof segment === 'string' ? segment.length : 1;
+          }
+        } else if (part.type === 'system' && isPageCounter(part.system)) {
+          values.push({ system: part.system });
+        } else {
+          const input = readField(samples ?? inputData, part.type === 'system' ? part.system : part.field);
+          const value =
+            part.type === 'string' ? textValue(part.value) : sliceText(await formatValue(input ?? '', part), part);
+          values.push(value);
+          size += value.length;
+        }
+        if (size > 8 * 1024 * 1024 || values.length > 8192) throw new Error(t('Template.VariableLimit'));
+      }
+      return values;
+    }
+    return evaluate;
   }
 
   function safeElementOptions(original) {
@@ -363,14 +352,10 @@ function engine(t: Translate, business = false) {
     return value;
   }
 
-  function hookSource(element, key) {
-    return Object.prototype.hasOwnProperty.call(element.options, key)
-      ? element.options[key]
-      : element.printElementType?.[key];
-  }
+  const hookSource = (element: any, key: string) => element.options[key];
 
   async function executeHook(source, name, parameters, args) {
-    if (source == null || (typeof source === 'string' && !source.trim())) return null;
+    if (designOnly || source == null || (typeof source === 'string' && !source.trim())) return null;
     if (typeof source !== 'string') throw new Error(`${name} ${t('Expected source code as text')}`);
     try {
       const { runLabelFunction } = await import('./label-functions');
@@ -429,9 +414,8 @@ function engine(t: Translate, business = false) {
   }
 
   async function prepareTable(element, options, rows, renderedData, key) {
-    const { options: original, printElementType } = element;
-    const defaultColumns = elementId(element) === 'table' ? defaultTableColumns : [[{}, {}]];
-    const columnRows = original.columns ?? printElementType?.columns ?? defaultColumns;
+    const original = element.options;
+    const columnRows = original.columns;
     if (
       !Array.isArray(columnRows) ||
       !columnRows.length ||
@@ -455,7 +439,7 @@ function engine(t: Translate, business = false) {
         if (column.checked !== false && column.checked !== 0)
           fieldBindings.push({ columnId, column, field: column.field, cellType, showCodeTitle });
         return {
-          title: escapeHTML(textValue(column.title)),
+          title: textValue(column.title),
           field: cellType === 'sequence' || (typeof column.field === 'string' && column.field) ? columnId : undefined,
           columnId,
           width: columnWidth > 0 ? columnWidth : 100,
@@ -466,10 +450,9 @@ function engine(t: Translate, business = false) {
           align: textAlignment.includes(column.align) ? column.align : undefined,
           halign: textAlignment.includes(column.halign) ? column.halign : undefined,
           vAlign: verticalAlignment.includes(column.vAlign) ? column.vAlign : undefined,
-          // 序号也走单元格函数，避免排版引擎在写入单元格时又改回原值。
-          // Data Matrix 由插件在分页量高前绘制，避免 HiPrint 按 QR Code 再编码一次。
-          tableTextType: cellType === 'sequence' || matrix ? 'text' : cellType,
-          tableColumnHeight: positiveInteger(column.tableColumnHeight),
+          tableTextType: cellType,
+          tableQRCodeType: matrix ? 'datamatrix' : 'qrcode',
+          tableColumnHeight: optionalNumber(column.tableColumnHeight),
           tableBarcodeMode:
             typeof column.tableBarcodeMode === 'string' && /^[a-z0-9_]+$/i.test(column.tableBarcodeMode)
               ? column.tableBarcodeMode
@@ -479,7 +462,7 @@ function engine(t: Translate, business = false) {
             : undefined,
           showCodeTitle,
           tableSummary: tableSummaryTypes.has(column.tableSummary) ? column.tableSummary : undefined,
-          tableSummaryText: escapeHTML(textValue(column.tableSummaryText)),
+          tableSummaryText: textValue(column.tableSummaryText),
           tableSummaryTitle: column.tableSummaryTitle !== false,
           tableSummaryAlign: textAlignment.includes(column.tableSummaryAlign) ? column.tableSummaryAlign : undefined,
           tableSummaryColspan: positiveInteger(column.tableSummaryColspan),
@@ -503,84 +486,107 @@ function engine(t: Translate, business = false) {
     let lastYield = performance.now();
     // 先执行整表函数，再按列原始值排序，序号、单元格函数、分页和小计共用打印顺序。
     const orderedRows = sortDetailRows(rows, columnRows, readField);
-    for (const [index, row] of orderedRows.entries()) {
+    // 分组键使用单元格最终显示值。先生成数据列，分组完成后按打印位置计算序号，函数只执行一次。
+    const groupFields = (original.groupFields || [])
+      .map((field: string) => fieldBindings.find((b) => b.field === field && b.cellType !== 'sequence')?.columnId)
+      .filter(Boolean);
+    const groups = new Map<string, number[]>();
+    const sequences = fieldBindings.filter((b) => b.cellType === 'sequence');
+    const values = fieldBindings.filter((b) => b.cellType !== 'sequence');
+    async function computeCell(index: number, { column, columnId, field, cellType }, sequence?: number) {
+      const row = orderedRows[index];
+      const cells = renderedData[key][index],
+        originals = rawRows[index],
+        cellStyles = styles[index];
+      try {
+        const raw = cellType === 'sequence' ? sequence : readField(row, field);
+        if (tableSummaryTypes.has(column.tableSummary)) {
+          if (
+            ['sum', 'avg', 'min', 'max'].includes(column.tableSummary) &&
+            raw != null &&
+            String(raw).trim() !== '' &&
+            (!['string', 'number'].includes(typeof raw) || !Number.isFinite(Number(raw)))
+          )
+            throw new Error(t('Column.InvalidNumber'));
+          originals[columnId] = raw;
+        }
+        let display =
+          column.dataType && cellType !== 'sequence' && cellType !== 'image' ? await formatValue(raw, column) : raw;
+        if (
+          cellType !== 'sequence' &&
+          cellType !== 'image' &&
+          (column.start != null || column.length || column.padStart)
+        )
+          display = sliceText(textValue(display), column);
+        if (column.cellFormatter || column.cellStyler) {
+          const names = ['value', 'row', 'index', 'display', 'target'];
+          const style = {};
+          const formatter = await executeHook(column.cellFormatter, t('Column.Formatter'), names, [
+            raw,
+            row,
+            index,
+            display,
+            null,
+          ]);
+          if (formatter) {
+            display = formatter.value;
+            applyScriptStyle(style, formatter.css);
+          }
+          const styler = await executeHook(column.cellStyler, t('Column.Styler'), names, [
+            raw,
+            row,
+            index,
+            display,
+            null,
+          ]);
+          applyScriptStyle(style, styler?.css);
+          applyScriptStyle(style, styler?.value);
+          if (Object.keys(style).length) cellStyles[columnId] = style;
+        }
+        const value = changeCase(textValue(display), column.upperCase);
+        if (cellType === 'image') cells[columnId] = imageSource(value);
+        else if (cellType === 'qrcode' && column.tableQRCodeType === 'datamatrix') {
+          const { encodeMatrix } = await import('./matrix-derive');
+          (matrices[index] ??= {})[columnId] = encodeMatrix(value, t);
+          cells[columnId] = value;
+        } else if (codeTypes.has(cellType)) {
+          if (!value.trim()) throw new Error(t('Print.MissingCode'));
+          cells[columnId] = value;
+        } else cells[columnId] = value;
+      } catch (error) {
+        throw new Error(
+          `${t('Print.DetailRow')} ${index + 1} · ${column.title || field || columnId} · ${error.message}`,
+        );
+      }
+    }
+    for (let index = 0; index < orderedRows.length; index++) {
       if (index > 0 && performance.now() - lastYield >= 16) {
         await new Promise((resolve) => setTimeout(resolve, 0));
         lastYield = performance.now();
       }
       const cells = {};
-      const originals = {};
-      const cellStyles = {};
-      for (const { column, columnId, field, cellType, showCodeTitle } of fieldBindings) {
-        try {
-          const raw = cellType === 'sequence' ? index + 1 : readField(row, field);
-          if (tableSummaryTypes.has(column.tableSummary)) {
-            if (
-              ['sum', 'avg', 'min', 'max'].includes(column.tableSummary) &&
-              raw != null &&
-              String(raw).trim() !== '' &&
-              (!['string', 'number'].includes(typeof raw) || !Number.isFinite(Number(raw)))
-            )
-              throw new Error(t('Column.InvalidNumber'));
-            originals[columnId] = raw;
-          }
-          let display =
-            column.dataType && cellType !== 'sequence' && cellType !== 'image' ? await formatValue(raw, column) : raw;
-          if (column.cellFormatter || column.cellStyler) {
-            const names = ['value', 'row', 'index', 'display', 'target'];
-            const style = {};
-            const formatter = await executeHook(column.cellFormatter, t('Column.Formatter'), names, [
-              raw,
-              row,
-              index,
-              display,
-              null,
-            ]);
-            if (formatter) {
-              display = formatter.value;
-              applyScriptStyle(style, formatter.css);
-            }
-            const styler = await executeHook(column.cellStyler, t('Column.Styler'), names, [
-              raw,
-              row,
-              index,
-              display,
-              null,
-            ]);
-            applyScriptStyle(style, styler?.css);
-            applyScriptStyle(style, styler?.value);
-            if (Object.keys(style).length) cellStyles[columnId] = style;
-          }
-          const value = textValue(display);
-          if (cellType === 'image') cells[columnId] = imageSource(value);
-          else if (cellType === 'qrcode' && column.tableQRCodeType === 'datamatrix') {
-            const { encodeMatrix } = await import('./matrix-derive');
-            (matrices[index] ??= {})[columnId] = encodeMatrix(value, t);
-            cells[columnId] = escapeHTML(value);
-          } else if (codeTypes.has(cellType)) {
-            if (!value.trim()) throw new Error(t('Print.MissingCode'));
-            if (showCodeTitle && /[<&]/.test(value))
-              throw new Error(t('When showing code text, remove < and & from the value'));
-            cells[columnId] = value;
-          } else cells[columnId] = escapeHTML(value);
-        } catch (error) {
-          throw new Error(
-            `${t('Print.DetailRow')} ${index + 1} · ${column.title || field || columnId} · ${error.message}`,
-          );
-        }
-      }
       renderedData[key].push(cells);
-      rawRows.push(originals);
-      styles.push(cellStyles);
+      rawRows.push({});
+      styles.push({});
+      for (const binding of values) await computeCell(index, binding);
+      const id = JSON.stringify(groupFields.map((k: string) => cells[k]));
+      if (!groups.has(id)) groups.set(id, []);
+      groups.get(id).push(index);
     }
-    const grouping = original.groupFields ?? printElementType?.groupFields;
-    const groupFields = Array.isArray(grouping)
-      ? grouping.map((field) => fieldBindings.find((binding) => binding.field === field)?.columnId).filter(Boolean)
-      : undefined;
-    if (groupFields?.length) renderedData[key].forEach((row, i) => (row.printerRowIndex = i));
+    const order: number[] = [];
+    for (const rows of groups.values()) {
+      for (const [n, index] of rows.entries()) {
+        const sequence = original.groupSequenceContinue ? order.length + 1 : n + 1;
+        order.push(index);
+        for (const binding of sequences) await computeCell(index, binding, sequence);
+      }
+    }
     return {
-      printElementType: { type: 'table', columns, groupFields, editable: false },
+      type: 'table',
+      columns,
+      groupFields,
       tableData: {
+        order,
         rawRows,
         styles,
         matrices,
@@ -598,8 +604,8 @@ function engine(t: Translate, business = false) {
       const o = element.options;
       const field = elementField(element);
       if (!field || o.testData == null || o.testData === '' || o.dataType === 'format') continue;
-      const type = element.printElementType?.type || elementId(element);
-      if (!['text', 'customText', 'longText'].includes(type) || codeTypes.has(o.textType)) continue;
+      const type = element.type;
+      if (!['text', 'customText', 'longText'].includes(type)) continue;
       if (!Object.prototype.hasOwnProperty.call(values, field)) values[field] = o.testData;
       // 同一个字段有不同测试值时不猜测，留给用户填写样例数据。
       else if (values[field] !== o.testData) values[field] = undefined;
@@ -607,176 +613,183 @@ function engine(t: Translate, business = false) {
     return values;
   }
 
-  async function prepareElement(element, inputData, renderedData, key, samples) {
+  function changeCase(s: string, mode: any) {
+    return String(mode) === '1' ? s.toUpperCase() : String(mode) === '2' ? s.toLowerCase() : s;
+  }
+
+  async function prepareElement(element, inputData, renderedData, key, samples, evaluate) {
     const original = element.options;
-    const elementType = element.printElementType || {};
-    const rawType = elementType.type || elementId(element);
+    const rawType = element.type;
     const type = Object.prototype.hasOwnProperty.call(typeAliases, rawType) ? typeAliases[rawType] : rawType;
-    if (!elementTypes.has(type)) throw new Error(`${t('Unsupported element type')} ${type || t('unknown')}`);
+    if (!elementTypes.has(type)) throw new Error(t('Unsupported element type') + ' ' + String(type));
     const options = safeElementOptions(original);
     const field = elementField(element);
-    const title = textValue(original.title ?? elementType.title);
+    const title = textValue(original.title);
     if (type === 'table') {
       const rows = await evaluateElementHooks(element, type, title, tableRows(element, inputData), inputData, options);
-      return prepareTable(element, options, rows, renderedData, key);
+      return prepareTable(
+        element,
+        options,
+        designOnly && Array.isArray(rows) ? rows.slice(0, Math.min(original.gridColumns || 1, 64)) : rows,
+        renderedData,
+        key,
+      );
     }
     const parts = formatParts(original);
+    let segments;
     async function valueForField(fallback, sample?: unknown) {
       if (parts.length) {
-        const values = [];
-        for (const part of parts) values.push(await formattedPart(part, samples ?? inputData));
-        return values.join('');
+        const result = await evaluate(parts);
+        if (result.some((v) => typeof v !== 'string')) segments = result;
+        return result.map((v) => (typeof v === 'string' ? v : '1')).join('');
       }
       if (!field) return fallback ?? '';
-      const input = readField(inputData, field);
-      // 只在完全没有样例数据的试印中使用测试值，不能与业务数据混用。
-      const value = (samples ? sample : input) ?? '';
-      return !original.dataType || original.dataType === 'format' ? value : formatValue(value, original);
+      const value = (samples ? sample : readField(inputData, field)) ?? '';
+      const display = !original.dataType || original.dataType === 'format' ? value : await formatValue(value, original);
+      return original.start != null || original.length || original.padStart
+        ? sliceText(textValue(display), original)
+        : display;
     }
     if (type === 'image') {
-      const value = await valueForField(original.src ?? elementType.data);
+      const value = await valueForField(original.src, original.src);
       options.src = imageSource(await evaluateElementHooks(element, type, title, value, inputData, options));
-      return { printElementType: { type }, options };
+      return { type, options };
     }
-    if (type === 'html') {
-      const value = await valueForField(original.content ?? original.title);
-      const content = escapeHTML(
-        textValue(await evaluateElementHooks(element, type, title, value, inputData, options)),
-      );
-      options.content = `<div style="white-space: pre-wrap;">${content}</div>`;
-      return { printElementType: { type }, options };
+    const code = codeTypes.has(type);
+    if (!['text', 'longText', 'html'].includes(type) && !code) {
+      if (original.styler || original.formatter)
+        await evaluateElementHooks(element, type, title, '', inputData, options);
+      return { type, options };
     }
-    const subtype = codeTypes.has(type) ? type : original.textType || 'text';
-    if (type !== 'text' && type !== 'longText' && !codeTypes.has(type)) return { printElementType: { type }, options };
-    if (subtype !== 'text' && !codeTypes.has(subtype)) throw new Error(`${t('Unsupported text type')} ${subtype}`);
-    options.textType = subtype;
-    options.title = escapeHTML(title);
-
-    const bound = field || parts.length || codeTypes.has(subtype);
     const fallback =
-      codeTypes.has(subtype) || type === 'longText' ? (original.testData ?? elementType.data ?? title) : title;
-    const input = await valueForField(fallback, original.testData);
-    const value = textValue(await evaluateElementHooks(element, type, title, input, inputData, options));
-
-    if (subtype === 'qrcode' && original.qrcodeType === 'datamatrix') {
-      const { encodeMatrix } = await import('./matrix-derive');
-      options.field = key;
-      options.qrcodeType = 'datamatrix';
-      renderedData[key] = value;
-      return { printElementType: { type: 'text', title: options.title }, options, matrix: encodeMatrix(value, t) };
-    }
-
+      type === 'html'
+        ? (original.content ?? title)
+        : code || type === 'longText'
+          ? (original.testData ?? title)
+          : title;
+    const input = await valueForField(fallback, type === 'html' ? original.content : original.testData);
+    const value = changeCase(
+      textValue(await evaluateElementHooks(element, type, title, input, inputData, options)),
+      original.upperCase,
+    );
+    if (segments) segments = segments.map((s) => (typeof s === 'string' ? changeCase(s, original.upperCase) : s));
+    const bound = field || parts.length || code;
+    const showTitle = bound && !options.hideTitle && type !== 'html' && !code;
+    options.title = showTitle ? boundTextTitle(title) : title;
     if (bound) {
       options.field = key;
-      if (codeTypes.has(subtype)) {
-        if (!options.hideTitle && /[<&]/.test(value))
-          throw new Error(t('When showing code text, remove < and & from the value'));
-        renderedData[key] = value;
-      } else {
-        if (!options.hideTitle) options.title = escapeHTML(boundTextTitle(title));
-        renderedData[key] = escapeHTML(value);
+      renderedData[key] = value;
+    } else options.title = value;
+    const prefix = showTitle && options.title ? options.title + '：' : '';
+    if (code) {
+      if (!designOnly && type === 'qrcode' && original.qrcodeType === 'datamatrix') {
+        const { encodeMatrix } = await import('./matrix-derive');
+        options.qrcodeType = 'datamatrix';
+        return { type, options, value, matrix: encodeMatrix(value, t, original.quietZone) };
       }
-    } else {
-      options.title = escapeHTML(value);
     }
-
-    return { printElementType: { type: type === 'longText' ? type : 'text', title: options.title }, options };
-  }
-
-  function safeWatermarkOptions(original) {
-    if (!isRecord(original)) return undefined;
-    const { content, fillStyle, fontSize, fontFamily, timestamp, format } = original;
-    const options: Record<string, any> = {};
-    if (typeof content === 'string') options.content = content;
-    if (isColor(fillStyle)) options.fillStyle = fillStyle;
-    if (typeof fontSize === 'string' && /^\d+(?:\.\d+)?px$/.test(fontSize)) options.fontSize = fontSize;
-    if (safeFont(fontFamily)) options.fontFamily = fontFamily;
-    if (typeof timestamp === 'boolean') options.timestamp = timestamp;
-    if (typeof format === 'string' && /^[YMDHhms:\s-]+$/.test(format)) options.format = format;
-    for (const name of ['width', 'height']) {
-      const dimension = positiveInteger(original[name]);
-      if (dimension <= 800) options[name] = dimension;
-    }
-    for (const name of ['rotate', 'zIndex']) {
-      const value = optionalNumber(original[name]);
-      if (value !== undefined) options[name] = value;
-    }
-    return options;
-  }
-
-  function safePanelLayout(original) {
-    if (!isRecord(original) || !['row', 'column'].includes(original.layoutType)) return undefined;
-    return {
-      layoutType: original.layoutType,
-      layoutRowGap: optionalNumber(original.layoutRowGap),
-      layoutColumnGap: optionalNumber(original.layoutColumnGap),
-    };
+    return { type, options, value: prefix + value, segments: segments && [prefix, ...segments] };
   }
 
   function safePaperNumberFormat(value) {
     if (value == null || value === '') return undefined;
     const issue = pageFormatError(value);
     if (issue) throw new Error(t(issue));
-    return escapeHTML(value);
+    return value;
   }
 
-  async function preparePreview(template, data) {
+  async function preparePreview(design, data) {
     const printData: Record<string, any> = {};
-    const panels = [];
-    for (const [panelIndex, panel] of template.panels.entries()) {
-      const printElements = [];
-      const samples = !business && !Object.keys(data).length ? panelSamples(panel.printElements) : undefined;
-      for (const [index, element] of panel.printElements.entries()) {
+    const boards = [];
+    for (const [panelIndex, panel] of design.boards.entries()) {
+      const items = [];
+      const samples = !business && !Object.keys(data).length ? panelSamples(panel.items) : undefined;
+      const evaluate = expressionReader(data, panel.variables, samples);
+      const defaults = pageStyle(panel.textStyle);
+      for (const [index, element] of panel.items.entries()) {
         try {
-          const prepared = await prepareElement(element, data, printData, `preview_${panelIndex}_${index}`, samples);
-          const { options, printElementType } = prepared;
+          const item = { ...element, options: { ...defaults, ...element.options } };
+          const prepared = await prepareElement(
+            item,
+            data,
+            printData,
+            'preview_' + panelIndex + '_' + index,
+            samples,
+            evaluate,
+          );
+          const { options, type } = prepared;
           if (!options.fontFamily) {
-            if (options.textType === 'text')
-              options.fontFamily = defaultElementFont(printElementType.type, panel.fontFamily);
-            else if (printElementType.type === 'table' && safeFont(panel.fontFamily))
-              options.fontFamily = panel.fontFamily;
+            if (type === 'text' || type === 'longText' || type === 'html')
+              options.fontFamily = defaultElementFont(type, panel.fontFamily);
+            else if (safeFont(panel.fontFamily)) options.fontFamily = panel.fontFamily;
           }
-          printElements.push(prepared);
+          items.push({ ...prepared, id: element.id, region: element.region, gap: element.gap });
         } catch (error) {
-          throw new Error(`${t('Panel')} ${panelIndex + 1} · ${t('Element')} ${index + 1} · ${error.message}`);
+          throw new Error(
+            t('Panel') + ' ' + (panelIndex + 1) + ' · ' + t('Element') + ' ' + (index + 1) + ' · ' + error.message,
+          );
         }
       }
       const { x, y } = panelOffset(panel);
-      panels.push({
-        name: panelIndex + 1,
-        index: panelIndex,
-        width: Number(panel.width),
-        height: Number(panel.height),
-        paperType: /^(?:A[0-9]|B[0-9]|Letter|Legal)$/.test(panel.paperType) ? panel.paperType : undefined,
-        paperHeader: optionalNumber(panel.paperHeader),
-        paperFooter: optionalNumber(panel.paperFooter),
-        firstPaperFooter: optionalNumber(panel.firstPaperFooter),
-        evenPaperFooter: optionalNumber(panel.evenPaperFooter),
-        oddPaperFooter: optionalNumber(panel.oddPaperFooter),
-        lastPaperFooter: optionalNumber(panel.lastPaperFooter),
-        paperNumberDisabled: panel.paperNumberDisabled === true,
-        paperNumberContinue: panel.paperNumberContinue !== false,
-        paperNumberTop: optionalNumber(panel.paperNumberTop),
-        paperNumberLeft: optionalNumber(panel.paperNumberLeft),
-        paperNumberFormat: safePaperNumberFormat(panel.paperNumberFormat),
+      const { variables: _variables, items: _items, ...paper } = panel;
+      boards.push({
+        ...paper,
         leftOffset: x,
         topOffset: y,
-        fontFamily: safeFont(panel.fontFamily),
-        orient: [1, 2].includes(Number(panel.orient)) ? Number(panel.orient) : undefined,
-        rotate: optionalNumber(panel.rotate),
-        panelPaperRule: ['odd', 'even'].includes(panel.panelPaperRule) ? panel.panelPaperRule : undefined,
-        panelPageRule: panel.panelPageRule === 'none' ? 'none' : undefined,
-        panelLayoutOptions: safePanelLayout(panel.panelLayoutOptions),
-        watermarkOptions: safeWatermarkOptions(panel.watermarkOptions),
-        printElements,
+        paperNumberFormat: safePaperNumberFormat(panel.paperNumberFormat),
+        items,
       });
     }
-    return { template: { panels }, data: printData };
+    return { template: { boards }, data: printData };
   }
-  return { parseTemplate, serializeTemplate, parsePrintRows, parsePrintData, preparePreview, describeTemplate };
+  // 画布显示样例的第一条记录。不加载用户脚本，表格每栏仅取一行，单个未完成的组件不影响其他组件。
+  async function canvasSamples(board: Board, text: string) {
+    const samples = new Map<string, CanvasSample>();
+    if (!text) return samples;
+    let data: Record<string, unknown>;
+    try {
+      data = parsePrintData(text);
+    } catch {
+      return samples;
+    }
+    const evaluate = expressionReader(data, board.variables, undefined);
+    for (const element of board.items) {
+      const o = element.options;
+      if (!o.field && o.dataType !== 'format' && !o.columns) continue;
+      const output: Record<string, any> = {};
+      try {
+        const item = await prepareElement(
+          { ...element, options: { ...pageStyle(board.textStyle), ...o } },
+          data,
+          output,
+          'sample',
+          undefined,
+          evaluate,
+        );
+        samples.set(element.id, {
+          value: 'value' in item ? item.value : undefined,
+          src: item.options.src,
+          ...(o.columns && { table: item as TableDefinition, rows: output.sample }),
+        });
+      } catch {
+        /* 尚未完成的绑定仍然显示字段结构。 */
+      }
+    }
+    return samples;
+  }
+  return {
+    parseTemplate,
+    serializeTemplate,
+    parsePrintRows,
+    parsePrintData,
+    preparePreview,
+    describeTemplate,
+    canvasSamples,
+  };
 }
 const passthrough = (key: string) => key;
 const defaultEngine = engine(passthrough);
+export const canvasSamples = engine(passthrough, false, true).canvasSamples;
 export const { serializeTemplate, describeTemplate } = defaultEngine;
 export const parseTemplate = (text: string, t?: Translate) => (t ? engine(t) : defaultEngine).parseTemplate(text);
 export const parsePrintRows = (text: string, t?: Translate) => (t ? engine(t) : defaultEngine).parsePrintRows(text);

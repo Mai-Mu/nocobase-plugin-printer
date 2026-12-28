@@ -73,11 +73,10 @@ export default function Editor({ api, initial, onBack, settings, collections }: 
   );
   const [name, setName] = useState(initial.name);
   const [editingName, setEditingName] = useState<string>();
-  const [source, setSource] = useState(initial.source);
   const [template, setTemplate] = useState(() => initial.parsedTemplate ?? unpack(initial.source, t));
   const [layoutLocked, setLayoutLocked] = useState(false);
   const [index, setIndex] = useState(0);
-  const panel = template.panels[index] ?? template.panels[0];
+  const panel = template.boards[index] ?? template.boards[0];
   const [data, setData] = useState(initial.data);
   const [printMode, setPrintMode] = useState<PrintMode>();
   const [printer, setPrinter] = useState<typeof import('../print')>();
@@ -89,7 +88,7 @@ export default function Editor({ api, initial, onBack, settings, collections }: 
   const [modal, modalHolder] = Modal.useModal();
   const [toast, toastHolder] = message.useMessage();
   const input = useRef<HTMLInputElement>(null);
-  const result = useMemo(() => pack(source, template), [source, template]);
+  const result = useMemo(() => pack(template), [template]);
   // 设置单独保存。只有保存或重新载入版式时才更新画布的比较基准。
   const content = useMemo(() => JSON.stringify(result), [result]);
   const [savedContent, setSavedContent] = useState(content);
@@ -102,8 +101,7 @@ export default function Editor({ api, initial, onBack, settings, collections }: 
   const tint = busy ? ut.processWeak : unsaved ? ut.dangerWeak : ut.successWeak;
   const actionStyle = { fontSize: 15, height: 34, paddingInline: 10 };
   const canJoin = config.category !== 'DOCUMENT';
-  // 仅首次发布前允许导入旧包装的拼版。恢复历史版式不能重新启用旧底纸。
-  const layout = record?.layout ?? (published || source.panels ? undefined : source.options);
+  const layout = record?.layout;
   const resolvedLayout = loadLayout(
     { width: Number(panel.width), height: Number(panel.height) },
     canJoin ? layout : undefined,
@@ -133,10 +131,9 @@ export default function Editor({ api, initial, onBack, settings, collections }: 
     const design = replace ? unpack(saved.template, t) : template;
     setRecord(saved);
     setName(saved.name);
-    setSavedContent(replace ? JSON.stringify(pack(saved.template, design)) : content);
+    setSavedContent(replace ? JSON.stringify(pack(design)) : content);
     if (replace) {
       setEditingName(undefined);
-      setSource(saved.template);
       setTemplate(design);
       setIndex(0);
       setData(exampleData(design));
@@ -205,8 +202,6 @@ export default function Editor({ api, initial, onBack, settings, collections }: 
         version: record?.version,
         name: name.trim(),
         template: result,
-        // 旧版 JSON 的拼版在 options 中。业务打印只读取共享拼版，首次发布时一并转成现行结构。
-        ...(release && !published && !record?.layout && joined ? { layout: resolvedLayout } : {}),
         ...(newLayout ? { layout: newLayout, panelIndex: index } : {}),
       };
       const saved = release
@@ -270,7 +265,7 @@ export default function Editor({ api, initial, onBack, settings, collections }: 
     }
   }
 
-  // 设计画布不依赖 HiPrint 排版引擎。分块加载失败时保留当前草稿，可再次点击重试。
+  // 按需加载试印排版器。分块加载失败时保留当前草稿，可再次点击重试。
   async function openPrint(mode: PrintMode) {
     if (printMode) return;
     setPrintMode(mode);
@@ -310,16 +305,15 @@ export default function Editor({ api, initial, onBack, settings, collections }: 
   function handleTemplateText(action: 'copy' | 'download' | 'apply') {
     if (layoutLocked && action === 'apply') return;
     try {
-      // 复制和下载读取当前草稿，不先应用到画布，保留包装记录和函数内的换行。
+      // 复制和下载读取当前草稿，不先应用到画布，保留函数源码和原有换行。
       const parsed = parseTemplate(editing, t);
       if (action === 'apply') {
-        setSource(parsed.source);
         setTemplate(parsed.template);
         setIndex(0);
         closeDialog();
         return;
       }
-      const text = serializeTemplate(pack(parsed.source, parsed.template));
+      const text = serializeTemplate(parsed.source);
       if (action === 'download') return download(text);
       if (copy(text)) toast.success(t('Copied'));
       else toast.error(t('Copy failed'));
@@ -540,6 +534,7 @@ export default function Editor({ api, initial, onBack, settings, collections }: 
           }
         />
         <Designer
+          sampleData={data}
           key={revision}
           template={template}
           layoutLocked={layoutLocked}
@@ -596,7 +591,7 @@ export default function Editor({ api, initial, onBack, settings, collections }: 
           enabled={config.enabled}
           published={published}
           restoredFrom={record?.restoredFrom}
-          panels={template.panels}
+          panels={template.boards}
           layout={resolvedLayout}
           busy={busy}
           onTrial={() => openPrint('trial')}
@@ -608,7 +603,7 @@ export default function Editor({ api, initial, onBack, settings, collections }: 
         <TemplateOptions
           name={name}
           config={config}
-          template={template}
+          template={result}
           saved={!!record}
           unpublished={!published}
           collections={collections}
@@ -750,7 +745,7 @@ export default function Editor({ api, initial, onBack, settings, collections }: 
               config={config}
               settings={settings}
               collections={collections}
-              template={template}
+              template={result}
               onClose={() => setPicking(false)}
               onPick={(json) => applyData(json)}
             />

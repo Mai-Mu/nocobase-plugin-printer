@@ -8,7 +8,7 @@
 
 | 路径 | 职责 |
 | --- | --- |
-| [package.json](../package.json)、[build.config.js](../build.config.js) | 插件声明、包文件范围和 HiPrint 离屏运行时生成 |
+| [package.json](../package.json)、[build.config.js](../build.config.js) | 插件声明、包文件范围和浏览器导出入口构建 |
 | `client.js`、`server.js` 及同名 `.d.ts` | 宿主加载入口及类型入口 |
 | [src/client/index.tsx](../src/client/index.tsx) | 注册工作台区块、设置及打印按钮 |
 | [src/client/workbench](../src/client/workbench) | 模板库、编辑器外壳、模板设置、业务选数和配置管理 |
@@ -28,7 +28,8 @@
 | [paper-style.ts](../src/client/engine/paper-style.ts)、[template.ts](../src/client/engine/template.ts) | 字体优先级、模板规范化及排版前的数据准备 |
 | [src/client/samples](../src/client/samples) | 脱敏模板和演示数据 |
 | [src/common](../src/common) | 前后端共享的数据结构、字段解析、匹配和映射规则 |
-| [src/common/versioning.ts](../src/common/versioning.ts) | 比较 HiPrint 版式，忽略对象键顺序及外层业务封装，保留数组顺序 |
+| [模板 V1](template-v1.md) · [结构](../src/common/template-schema.ts) · [语义](../src/common/template-protocol.ts) · [编辑模型](../src/common/design-model.ts) | 共享结构校验、变量引用、字段依赖、毫米与点转换、保存与读回 |
+| [src/common/versioning.ts](../src/common/versioning.ts) | 比较 V1 规范化版式，忽略对象键顺序，保留元素、列和画板顺序 |
 | [src/common/mcp-identity.ts](../src/common/mcp-identity.ts) | 客户与环境编码校验、生产标记和连接命名 |
 | [src/server](../src/server) | 插件生命周期、资源、权限检查、集合和升级迁移 |
 | [src/server/actions/integration](../src/server/actions/integration) | 场景配置、平台身份、匹配与提交、请求去重、结果校验 |
@@ -54,11 +55,16 @@
 | [tests/support](../tests/support) | 浏览器联调页面、平台适配、OpenAPI 校验和模拟工位。由回归脚本和服务端集成用例加载 |
 | [tests/silent-print.cjs](../tests/silent-print.cjs) | PrintHelper 3.0 连接、纸页分包、打印顺序与错误处理 |
 | [tests/export.cjs](../tests/export.cjs) | 校验安装包驱动、五列拼版、PDF 尺寸、PNG 分辨率及预览与导出的文字换行 |
+| [tests/template-v1.cjs](../tests/template-v1.cjs) · [tests/designer-v1.cjs](../tests/designer-v1.cjs) | 使用安装包出图并解码、送货单逐行核对、流式续页，设计器创建变量、保存和重开 |
 | [tests/qr-preview.cjs](../tests/qr-preview.cjs) | Chrome 微型 QR Code 与 Data Matrix 的预览、拼版和打印裁切 |
 | [tests/document-print.cjs](../tests/document-print.cjs) | Chrome 单据页脚、明细排序及换页、合计与小计、时区、打印提交顺序 |
 | [tests/page-number.cjs](../tests/page-number.cjs) | Chrome 跨画板连续编号、按单据重置、旋转纸张后页码的位置 |
 
 ## 验证命令
+
+模板定义修改后，从插件源码根目录运行 `node sdk/template/check.cjs --generate` 同步 JSON Schema 和 TypeScript 声明，再运行 `node sdk/template/check.cjs`。示例、[协议正文](template-v1.md)中的完整 JSON、字段提取和重开后的依赖都应通过。安装包内的命令直接使用 `dist/common`，不加载宿主服务或模板脚本。
+
+同时提供 `PRINTER_TEST_PACKAGE` 和 `PRINTER_TEST_UI=1` 时，[安装包测试](../src/server/__tests__/package.test.ts)还会打开实际的压缩客户端。测试宿主提供外部组件和资源桥接，客户端从包内加载分块，在隔离 SQLite 上创建草稿，重新进入模板库试印并检查 QuickJS、条码、QR 和 Data Matrix。
 
 先确认宿主指向独立测试环境，避免测试工具连接共享业务库。服务端用例启动时强制使用 SQLite 内存库。在宿主根目录运行以下命令。
 
@@ -80,9 +86,12 @@ node --test packages/plugins/@orchisky/plugin-printer/tests/export.cjs
 node --test packages/plugins/@orchisky/plugin-printer/tests/document-print.cjs
 node --test packages/plugins/@orchisky/plugin-printer/tests/page-number.cjs
 node --test packages/plugins/@orchisky/plugin-printer/tests/qr-preview.cjs
+node --test packages/plugins/@orchisky/plugin-printer/tests/template-v1.cjs packages/plugins/@orchisky/plugin-printer/tests/designer-v1.cjs packages/plugins/@orchisky/plugin-printer/tests/offline-v1.cjs
 ```
 
-`tests/export.cjs` 默认验证本地构建的 `dist/`，也可以将 `PRINTER_RENDER_ROOT` 设为安装包解压后包含 `dist/` 和 `package.json` 的目录。设置 `PRINTER_TEST_BATCH=1` 可用 1,000 条记录测试两种码各 200 页的输出。
+设置 `PRINTER_TEST_SAMPLES=1` 可保留 V1 样张与设计器截图，路径为插件的 `.cache/v1-proofs/`。`tests/template-v1.cjs` 和 `tests/export.cjs` 默认验证本地构建的 `dist/`，也可以将 `PRINTER_RENDER_ROOT` 设为安装包解压后包含 `dist/` 和 `package.json` 的目录。设置 `PRINTER_TEST_BATCH=1` 可用 1,000 条记录测试两种码各 200 页的输出。
+
+可选的二次回读使用 Python、Pillow 与 `zxing-cpp`。保留样张后在插件源码目录执行 `python tests/scan-v1.py`。也可在命令后指定样张目录。核对 203、300、600 DPI 的扫码卡、装箱和交货标签、两种五列微型标签原图共 69 个码值，微型标签另验每列顺序。浏览器用例中对 ITF 浮点静区计数问题有扫描线像素重复重试，此处直接读取原始整图。
 
 可选的[静默打印](silent-print.md)联调需准备 `server-print` 的 `release/3.0` 源码和 Chrome。在平台根目录执行以下 PowerShell 命令，把示例路径改成本机路径。
 
@@ -98,7 +107,7 @@ node --test packages/plugins/@orchisky/plugin-printer/tests/silent-print.cjs
 
 前端用例覆盖模板解析、字段绑定、设计器、拼版及多画板输出。服务端用例覆盖集合登记、升级、权限、模板版本、业务取数、打印计数和补打。MCP 用例覆盖多实例配置、目标核对、生产确认、权限撤销、草稿去重、文字对齐和设计器链接。交付前还应在目标环境用低权限账号核对业务按钮，并用实际打印机验证尺寸和扫码率。
 
-源码仓库忽略 `node_modules/`、`dist/`、生成的运行时、环境文件、本机数据库和 HTTP 示例的 `printer-output/`。宿主按 `package.json` 的 `files` 打包，新增 HTTP 示例时请同步维护文件清单和安装包测试，避免将本地出图结果带入安装包。修改打印引擎依赖后重新构建，让 `beforeBuild` 刷新运行时。不要手工编辑生成文件。
+源码仓库忽略 `node_modules/`、`dist/`、导出进程缓存、环境文件、本机数据库和 HTTP 示例的 `printer-output/`。宿主按 `package.json` 的 `files` 打包，新增 HTTP 示例时请同步维护文件清单和安装包测试，避免将本地出图结果带入安装包。修改打印引擎依赖后重新构建，让 `beforeBuild` 重新构建导出进程。不要手工编辑生成文件。
 
 QuickJS 通过 `/ffi` 和 `/emscripten-module` 两个公开子路径按需加载，避免宿主再次压缩默认入口时损坏内嵌的 WASM。标准构建会在生成安装包前检查前端脚本语法。升级 QuickJS 或构建工具后，请用新包试印包含格式化函数和样式函数的模板。
 
@@ -139,6 +148,8 @@ yarn test:server "$p/src/server/__tests__/integration.test.ts"
 3. 升级测试覆盖驼峰和下划线列名、分批迁移、失败重试及旧快照校验。使用真实数据库演练前，按[从旧版升级](operations.md#从旧版升级)备份。
 
 ## 首次打开编辑器的性能对照
+
+以下数据记录旧版编辑器的历史优化，仅作为复测方法参考。模板 V1 的构建体积和装载路径已经改变。
 
 在本地 Chrome 中加载构建后的插件，使用 5 × 5 mm 二维码样例。模拟 10 Mbps 下载带宽、70 ms 网络延迟，模板详情接口用 100 ms 的模拟响应。每轮使用新的浏览器上下文，从模板列表点击名称开始计时，到画布元素按适配尺寸显示为止。下表给出三轮测量的中位数，实际耗时会随网络、设备和模板复杂度变化。
 

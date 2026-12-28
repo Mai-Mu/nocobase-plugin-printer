@@ -2,7 +2,7 @@ import type { Kind } from './designer-derive';
 
 export const matrixTypes = { qrcode: 'QR Code', datamatrix: 'Data Matrix' };
 
-// 和 HiPrint 渲染器的缺省值对应。空字符串选项代表省略该属性。
+// 和纸面排版器的缺省值对应。空字符串选项代表省略该属性。
 const defaults = {
   fit: 'fill',
   tableHeaderRepeat: 'page',
@@ -45,7 +45,12 @@ export function defaultChoice(key: ChoiceKey, kind: Kind) {
 export function choicePatch(key: ChoiceKey, value?: string, dataType?: string) {
   if (key === 'dataType' && value !== dataType) {
     // 日期格式、布尔映射和拼接 JSON 共用 format，切换时不能把前一种规则交给另一种解释。
-    return { dataType: value || undefined, format: undefined, dateScript: undefined };
+    return {
+      dataType: value || undefined,
+      format: value === 'number' ? 2 : undefined,
+      boolean: undefined,
+      dateScript: undefined,
+    };
   }
   if (!value) return { [key]: undefined };
   if (key === 'qrCodeLevel') return { [key]: Number(value) };

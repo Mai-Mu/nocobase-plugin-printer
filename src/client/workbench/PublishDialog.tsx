@@ -42,14 +42,14 @@ export function PublishDialog({
     restoredFrom ? t('Version.RestoredFrom', { version: restoredFrom }) : published ? '' : t('Version.First'),
   );
   const [enable, setEnable] = useState(false);
-  // 只校验画板结构和拼版尺寸。打开发布对话框不启动 HiPrint。
+  // 只校验画板结构和拼版尺寸。打开发布对话框不启动排版。
   const problem = useMemo(() => {
     if (!name.trim()) return t('Enter a template name');
-    if (!panels.length) return t('Provide at least one panel in panels');
+    if (!panels.length) return t('Template.NoPage');
     for (const [index, panel] of panels.entries()) {
       const label = { width: Number(panel.width), height: Number(panel.height) };
       try {
-        if (!panel.printElements?.length) throw new Error(t('Version.EmptyPanel'));
+        if (!panel.items?.length) throw new Error(t('Version.EmptyPanel'));
         planSheet(label, loadLayout(label, layout), t);
       } catch (e) {
         return t('画板') + ' ' + (index + 1) + ' · ' + errorText(e);

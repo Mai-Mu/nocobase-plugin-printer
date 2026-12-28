@@ -1,3 +1,6 @@
+import { placeFlow, type Design } from '../../common/design-model';
+import { canvasSamples, type CanvasSample } from '../engine/template';
+import { TemplateVariables } from './TemplateVariables';
 import React, { useEffect, useRef, useState } from 'react';
 import { Help } from '../Help';
 import { Button, Divider, Dropdown, InputNumber, Select, Space, Tooltip } from 'antd';
@@ -10,6 +13,7 @@ import {
   CopyOutlined,
   DeleteOutlined,
   EditOutlined,
+  EyeOutlined,
   FontSizeOutlined,
   FullscreenOutlined,
   LockOutlined,
@@ -43,18 +47,20 @@ import {
   kinds,
   names,
   newItem,
+  itemId,
   positionFixed,
   shift,
   zoomLimit,
 } from './designer-derive';
 
 interface Props {
+  sampleData?: string;
   layoutLocked: boolean;
   onLayoutLockChange: (locked: boolean) => void;
   fields?: FieldNode[];
   category?: Category;
-  template: any;
-  onChange: (next: any) => void;
+  template: Design;
+  onChange: (next: Design) => void;
   panelIndex: number;
   onPanelIndexChange: (index: number) => void;
 }
@@ -131,9 +137,10 @@ function Zoom({ scale, setScale }: { scale: number; setScale: (v?: number) => vo
   );
 }
 
-type Snapshot = { template: any; index: number; layout: boolean };
+type Snapshot = { template: Design; index: number; layout: boolean };
 
 export function Designer({
+  sampleData,
   template,
   onChange,
   panelIndex,
@@ -146,10 +153,31 @@ export function Designer({
   const documentMode = category === 'DOCUMENT';
   const t = useT();
   const theme = useKitTheme();
-  const panels: Panel[] = template.panels;
+  const panels: Panel[] = template.boards;
   const index = panels[panelIndex] ? panelIndex : 0;
   const panel = panels[index];
-  const items = panel.printElements;
+  const items = panel.items;
+  const [showSample, setShowSample] = useState(true);
+  const [samples, setSamples] = useState<Map<string, CanvasSample>>();
+  const sample = sampleData?.trim();
+  const hasData = !!sample && sample !== '{}' && sample !== '[]';
+  useEffect(() => {
+    if (!showSample || !hasData) {
+      setSamples(undefined);
+      return;
+    }
+    let active = true;
+    canvasSamples(panel, sample)
+      .then((next) => {
+        if (active) setSamples(next);
+      })
+      .catch(() => {
+        if (active) setSamples(undefined);
+      });
+    return () => {
+      active = false;
+    };
+  }, [panel, sample, hasData, showSample]);
   const [scale, setScale] = useState<number>();
   const [actual, setActual] = useState(1);
   const [paper, setPaper] = useState(false);
@@ -174,7 +202,7 @@ export function Designer({
     setPaper(false);
   }, [template]);
 
-  function commit(next: any, nextIndex = index, layout = true) {
+  function commit(next: Design, nextIndex = index, layout = true) {
     if (layout && layoutLocked) return;
     undo.current = [...undo.current.slice(-49), { template, index, layout }];
     redo.current = [];
@@ -200,16 +228,20 @@ export function Designer({
   }
 
   function replacePanel(newPanel: Panel) {
-    commit({ ...template, panels: panels.map((p, i) => (i === index ? newPanel : p)) });
+    commit({ ...template, boards: panels.map((p, i) => (i === index ? placeFlow(newPanel, panel) : p)) });
   }
   function update(next: Item[]) {
     if (next.length === items.length && next.every((it, i) => it === items[i])) return;
-    replacePanel({ ...panel, printElements: next });
+    replacePanel({ ...panel, items: next });
   }
   function editSelection(next: Item) {
     const layout = ['left', 'top', 'width', 'height', 'transform'].some((k) => picked.options[k] !== next.options[k]);
-    const printElements = items.map((it, i) => (i === ids[0] ? next : it));
-    commit({ ...template, panels: panels.map((p, i) => (i === index ? { ...p, printElements } : p)) }, index, layout);
+    const edited = items.map((it, i) => (i === ids[0] ? next : it));
+    commit(
+      { ...template, boards: panels.map((p, i) => (i === index ? placeFlow({ ...p, items: edited }, panel) : p)) },
+      index,
+      layout,
+    );
   }
   function moveTo(next: number) {
     onPanelIndexChange(next);
@@ -233,7 +265,7 @@ export function Designer({
     const copies = source.map((item) => {
       const options = { ...item.options };
       if (positionFixed(item)) delete options.fixed;
-      return shift({ ...item, options }, 2, 2);
+      return shift({ ...item, id: itemId(), options }, 2, 2);
     });
     update([...items, ...copies]);
     select(copies.map((_, i) => i + items.length));
@@ -275,7 +307,7 @@ export function Designer({
       commit(
         {
           ...template,
-          panels: [
+          boards: [
             ...panels,
             renderPanel(
               {
@@ -283,7 +315,8 @@ export function Designer({
                 name: next + 1,
                 width: panel.width,
                 height: panel.height,
-                printElements: [],
+                items: [],
+                variables: panel.variables,
               },
               documentMode,
             ),
@@ -293,7 +326,7 @@ export function Designer({
       );
     } else if (key === 'remove' && panels.length > 1) {
       const next = panels.filter((_, i) => i !== index).map((p, i) => ({ ...p, index: i }));
-      commit({ ...template, panels: next }, Math.min(index, next.length - 1));
+      commit({ ...template, boards: next }, Math.min(index, next.length - 1));
     } else if (key === 'clear') update([]);
     select([]);
     setScale(undefined);
@@ -302,9 +335,7 @@ export function Designer({
   const title = { color: theme.text, fontWeight: 600 };
   const lockLabel = t(layoutLocked ? '解锁模板布局' : '锁定模板布局');
   const label = (item: Item, i: number) =>
-    [i + 1, t(names[kindOf(item)]), item.options.title, item.options.field || item.printElementType?.field]
-      .filter(Boolean)
-      .join(' · ');
+    [i + 1, t(names[kindOf(item)]), item.options.title, item.options.field].filter(Boolean).join(' · ');
   return (
     <div
       style={{
@@ -352,6 +383,21 @@ export function Designer({
           <Button disabled={layoutLocked} title={t('画板设置')} onClick={() => setPaper(true)}>
             {paperSizeLabel(Number(panel.width), Number(panel.height), t)}
           </Button>
+          {hasData && (
+            <Tooltip title={t('Template.SampleHint')}>
+              <Button
+                aria-label={t('Template.SampleView')}
+                aria-pressed={showSample}
+                icon={<EyeOutlined />}
+                type={showSample ? 'primary' : 'default'}
+                ghost={showSample}
+                onClick={() => setShowSample(!showSample)}
+              >
+                {t('Template.SampleView')}
+              </Button>
+            </Tooltip>
+          )}
+          <TemplateVariables fields={fields} design={template} apply={(next) => commit(next, index, false)} />
           <Tooltip title={lockLabel}>
             <Button
               aria-label={lockLabel}
@@ -383,6 +429,7 @@ export function Designer({
           <Zoom scale={actual} setScale={setScale} />
         </div>
         <Canvas
+          samples={samples}
           layoutLocked={layoutLocked}
           panel={panel}
           documentMode={documentMode}
@@ -441,6 +488,7 @@ export function Designer({
         </div>
         {picked ? (
           <Inspector
+            variables={Object.keys(panel.variables || {})}
             panelFont={panel.fontFamily}
             key={ids[0]}
             fields={fields}

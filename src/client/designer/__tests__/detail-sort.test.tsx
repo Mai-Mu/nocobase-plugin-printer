@@ -63,8 +63,8 @@ describe('明细排序', () => {
         ],
       ],
     };
-    const table = { options, printElementType: { type: 'table' } };
-    const doc = { panels: [{ width: 210, height: 297, printElements: [table] }] };
+    const table = { options, id: 'table', type: 'table' };
+    const doc = { boards: [{ width: 210, height: 297, items: [table] }] };
     const result = await preparePreview(doc, { lines }, String, true);
     expect(result.data.preview_0_0).toEqual([
       { c_0_0: '1', c_0_1: '0-10.01' },
@@ -72,7 +72,7 @@ describe('明细排序', () => {
       { c_0_0: '3', c_0_1: '2-2' },
       { c_0_0: '4', c_0_1: '3-null' },
     ]);
-    expect(result.template.panels[0].printElements[0].tableData.rawRows.map((row) => row.c_0_1)).toEqual([
+    expect(result.template.boards[0].items[0].tableData.rawRows.map((row) => row.c_0_1)).toEqual([
       '10.01',
       '2',
       2,
@@ -83,11 +83,12 @@ describe('明细排序', () => {
   it('嵌套字段支持高精度数字字符串和自然文本排序，空值始终排后，同源的另一表仍按原顺序', async () => {
     const counts = ['9007199254740993', null, 'B10', 'B2', '9007199254740992', -3, '  '];
     const lines = counts.map((qty) => ({ sku: { qty } }));
-    const printElements = ['asc', 'desc', undefined].map((tableSort) => ({
-      printElementType: { type: 'table' },
+    const items = ['asc', 'desc', undefined].map((tableSort) => ({
+      id: 'table',
+      type: 'table',
       options: { field: 'lines', columns: [[{ field: 'sku.qty', tableSort }]] },
     }));
-    const doc = { panels: [{ width: 210, height: 297, printElements }] };
+    const doc = { boards: [{ width: 210, height: 297, items }] };
     const { data } = await preparePreview(doc, { lines });
     const values = (key: string) => data[key].map((row) => row.c_0_0);
     expect(values('preview_0_0')).toEqual(['-3', counts[4], counts[0], 'B2', 'B10', '', '  ']);

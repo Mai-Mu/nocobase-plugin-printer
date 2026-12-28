@@ -16,7 +16,7 @@ import { Alert, Button, Segmented, Spin, Tooltip } from 'antd';
 import { Library } from './Library';
 import { Catalog } from './Catalog';
 import { consumeDraftLink, linkedTemplate } from './mcp/connection';
-import { History } from '../actions';
+import { History } from '../actions/History';
 import { errorText } from '../library-derive';
 import { usePrinterAPI, usePrinterCollections } from '../usePrinter';
 import { useT } from '../locale';

@@ -1,3 +1,4 @@
+import { isV1 } from '../../common/template-protocol';
 import type {
   Batch,
   CompactBatch,
@@ -239,7 +240,14 @@ export function previewPages(groups: PrintGroup[], paths: string[] = [], serial?
 
 // 旧接口逐行返回模板。新接口按索引恢复引用，保留每条明细自己的业务数据。
 export function restoreBatch(batch: Batch | CompactBatch, t: Translate): Batch {
-  const hasTemplate = (value: any) => Array.isArray(value?.panels) || !!value?.template;
+  const verified = new Set<unknown>();
+  const hasTemplate = (value: unknown) => {
+    if (verified.has(value)) return true;
+    if (!value || (typeof value === 'object' && !Object.keys(value).length)) return false;
+    if (!isV1(value)) throw new Error(t('Template.Version'));
+    verified.add(value);
+    return true;
+  };
   if (!('snapshots' in batch)) {
     if (batch.details?.some((row) => !hasTemplate(row.template))) throw new Error(t('Print.SnapshotMissing'));
     return batch;

@@ -14,9 +14,7 @@ export function signature(item: Item, hook: Hook) {
 export function functionPrompt(item: Item, hook: Hook, t: (key: string) => string) {
   const kind = kindOf(item);
   const parts = activeParts(item.options);
-  const paths = parts
-    ? parts.filter((p) => p.type === 'field').map((p) => p.field)
-    : [item.options.field ?? item.printElementType?.field];
+  const paths = parts ? parts.filter((p) => p.type === 'field').map((p) => p.field) : [item.options.field];
   const title = t(hook === 'formatter' ? '格式化函数' : '样式函数');
   const result =
     hook === 'styler'

@@ -1,0 +1,334 @@
+{
+  "schemaVersion": 1,
+  "variables": {
+    "week": {
+      "field": "packDate",
+      "date": "yyyyww"
+    },
+    "day": {
+      "field": "packDate",
+      "date": "yyyyMMdd"
+    },
+    "boxId": [
+      "BDEMO001",
+      {
+        "var": "day"
+      },
+      {
+        "field": "serialCode",
+        "start": 1,
+        "length": 5,
+        "padStart": 5
+      },
+      "CN"
+    ]
+  },
+  "pages": [
+    {
+      "width": 100,
+      "height": 70,
+      "textStyle": {
+        "fontSize": 7.5,
+        "lineHeight": 7.5,
+        "weight": 500,
+        "verticalAlign": "middle"
+      },
+      "elements": [
+        {
+          "id": "title",
+          "type": "text",
+          "x": 0,
+          "y": 2.117,
+          "width": 99.483,
+          "height": 4.586,
+          "value": "Delivery Label 交货标签",
+          "style": {
+            "fontSize": 10.5,
+            "lineHeight": 9.75,
+            "align": "center"
+          }
+        },
+        {
+          "id": "company",
+          "type": "text",
+          "x": 38.1,
+          "y": 8.996,
+          "width": 32.279,
+          "height": 4.233,
+          "value": "示例电子有限公司"
+        },
+        {
+          "id": "companyTitle",
+          "type": "text",
+          "x": 4.762,
+          "y": 8.996,
+          "width": 32.279,
+          "height": 4.233,
+          "value": "Company (厂商名称): "
+        },
+        {
+          "id": "tracking",
+          "type": "qr",
+          "x": 70.908,
+          "y": 12.7,
+          "size": 19.05,
+          "value": [
+            {
+              "field": "assocSku.skuCustomer"
+            },
+            ";",
+            {
+              "var": "week"
+            },
+            ";DEMO001;",
+            {
+              "var": "week"
+            },
+            ";",
+            {
+              "field": "minCount"
+            },
+            ";DEMO SERIES A;",
+            {
+              "var": "boxId"
+            },
+            ";Demo Plant A;",
+            {
+              "field": "assocSku.code"
+            }
+          ]
+        },
+        {
+          "id": "customerNo",
+          "type": "text",
+          "x": 38.1,
+          "y": 13.229,
+          "width": 32.279,
+          "height": 4.233,
+          "value": {
+            "field": "assocSku.skuCustomer"
+          }
+        },
+        {
+          "id": "customerTitle",
+          "type": "text",
+          "x": 4.762,
+          "y": 13.229,
+          "width": 32.279,
+          "height": 4.233,
+          "value": "Customer P/N (料号): "
+        },
+        {
+          "id": "dateCode",
+          "type": "text",
+          "x": 38.1,
+          "y": 17.462,
+          "width": 32.279,
+          "height": 4.233,
+          "value": {
+            "var": "week"
+          }
+        },
+        {
+          "id": "dateTitle",
+          "type": "text",
+          "x": 4.762,
+          "y": 17.462,
+          "width": 32.279,
+          "height": 4.233,
+          "value": "Date Code (周期码):"
+        },
+        {
+          "id": "vendor",
+          "type": "text",
+          "x": 38.1,
+          "y": 21.696,
+          "width": 32.279,
+          "height": 4.233,
+          "value": "DEMO001"
+        },
+        {
+          "id": "vendorTitle",
+          "type": "text",
+          "x": 4.762,
+          "y": 21.696,
+          "width": 32.279,
+          "height": 4.233,
+          "value": "Vendor Code (厂商代码):"
+        },
+        {
+          "id": "quantity",
+          "type": "text",
+          "x": 38.1,
+          "y": 25.929,
+          "width": 32.279,
+          "height": 4.233,
+          "value": {
+            "field": "packedQtyFormat"
+          }
+        },
+        {
+          "id": "quantityTitle",
+          "type": "text",
+          "x": 4.762,
+          "y": 25.929,
+          "width": 32.279,
+          "height": 4.233,
+          "value": "Quantity (数量):"
+        },
+        {
+          "id": "deliveryDate",
+          "type": "text",
+          "x": 38.1,
+          "y": 30.162,
+          "width": 32.279,
+          "height": 4.233,
+          "value": {
+            "var": "day"
+          }
+        },
+        {
+          "id": "deliveryTitle",
+          "type": "text",
+          "x": 4.762,
+          "y": 30.162,
+          "width": 32.279,
+          "height": 4.233,
+          "value": "Delivery Date (交货日期):"
+        },
+        {
+          "id": "boxNumber",
+          "type": "text",
+          "x": 38.1,
+          "y": 34.396,
+          "width": 52.387,
+          "height": 4.233,
+          "value": {
+            "var": "boxId"
+          }
+        },
+        {
+          "id": "boxTitle",
+          "type": "text",
+          "x": 4.762,
+          "y": 34.396,
+          "width": 32.279,
+          "height": 4.233,
+          "value": "Box ID (箱号):"
+        },
+        {
+          "id": "lot",
+          "type": "text",
+          "x": 38.1,
+          "y": 38.629,
+          "width": 32.279,
+          "height": 4.233,
+          "value": {
+            "var": "week"
+          }
+        },
+        {
+          "id": "lotTitle",
+          "type": "text",
+          "x": 4.762,
+          "y": 38.629,
+          "width": 32.279,
+          "height": 4.233,
+          "value": "Lot Code (批次号):"
+        },
+        {
+          "id": "spec",
+          "type": "text",
+          "x": 38.1,
+          "y": 42.862,
+          "width": 60.854,
+          "height": 4.233,
+          "value": "DEMO SERIES A 示例组件",
+          "style": {
+            "weight": 600
+          }
+        },
+        {
+          "id": "specTitle",
+          "type": "text",
+          "x": 4.762,
+          "y": 42.862,
+          "width": 32.279,
+          "height": 4.233,
+          "value": "Spec: "
+        },
+        {
+          "id": "site",
+          "type": "text",
+          "x": 38.1,
+          "y": 47.096,
+          "width": 32.279,
+          "height": 4.233,
+          "value": "Demo Plant A"
+        },
+        {
+          "id": "printedBy",
+          "type": "text",
+          "x": 70.908,
+          "y": 47.096,
+          "width": 17.992,
+          "height": 4.233,
+          "value": {
+            "system": "printUserName"
+          }
+        },
+        {
+          "id": "siteTitle",
+          "type": "text",
+          "x": 4.762,
+          "y": 47.096,
+          "width": 32.279,
+          "height": 4.233,
+          "value": "Mfg. Site (制造地): "
+        },
+        {
+          "id": "remarks",
+          "type": "text",
+          "x": 38.1,
+          "y": 51.329,
+          "width": 32.279,
+          "height": 4.233,
+          "value": {
+            "field": "assocSku.code"
+          }
+        },
+        {
+          "id": "remarksTitle",
+          "type": "text",
+          "x": 4.762,
+          "y": 51.329,
+          "width": 32.279,
+          "height": 4.233,
+          "value": "Remarks: "
+        },
+        {
+          "id": "linearCode",
+          "type": "barcode",
+          "format": "CODE128",
+          "x": 3,
+          "y": 57.15,
+          "width": 94,
+          "height": 8.467,
+          "value": [
+            {
+              "field": "assocSku.skuCustomer"
+            },
+            {
+              "field": "minCount",
+              "length": 6,
+              "padStart": 6
+            },
+            {
+              "var": "boxId"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

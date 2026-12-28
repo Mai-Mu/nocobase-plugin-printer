@@ -1,10 +1,8 @@
-export type Item = { options: Record<string, any>; printElementType?: Record<string, any>; tid?: string };
-export type Panel = {
-  width: number | string;
-  height: number | string;
-  printElements: Item[];
-  [key: string]: any;
-};
+import type { Item, Board } from '../../common/design-model';
+export type { Item };
+export type Panel = Board;
+let serial = 0;
+export const itemId = () => 'e' + Date.now().toString(36) + '_' + (++serial).toString(36);
 
 export const ptPerMm = 72 / 25.4;
 export const pxPerPt = 96 / 72;
@@ -29,9 +27,7 @@ export type Kind = keyof typeof names;
 export const kinds = Object.keys(names) as Kind[];
 
 export function kindOf(item: Item): Kind {
-  const type = item.printElementType?.type || item.tid?.split('.').pop();
-  if (['barcode', 'qrcode'].includes(item.options.textType)) return item.options.textType;
-  return kinds.includes(type) ? type : 'text';
+  return item.type as Kind;
 }
 
 export function geometry({ options: o }: Item) {
@@ -43,9 +39,8 @@ export function geometry({ options: o }: Item) {
   };
 }
 
-// 兼容由旧编辑器导出的字符串开关，避免把 "false" 也判为固定。
 export function positionFixed({ options }: Item) {
-  return [true, 1, 'true', '1'].includes(options.fixed);
+  return options.fixed === true;
 }
 
 export function newItem(panel: Panel, kind: Kind, title: string, position?: { left: number; top: number }): Item {
@@ -74,7 +69,11 @@ export function newItem(panel: Panel, kind: Kind, title: string, position?: { le
   };
   if (line || kind === 'rect' || kind === 'oval') options.borderWidth = 0.75;
   else if (code)
-    Object.assign(options, { textType: kind, hideTitle: true, testData: kind === 'qrcode' ? 'DEMO-QR' : '123456789' });
+    Object.assign(options, {
+      hideTitle: true,
+      autoHideCodeTitle: true,
+      testData: kind === 'qrcode' ? 'DEMO-QR' : '123456789',
+    });
   else Object.assign(options, { fontSize: Math.min(9, Math.floor(height * 0.65)) || 1 });
   if (kind === 'html') options.content = title;
   if (table) {
@@ -86,8 +85,7 @@ export function newItem(panel: Panel, kind: Kind, title: string, position?: { le
     ];
     options.testData = '[{"id":1,"name":"Demo"}]';
   }
-  if (kind === 'customText' || kind === 'emptyTable') return { tid: 'defaultModule.' + kind, options };
-  return { printElementType: { type: code ? 'text' : kind, title }, options };
+  return { id: itemId(), type: kind, options };
 }
 
 // 只修改本次输入的键，导入时的高精度坐标和业务扩展保留原值。
@@ -108,17 +106,9 @@ export function patchItem(item: Item, patch: Item['options']): Item {
       delete options.autoHideCodeTitle;
     }
   }
-  const descriptor = item.printElementType;
-  if ('textType' in patch && !descriptor?.type && /^defaultModule\.(barcode|qrcode)$/.test(item.tid || '')) {
-    return { ...item, tid: 'defaultModule.text', options };
-  }
-  if (descriptor && (('field' in patch && 'field' in descriptor) || 'textType' in patch)) {
-    const next = { ...descriptor };
-    if ('field' in patch) delete next.field;
-    if ('textType' in patch && ['barcode', 'qrcode'].includes(next.type)) next.type = 'text';
-    return { ...item, options, printElementType: next };
-  }
-  return { ...item, options };
+  const type = patch.textType || item.type;
+  delete options.textType;
+  return { ...item, type, options };
 }
 
 export function dragDelta(dx: number, dy: number, zoom: number) {

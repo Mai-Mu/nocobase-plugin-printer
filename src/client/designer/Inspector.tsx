@@ -1,3 +1,5 @@
+import { editAtom, storeAtom, editColumns, storeColumns } from '../../common/design-model';
+import { barcodeFormats, checkColumns, checkExpression } from '../../common/template-schema';
 import React, { useState } from 'react';
 import { Help } from '../Help';
 import { Button, Checkbox, Collapse, Input, InputNumber, Space, Tabs, Upload } from 'antd';
@@ -11,12 +13,14 @@ import { ChoiceKey, choicePatch, defaultChoice, matrixTypes } from './inspector-
 import { Item, geometry, kindOf, patchItem, positionFixed, round } from './designer-derive';
 import { functionPrompt, signature } from './function-prompt';
 
+import { TableLayout, tableColumnsPatch } from './TableLayout';
 import { BorderEditor } from './BorderEditor';
 import { DateFormat } from './DateFormat';
 import { ColorInput, FontInput, CopyPrompt, Field, fieldGrid, PropertySelect } from './Controls';
 import { defaultElementFont, tableSection } from '../engine/paper-style';
 
 interface InspectorProps {
+  variables?: string[];
   layoutLocked: boolean;
   panelFont?: string;
   fields: FieldNode[];
@@ -24,6 +28,39 @@ interface InspectorProps {
   onUpdate: (next: Item) => void;
   onDelete: () => void;
   onBack: () => void;
+}
+
+function ExpressionInput({
+  value,
+  change,
+}: {
+  value?: Record<string, any>[];
+  change: (next?: Record<string, any>[]) => void;
+}) {
+  const t = useT();
+  const [draft, setDraft] = useState<string>();
+  return (
+    <Field wide label={t('拼接规则 JSON')}>
+      <Input.TextArea
+        rows={5}
+        aria-label={t('拼接规则 JSON')}
+        status={draft == null ? undefined : 'error'}
+        value={draft ?? JSON.stringify((value || []).map(storeAtom), null, 2)}
+        onChange={(e) => {
+          try {
+            const parts = JSON.parse(e.target.value);
+            if (!Array.isArray(parts)) throw new Error();
+            if (parts.length) checkExpression(parts);
+            setDraft(undefined);
+            change(parts.length ? parts.map(editAtom) : undefined);
+          } catch {
+            setDraft(e.target.value);
+          }
+        }}
+      />
+      {draft != null && <span role="alert">{t('Template.ExpressionInvalid')}</span>}
+    </Field>
+  );
 }
 
 function TableColumns({ value, onChange }: { value: any; onChange: (v: any) => void }) {
@@ -34,35 +71,36 @@ function TableColumns({ value, onChange }: { value: any; onChange: (v: any) => v
     <>
       <Input.TextArea
         rows={4}
-        value={draft ?? JSON.stringify(value || [[]], null, 2)}
+        value={draft ?? JSON.stringify(storeColumns(value || [[]]), null, 2)}
         status={draft != null ? 'error' : undefined}
         style={{ fontFamily: theme.fontMono, fontSize: 12 }}
         onChange={(e) => {
           const text = e.target.value;
           try {
             const rows = JSON.parse(text);
-            if (
-              !Array.isArray(rows) ||
-              !rows.every((row) => Array.isArray(row) && row.every((col) => col && typeof col === 'object'))
-            ) {
-              setDraft(text);
-              return;
-            }
+            checkColumns(rows);
             setDraft(undefined);
-            onChange(rows);
+            onChange(editColumns(rows));
           } catch {
             setDraft(text);
           }
         }}
       />
-      {draft != null && (
-        <span style={{ color: theme.danger, fontSize: 12 }}>{t('请输入二维列数组，当前修改未应用')}</span>
-      )}
+      {draft != null && <span style={{ color: theme.danger, fontSize: 12 }}>{t('Template.InvalidColumns')}</span>}
     </>
   );
 }
 
-export function Inspector({ fields, item, onUpdate, onDelete, onBack, layoutLocked, panelFont }: InspectorProps) {
+export function Inspector({
+  variables = [],
+  fields,
+  item,
+  onUpdate,
+  onDelete,
+  onBack,
+  layoutLocked,
+  panelFont,
+}: InspectorProps) {
   const t = useT();
   const theme = useKitTheme();
   const o = item.options;
@@ -71,7 +109,7 @@ export function Inspector({ fields, item, onUpdate, onDelete, onBack, layoutLock
   const shape = ['rect', 'oval', 'hline', 'vline'].includes(kind);
   const update = (key: string, value: any) => onUpdate(patchItem(item, { [key]: value }));
   const text = (key: string, label: string, rows = 0, placeholder = '') => {
-    let data = o[key] ?? (['field', 'title', 'formatter', 'styler'].includes(key) ? item.printElementType?.[key] : '');
+    let data = o[key] ?? '';
     if (typeof data === 'object') data = JSON.stringify(data);
     const props = {
       'aria-label': t(label),
@@ -113,6 +151,7 @@ export function Inspector({ fields, item, onUpdate, onDelete, onBack, layoutLock
     transform: '0°',
     zIndex: 0,
     barWidth: 1,
+    quietZone: kind === 'barcode' ? 10 : o.qrcodeType === 'datamatrix' ? 1 : 4,
     paddingLeft: table ? 4 : 0,
     paddingRight: table ? 4 : 0,
     tableHeaderRowHeight: 18,
@@ -132,7 +171,9 @@ export function Inspector({ fields, item, onUpdate, onDelete, onBack, layoutLock
         style={{ width: '100%' }}
         placeholder={String(defaults[key] ?? 0)}
         min={min}
-        step={0.1}
+        step={key === 'quietZone' || key === 'zIndex' ? 1 : 0.1}
+        precision={key === 'quietZone' || key === 'zIndex' ? 0 : undefined}
+        max={key === 'quietZone' ? (kind === 'barcode' ? 64 : 32) : undefined}
         value={o[key] == null ? null : Number(o[key])}
         onChange={(n) => update(key, n ?? undefined)}
       />
@@ -211,14 +252,15 @@ export function Inspector({ fields, item, onUpdate, onDelete, onBack, layoutLock
       </Field>
     );
   };
-  const field = o.field ?? item.printElementType?.field ?? '';
-  const columns = o.columns ?? item.printElementType?.columns;
-  const supportsFormat = ['text', 'longText', 'customText', 'qrcode', 'barcode'].includes(kind);
+  const field = o.field ?? '';
+  const columns = o.columns;
+  const supportsFormat = !table && !shape;
   const parts = supportsFormat ? activeParts(o) : undefined;
   const formatEditor = (
     <FormatEditor
       fields={fields}
       value={o.format}
+      variables={variables}
       parsed={parts}
       required={o.required}
       onChange={(format) => onUpdate(patchItem(item, sequencePatch(format)))}
@@ -280,7 +322,12 @@ export function Inspector({ fields, item, onUpdate, onDelete, onBack, layoutLock
                       v.some((row, i) =>
                         row.some((col, j) => col.tableSummary && col.tableSummary !== columns?.[i]?.[j]?.tableSummary),
                       );
-                    onUpdate(patchItem(item, { columns: v, ...(newSummary && { tableFooterRepeat: undefined }) }));
+                    onUpdate(
+                      patchItem(item, {
+                        ...tableColumnsPatch(v, o),
+                        ...(newSummary && { tableFooterRepeat: undefined }),
+                      }),
+                    );
                   }}
                 />
               </Field>
@@ -303,7 +350,12 @@ export function Inspector({ fields, item, onUpdate, onDelete, onBack, layoutLock
                   {
                     key: 'json',
                     label: t('表格列 JSON'),
-                    children: <TableColumns value={columns} onChange={(v) => update('columns', v)} />,
+                    children: (
+                      <TableColumns
+                        value={columns}
+                        onChange={(v) => onUpdate(patchItem(item, tableColumnsPatch(v, o)))}
+                      />
+                    ),
                   },
                 ]}
               />
@@ -319,28 +371,40 @@ export function Inspector({ fields, item, onUpdate, onDelete, onBack, layoutLock
   );
   const style = (
     <div style={fieldGrid}>
-      {choose(
-        'dataType',
-        '数据类型',
-        { '': '文本', datetime: '日期时间', boolean: '布尔值', format: '多字段拼接' },
-        true,
-      )}
+      {supportsFormat &&
+        choose(
+          'dataType',
+          '数据类型',
+          { '': '文本', datetime: '日期时间', boolean: '布尔值', number: '数值', format: '多字段拼接' },
+          true,
+        )}
       {o.dataType === 'format' && supportsFormat && <div style={{ gridColumn: '1 / -1' }}>{formatEditor}</div>}
       {o.dataType === 'datetime' ? (
         <Field wide label={t('格式')}>
           <DateFormat spec={o} onChange={(patch) => onUpdate(patchItem(item, patch))} />
         </Field>
+      ) : o.dataType === 'boolean' ? (
+        text('format', '格式', 0, t('真值:假值'))
       ) : (
-        (o.dataType === 'boolean' || o.dataType === 'format') &&
-        text(
-          'format',
-          o.dataType === 'format' ? '拼接规则 JSON' : '格式',
-          o.dataType === 'format' ? 5 : 0,
-          o.dataType === 'boolean' ? t('真值:假值') : '',
+        o.dataType === 'format' && (
+          <ExpressionInput value={parts} change={(v) => onUpdate(patchItem(item, sequencePatch(v)))} />
         )
       )}
+      {o.dataType === 'number' && (
+        <Field label={t('小数位数')}>
+          <InputNumber
+            style={{ width: '100%' }}
+            aria-label={t('小数位数')}
+            min={0}
+            max={12}
+            precision={0}
+            value={o.format ?? 2}
+            onChange={(v) => update('format', v ?? 2)}
+          />
+        </Field>
+      )}
       {font()}
-      {numeric('fontSize', '字体大小', 0)}
+      {numeric('fontSize', '字体大小', 0.1)}
       {choose('fontWeight', '字体粗细', {
         normal: '常规',
         bold: '加粗',
@@ -357,7 +421,7 @@ export function Inspector({ fields, item, onUpdate, onDelete, onBack, layoutLock
       {choose('textAlign', '左右对齐', { left: '左对齐', center: '居中', right: '右对齐', justify: '两端对齐' })}
       {choose('textContentVerticalAlign', '上下对齐', { top: '顶端对齐', middle: '居中', bottom: '底端对齐' })}
       {choose('textContentWrap', '文本换行', { '': '自动换行', nowrap: '不换行', clip: '裁切', ellipsis: '省略号' })}
-      {numeric('lineHeight', '字体行高', 0)}
+      {numeric('lineHeight', '字体行高', 0.1)}
       {numeric('transform', '旋转角度')}
       {numeric('zIndex', '元素层级')}
     </div>
@@ -441,16 +505,11 @@ export function Inspector({ fields, item, onUpdate, onDelete, onBack, layoutLock
           </Field>
           {kind === 'barcode' && (
             <>
-              {choose('barcodeMode', '条形码格式', {
-                CODE128: 'CODE128',
-                CODE39: 'CODE39',
-                EAN13: 'EAN13',
-                EAN8: 'EAN8',
-                UPC: 'UPC',
-                ITF: 'ITF',
-                ITF14: 'ITF14',
-                codabar: 'Codabar',
-              })}
+              {choose(
+                'barcodeMode',
+                '条形码格式',
+                Object.fromEntries(barcodeFormats.map((f) => [f, f === 'codabar' ? 'Codabar' : f])),
+              )}
               {choose('barTextMode', '条码文本模式', { svg: 'SVG', text: '文本' })}
               {numeric('barWidth', '条码宽度', 0)}
               {toggle('barAutoWidth', '条码自动增宽')}
@@ -465,14 +524,23 @@ export function Inspector({ fields, item, onUpdate, onDelete, onBack, layoutLock
           )}
         </>
       )}
+      {['barcode', 'qrcode'].includes(kind) && numeric('quietZone', 'Template.Quiet', 0)}
       {toggle('pageBreak', '强制分页')}
-      {choose('showInPage', '显示规则', { all: '全部', first: '首页', last: '末页', odd: '奇数页', even: '偶数页' })}
-      {choose('unShowInPage', '隐藏规则', { '': '不隐藏', first: '首页', last: '末页' })}
+      {choose('showInPage', '显示规则', {
+        all: '全部',
+        none: 'Template.Hidden',
+        first: '首页',
+        last: '末页',
+        odd: '奇数页',
+        even: '偶数页',
+      })}
+      {choose('unShowInPage', '隐藏规则', { '': '不隐藏', first: '首页', last: '末页', odd: '奇数页', even: '偶数页' })}
       {choose('axis', '拖动方向', { '': '自由拖动', x: '水平', y: '垂直' })}
       {['text', 'customText', 'longText'].includes(kind) &&
         choose('upperCase', '转大小写', { '': '保持原样', 1: '大写', 2: '小写' }, true)}
       {table && (
         <>
+          <TableLayout options={o} update={update} />
           {numeric('transform', '旋转角度')}
           {numeric('zIndex', '元素层级')}
         </>

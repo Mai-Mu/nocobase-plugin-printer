@@ -1,3 +1,4 @@
+import { isV1 } from '../../common/template-protocol';
 import { createHmac, randomBytes } from 'node:crypto';
 import type { Context } from '@nocobase/actions';
 import { withTransaction } from '@orchisky/core';
@@ -55,7 +56,9 @@ async function candidates(ctx: Context, request: Record<string, any>, sdk?: Scen
     lock: (sdk ? sdk.locking : ctx.action.actionName === 'issue') ? ctx.transaction.LOCK.SHARE : false,
     sort: ['-priority', 'code'],
   });
-  const templates = rows.map((row) => row.toJSON()).filter((t) => !!t.typeCode);
+  const configured = rows.map((row) => row.toJSON()).filter((t) => !!t.typeCode);
+  const templates = configured.filter((t) => isV1(t.template));
+  if (configured.length && !templates.length) fail(ctx, 400, 'Template.Version');
   if (!templates.length) {
     if (['issue', 'render'].includes(ctx.action.actionName) && request.snapshot)
       fail(ctx, 409, 'Print.SnapshotChanged');

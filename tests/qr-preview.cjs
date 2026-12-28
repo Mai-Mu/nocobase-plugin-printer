@@ -1,4 +1,4 @@
-// DOM 尺寸正确时，Chrome 仍可能裁掉末行。直接比较浏览器截图和 HiPrint 的 SVG 码点。
+// DOM 尺寸正确时，Chrome 仍可能裁掉末行。直接比较浏览器截图和 编码矩阵中的黑色码元。
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const { test } = require('node:test');
@@ -13,9 +13,12 @@ async function openRenderer(t, left = 0.83, qrcodeType) {
         import { labelRenderer, drawSheets } from './print/sheets';
         import { defaults, planSheet, printJob } from './print/layout-derive';
         import { miniTemplate } from './samples/label-5x5';
-        const panel = miniTemplate.panels[0];
-        panel.printElements[0].options.qrcodeType = ${JSON.stringify(qrcodeType)};
-        Object.assign(panel.printElements[0].options, { left: ${left}, top: 0.93, width: 12.04, height: 11.94 });
+        import QR from 'qrcode';
+        import {openDesign} from '../common/design-model';
+        const panel = openDesign(miniTemplate).boards[0];
+        window.expected=(value)=>{ const m=QR.create(value,{errorCorrectionLevel:'M'}).modules;const dots=new Set();for(let y=0;y<m.size;y++)for(let x=0;x<m.size;x++) if(m.get(y,x)) dots.add((x+1)+','+(y+1));return {dots,size:m.size+2};};
+        panel.items[0].options.qrcodeType = ${JSON.stringify(qrcodeType)};
+        Object.assign(panel.items[0].options, { left: ${left}, top: 0.93, width: 12.04, height: 11.94 });
         const t = key => key;
         const plan = planSheet(panel, defaults(panel), t);
         const job = printJob(plan, 'trial', [{ qr: '12345678901234567890' }], 1, t);
@@ -41,7 +44,7 @@ async function openRenderer(t, left = 0.83, qrcodeType) {
   const browser = await chromium.launch({ channel: 'chrome', args: ['--force-device-scale-factor=1.25'] });
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1047, height: 520 }, deviceScaleFactor: 1.25 });
-  // HiPrint 初始化会读取 localStorage，需要有来源的页面。全部请求在本地拦截。
+  // 全部请求在本地拦截。
   await page.route('**/*', (route) =>
     route.fulfill({
       contentType: 'text/html',
@@ -63,7 +66,7 @@ test('5 毫米 Data Matrix 标签在试印、业务预览与两页拼版使用�
         if (notice.error || notice.warning) throw new Error(notice.error || notice.warning);
         const doc = document.querySelector('iframe').contentDocument;
         return Array.from(doc.querySelectorAll('.sheet'), (sheet) =>
-          Array.from(sheet.querySelectorAll('.hiqrcode_imgcode svg[data-code="datamatrix"]'), (svg) => {
+          Array.from(sheet.querySelectorAll('.print-matrix svg[data-code="datamatrix"]'), (svg) => {
             if (!svg.getBoundingClientRect().width || !svg.viewBox.baseVal.height) throw new Error('空码图');
             return svg.querySelector('path').getAttribute('d');
           }),
@@ -99,12 +102,12 @@ test('五列微型标签在打印介质下只按整页裁切，第二列业务�
       if (notice.error) throw new Error(notice.error);
       const doc = document.querySelector('iframe').contentDocument;
       return Array.from(doc.querySelectorAll('.sheet'), (sheet) => {
-        const codes = sheet.querySelectorAll('.hiqrcode_imgcode > svg');
+        const codes = sheet.querySelectorAll('.print-matrix > svg');
         return {
           count: codes.length,
           clippedSheet: getComputedStyle(sheet).overflow === 'hidden',
           complete: Array.from(codes).every(
-            (svg) => svg.querySelector(copies ? 'use' : 'path') && getComputedStyle(svg).overflow === 'visible',
+            (svg) => svg.querySelector('path') && getComputedStyle(svg).overflow === 'visible',
           ),
         };
       });
@@ -130,12 +133,10 @@ test('5 mm 试打印在 125% 显示缩放下完整显示二维码', async (t) =>
     canvas.height = image.height;
     const ctx = canvas.getContext('2d');
     ctx.drawImage(image, 0, 0);
-    const svg = document.querySelector('iframe').contentDocument.querySelector('.hiqrcode_imgcode svg');
+    const svg = document.querySelector('iframe').contentDocument.querySelector('.print-matrix svg');
     const box = svg.getBoundingClientRect();
     const size = svg.viewBox.baseVal.width;
-    const dots = new Set(
-      Array.from(svg.querySelectorAll('use'), (el) => el.getAttribute('x') + ',' + el.getAttribute('y')),
-    );
+    const { dots } = window.expected('12345678901234567890');
     if (!size || !dots.size || !box.width) throw new Error('缺少二维码图元');
     const errors = [];
     for (let y = 0; y < size; y++) {
@@ -176,14 +177,10 @@ test('五列业务拼版只绘制当前页，末页空位不补码，整批输�
     const last = await render(rows, 2000);
     const sample = data.slice(0, 8);
     const sheets = await render(sample);
-    const codes = Array.from(doc.querySelectorAll('.hiqrcode_imgcode > svg'));
+    const codes = Array.from(doc.querySelectorAll('.print-matrix > svg'));
     let checked = 0;
     for (const [i, svg] of codes.entries()) {
-      const source = (await window.original(sample[i])).querySelector('svg');
-      const dots = new Set(
-        Array.from(source.querySelectorAll('use'), (el) => el.getAttribute('x') + ',' + el.getAttribute('y')),
-      );
-      const size = source.viewBox.baseVal.width;
+      const { dots, size } = window.expected(sample[i].qr);
       const path = svg.querySelector('path');
       if (!dots.size || !size || !path || svg.viewBox.baseVal.width !== size) throw new Error('二维码图元异常');
       for (let y = 0; y < size; y++) {

@@ -27,7 +27,7 @@ import { parseTemplate } from '../engine/template';
 import sample from '../samples/label-100x70.json';
 import data from '../samples/print-data.json';
 import { miniData, miniTemplate } from '../samples/label-5x5';
-import { exampleData } from '../samples/example-data';
+import { exampleData, shipment, shipmentData } from '../samples/example-data';
 
 type DesignSession = { Editor: typeof import('./Editor').default; draft: Draft };
 const TemplateOptions = React.lazy(() => import('./TemplateOptions').then((m) => ({ default: m.TemplateOptions })));
@@ -244,6 +244,14 @@ export function Library({
     });
   }
 
+  function openShipment() {
+    return design(() => ({
+      name: t('Template.Shipment'),
+      source: structuredClone(shipment),
+      data: JSON.stringify(shipmentData, null, 2),
+      config: { category: 'DOCUMENT' },
+    }));
+  }
   function openSample(mini: boolean) {
     return design(() => ({
       name: t(mini ? 'QR sample' : 'Delivery sample'),
@@ -288,6 +296,7 @@ export function Library({
               icon: <BarcodeOutlined />,
               onClick: () => openSample(false),
             },
+            { key: 'shipment', label: t('Template.Shipment'), icon: <FileTextOutlined />, onClick: openShipment },
             { key: 'mini', label: t('QR sample'), icon: <QrcodeOutlined />, onClick: () => openSample(true) },
           ],
         }}
@@ -416,7 +425,8 @@ export function Library({
                         ellipsis
                         title={row.name}
                         style={{ minWidth: 0, fontSize: 14 }}
-                        onClick={() => (row.archived ? setHistory(row) : edit(row))}
+                        disabled={!!row.unsupported && !row.publishedVersion}
+                        onClick={() => (row.archived || row.unsupported ? setHistory(row) : edit(row))}
                       >
                         {row.name}
                       </Typography.Link>
@@ -471,6 +481,7 @@ export function Library({
                         {settings.types.find((o) => o.code === row.typeCode)?.name || t('未绑定')}
                       </Typography.Text>
                     </div>
+                    {row.unsupported && <Typography.Text type="warning">{t('Template.Version')}</Typography.Text>}
                     {row.width && (
                       <span style={{ minWidth: 110, fontVariantNumeric: 'tabular-nums' }}>
                         {row.width} × {row.height} mm
@@ -487,10 +498,11 @@ export function Library({
                       </Space>
                     ) : (
                       <Space size={6} style={{ marginInlineStart: 'auto' }}>
-                        <Button icon={<EditOutlined />} onClick={() => edit(row)}>
+                        <Button disabled={row.unsupported} icon={<EditOutlined />} onClick={() => edit(row)}>
                           {t('Design')}
                         </Button>
                         <Button
+                          disabled={row.unsupported}
                           icon={<SettingOutlined />}
                           onClick={() =>
                             perform(async () => {
@@ -516,6 +528,7 @@ export function Library({
                                 : null,
                               {
                                 key: 'copy',
+                                disabled: row.unsupported,
                                 icon: <CopyOutlined />,
                                 label: t('Duplicate'),
                                 onClick: () => setCopyRecord(row),
@@ -553,6 +566,9 @@ export function Library({
                         <Space wrap>
                           <Button icon={<BarcodeOutlined />} onClick={() => openSample(false)}>
                             {t('Delivery sample')}
+                          </Button>
+                          <Button icon={<FileTextOutlined />} onClick={openShipment}>
+                            {t('Template.Shipment')}
                           </Button>
                           <Button icon={<QrcodeOutlined />} onClick={() => openSample(true)}>
                             {t('QR sample')}

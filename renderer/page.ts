@@ -1,6 +1,6 @@
 // 此入口只打入服务端 Chromium 独立页面，沿用试打印及业务打印的预处理、分页、拼版和检查。
 import { printRuns } from '../src/client/print/runs';
-import { drawSheets, paginate } from '../src/client/print/sheets';
+import { decodeImages, drawSheets, paginate } from '../src/client/print/sheets';
 import { renderLimits, type RenderJob, type RenderPage } from '../src/common/render';
 import zh from '../src/locale/zh-CN.json';
 import en from '../src/locale/en-US.json';
@@ -64,7 +64,11 @@ async function layout({ groups, output, sample, locale }: RenderJob) {
   if (!pages.length || sheets.length !== pages.length) return { error: t('Export.PageMismatch') };
   document.head.replaceChildren(...Array.from(doc.head.querySelectorAll('style')));
   document.body.replaceChildren(...sheets);
-  await Promise.all(Array.from(document.images, (image) => image.decode()));
+  try {
+    await decodeImages(document.body, t);
+  } catch (error) {
+    return { error: error.message };
+  }
   await document.fonts.ready;
   if (output.format === 'png') {
     // 先放大矢量图再光栅化。每页独立取整，长拼版不累计像素误差。
@@ -81,7 +85,7 @@ async function layout({ groups, output, sample, locale }: RenderJob) {
         transform: 'scale(' + factor + ')',
         transformOrigin: 'top left',
       });
-      for (const svg of Array.from(sheet.querySelectorAll<SVGSVGElement>('.hiqrcode_imgcode svg'))) {
+      for (const svg of Array.from(sheet.querySelectorAll<SVGSVGElement>('.print-matrix svg'))) {
         svg.style.shapeRendering = 'crispEdges';
       }
       top += pages[i].heightPx;

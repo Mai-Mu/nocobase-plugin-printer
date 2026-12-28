@@ -1,0 +1,2370 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "打印模板 V1",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "enum": [
+        1
+      ]
+    },
+    "variables": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/definitions/value"
+      },
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[a-zA-Z_][a-zA-Z0-9_-]{0,95}$"
+      }
+    },
+    "pages": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/page"
+      },
+      "minItems": 1,
+      "maxItems": 512
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "pages"
+  ],
+  "definitions": {
+    "pen": {
+      "type": "object",
+      "properties": {
+        "width": {
+          "type": "number",
+          "minimum": 0.000001,
+          "maximum": 100000
+        },
+        "style": {
+          "enum": [
+            "solid",
+            "dotted",
+            "dashed",
+            "double"
+          ]
+        },
+        "color": {
+          "type": "string",
+          "pattern": "^(?:#[0-9a-fA-F]{3,8}|[a-zA-Z]+|(?:rgba?|hsla?)\\([\\d.,%\\s]+\\))$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "width",
+        "style",
+        "color"
+      ]
+    },
+    "style": {
+      "type": "object",
+      "properties": {
+        "fontFamily": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "pattern": "^[^;{}()<>\\\\\\n\\r]+$"
+        },
+        "fontSize": {
+          "type": "number",
+          "minimum": 0.000001,
+          "maximum": 100000
+        },
+        "lineHeight": {
+          "type": "number",
+          "minimum": 0.000001,
+          "maximum": 100000
+        },
+        "weight": {
+          "enum": [
+            "bold",
+            "normal",
+            "lighter",
+            "bolder",
+            100,
+            200,
+            300,
+            400,
+            500,
+            600,
+            700,
+            800,
+            900
+          ]
+        },
+        "fontStyle": {
+          "enum": [
+            "normal",
+            "italic",
+            "oblique"
+          ]
+        },
+        "textDecoration": {
+          "enum": [
+            "none",
+            "underline",
+            "line-through"
+          ]
+        },
+        "color": {
+          "type": "string",
+          "pattern": "^(?:#[0-9a-fA-F]{3,8}|[a-zA-Z]+|(?:rgba?|hsla?)\\([\\d.,%\\s]+\\))$"
+        },
+        "backgroundColor": {
+          "type": "string",
+          "pattern": "^(?:#[0-9a-fA-F]{3,8}|[a-zA-Z]+|(?:rgba?|hsla?)\\([\\d.,%\\s]+\\))$"
+        },
+        "align": {
+          "enum": [
+            "left",
+            "center",
+            "right",
+            "justify"
+          ]
+        },
+        "verticalAlign": {
+          "enum": [
+            "top",
+            "middle",
+            "bottom"
+          ]
+        },
+        "letterSpacing": {
+          "type": "number",
+          "minimum": -100000,
+          "maximum": 100000
+        },
+        "wrap": {
+          "enum": [
+            "wrap",
+            "nowrap",
+            "clip",
+            "ellipsis"
+          ]
+        },
+        "indent": {
+          "type": "number",
+          "minimum": -100000,
+          "maximum": 100000
+        },
+        "trimLeft": {
+          "type": "boolean"
+        },
+        "edges": {
+          "type": "object",
+          "properties": {
+            "left": {
+              "oneOf": [
+                {
+                  "$ref": "#/definitions/pen"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "top": {
+              "oneOf": [
+                {
+                  "$ref": "#/definitions/pen"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "right": {
+              "oneOf": [
+                {
+                  "$ref": "#/definitions/pen"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "bottom": {
+              "oneOf": [
+                {
+                  "$ref": "#/definitions/pen"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "vertical": {
+              "oneOf": [
+                {
+                  "$ref": "#/definitions/pen"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "horizontal": {
+              "oneOf": [
+                {
+                  "$ref": "#/definitions/pen"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "header": {
+              "oneOf": [
+                {
+                  "$ref": "#/definitions/pen"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        "borderColor": {
+          "type": "string",
+          "pattern": "^(?:#[0-9a-fA-F]{3,8}|[a-zA-Z]+|(?:rgba?|hsla?)\\([\\d.,%\\s]+\\))$"
+        },
+        "borderWidth": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100000
+        },
+        "borderStyle": {
+          "enum": [
+            "none",
+            "solid",
+            "dashed",
+            "dotted",
+            "double"
+          ]
+        },
+        "borderRadius": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100000
+        },
+        "borderLeft": {
+          "type": "boolean"
+        },
+        "borderTop": {
+          "type": "boolean"
+        },
+        "borderRight": {
+          "type": "boolean"
+        },
+        "borderBottom": {
+          "type": "boolean"
+        },
+        "paddingLeft": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100000
+        },
+        "paddingRight": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100000
+        },
+        "paddingTop": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100000
+        },
+        "paddingBottom": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100000
+        }
+      },
+      "additionalProperties": false
+    },
+    "headerStyle": {
+      "type": "object",
+      "properties": {
+        "fontFamily": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "pattern": "^[^;{}()<>\\\\\\n\\r]+$"
+        },
+        "fontSize": {
+          "type": "number",
+          "minimum": 0.000001,
+          "maximum": 100000
+        },
+        "lineHeight": {
+          "type": "number",
+          "minimum": 0.000001,
+          "maximum": 100000
+        },
+        "weight": {
+          "enum": [
+            "bold",
+            "normal",
+            "lighter",
+            "bolder",
+            100,
+            200,
+            300,
+            400,
+            500,
+            600,
+            700,
+            800,
+            900
+          ]
+        },
+        "fontStyle": {
+          "enum": [
+            "normal",
+            "italic",
+            "oblique"
+          ]
+        },
+        "color": {
+          "type": "string",
+          "pattern": "^(?:#[0-9a-fA-F]{3,8}|[a-zA-Z]+|(?:rgba?|hsla?)\\([\\d.,%\\s]+\\))$"
+        },
+        "backgroundColor": {
+          "type": "string",
+          "pattern": "^(?:#[0-9a-fA-F]{3,8}|[a-zA-Z]+|(?:rgba?|hsla?)\\([\\d.,%\\s]+\\))$"
+        },
+        "align": {
+          "enum": [
+            "left",
+            "center",
+            "right",
+            "justify"
+          ]
+        },
+        "verticalAlign": {
+          "enum": [
+            "top",
+            "middle",
+            "bottom"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "atom": {
+      "oneOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512,
+              "pattern": "^(?!(?:.*\\.)?(?:constructor|prototype|__proto__)(?:\\.|$))[^.$\\s][^.\\s]*(?:\\.[^.$\\s][^.\\s]*)*$"
+            },
+            "date": {
+              "type": "string"
+            },
+            "dateScript": {
+              "type": "string",
+              "maxLength": 65536
+            },
+            "decimals": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 12
+            },
+            "boolean": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "start": {
+              "type": "integer",
+              "minimum": -65536,
+              "maximum": 65536
+            },
+            "length": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65536
+            },
+            "padStart": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65536
+            },
+            "required": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "field"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "system": {
+              "enum": [
+                "printPage",
+                "printUserName",
+                "systemPrintedBy",
+                "systemPrintedAt",
+                "pageNo",
+                "pageCount"
+              ]
+            },
+            "date": {
+              "type": "string"
+            },
+            "dateScript": {
+              "type": "string",
+              "maxLength": 65536
+            },
+            "decimals": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 12
+            },
+            "boolean": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "start": {
+              "type": "integer",
+              "minimum": -65536,
+              "maximum": 65536
+            },
+            "length": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65536
+            },
+            "padStart": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65536
+            },
+            "required": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "system"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "var": {
+              "type": "string",
+              "pattern": "^[a-zA-Z_][a-zA-Z0-9_-]{0,95}$"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "var"
+          ]
+        }
+      ]
+    },
+    "value": {
+      "oneOf": [
+        {
+          "$ref": "#/definitions/atom"
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/atom"
+          },
+          "minItems": 1,
+          "maxItems": 1024
+        }
+      ]
+    },
+    "column": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "field": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "pattern": "^(?!(?:.*\\.)?(?:constructor|prototype|__proto__)(?:\\.|$))[^.$\\s][^.\\s]*(?:\\.[^.$\\s][^.\\s]*)*$"
+        },
+        "autoLabel": {
+          "type": "string"
+        },
+        "type": {
+          "enum": [
+            "text",
+            "sequence",
+            "image",
+            "qr",
+            "dataMatrix",
+            "barcode"
+          ]
+        },
+        "width": {
+          "type": "number",
+          "minimum": 0.000001,
+          "maximum": 100000
+        },
+        "height": {
+          "type": "number",
+          "minimum": 0.000001,
+          "maximum": 100000
+        },
+        "visible": {
+          "type": "boolean"
+        },
+        "fixed": {
+          "type": "boolean"
+        },
+        "rowspan": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 64
+        },
+        "colspan": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 512
+        },
+        "align": {
+          "enum": [
+            "left",
+            "center",
+            "right",
+            "justify"
+          ]
+        },
+        "headerAlign": {
+          "enum": [
+            "left",
+            "center",
+            "right",
+            "justify"
+          ]
+        },
+        "verticalAlign": {
+          "enum": [
+            "top",
+            "middle",
+            "bottom"
+          ]
+        },
+        "sort": {
+          "enum": [
+            "asc",
+            "desc"
+          ]
+        },
+        "date": {
+          "type": "string"
+        },
+        "dateScript": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "decimals": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 12
+        },
+        "boolean": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "start": {
+          "type": "integer",
+          "minimum": -65536,
+          "maximum": 65536
+        },
+        "length": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65536
+        },
+        "padStart": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65536
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "format": {
+          "enum": [
+            "CODE128",
+            "CODE128A",
+            "CODE128B",
+            "CODE128C",
+            "CODE39",
+            "CODE93",
+            "CODE93FullASCII",
+            "EAN13",
+            "EAN8",
+            "EAN5",
+            "EAN2",
+            "UPC",
+            "UPCE",
+            "ITF",
+            "ITF14",
+            "MSI",
+            "MSI10",
+            "MSI11",
+            "MSI1010",
+            "MSI1110",
+            "pharmacode",
+            "codabar",
+            "Codabar"
+          ]
+        },
+        "level": {
+          "enum": [
+            "L",
+            "M",
+            "Q",
+            "H"
+          ]
+        },
+        "showTitle": {
+          "type": "boolean"
+        },
+        "formatter": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "styler": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "summary": {
+          "type": "object",
+          "properties": {
+            "type": {
+              "enum": [
+                "count",
+                "sum",
+                "avg",
+                "min",
+                "max",
+                "text"
+              ]
+            },
+            "text": {
+              "type": "string"
+            },
+            "align": {
+              "enum": [
+                "left",
+                "center",
+                "right",
+                "justify"
+              ]
+            },
+            "decimals": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 6
+            },
+            "showTitle": {
+              "type": "boolean"
+            },
+            "colspan": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 512
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        "case": {
+          "enum": [
+            "upper",
+            "lower"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "element": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^[a-zA-Z_][a-zA-Z0-9_-]{0,95}$"
+            },
+            "x": {
+              "type": "number",
+              "minimum": -100000,
+              "maximum": 100000
+            },
+            "y": {
+              "type": "number",
+              "minimum": -100000,
+              "maximum": 100000
+            },
+            "width": {
+              "type": "number",
+              "minimum": 0.000001,
+              "maximum": 100000
+            },
+            "height": {
+              "type": "number",
+              "minimum": 0.000001,
+              "maximum": 100000
+            },
+            "rotate": {
+              "type": "number",
+              "minimum": -100000,
+              "maximum": 100000
+            },
+            "zIndex": {
+              "type": "integer",
+              "minimum": -100000,
+              "maximum": 65536
+            },
+            "style": {
+              "$ref": "#/definitions/style"
+            },
+            "fixed": {
+              "type": "boolean"
+            },
+            "lockRatio": {
+              "type": "boolean"
+            },
+            "linkPosition": {
+              "type": "boolean"
+            },
+            "axis": {
+              "enum": [
+                "x",
+                "y"
+              ]
+            },
+            "breakBefore": {
+              "type": "boolean"
+            },
+            "showOn": {
+              "enum": [
+                "all",
+                "none",
+                "first",
+                "last",
+                "odd",
+                "even"
+              ]
+            },
+            "hideOn": {
+              "enum": [
+                "first",
+                "last",
+                "odd",
+                "even"
+              ]
+            },
+            "region": {
+              "enum": [
+                "header",
+                "footer",
+                "body"
+              ]
+            },
+            "gap": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100000
+            },
+            "type": {
+              "enum": [
+                "text",
+                "customText",
+                "longText",
+                "html"
+              ]
+            },
+            "title": {
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/definitions/value"
+            },
+            "showTitle": {
+              "type": "boolean"
+            },
+            "sample": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number",
+                  "minimum": -1.7976931348623157e+308,
+                  "maximum": 1.7976931348623157e+308
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            },
+            "required": {
+              "type": "boolean"
+            },
+            "restoreField": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512,
+              "pattern": "^(?!(?:.*\\.)?(?:constructor|prototype|__proto__)(?:\\.|$))[^.$\\s][^.\\s]*(?:\\.[^.$\\s][^.\\s]*)*$"
+            },
+            "formatter": {
+              "type": "string",
+              "maxLength": 65536
+            },
+            "styler": {
+              "type": "string",
+              "maxLength": 65536
+            },
+            "case": {
+              "enum": [
+                "upper",
+                "lower"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^[a-zA-Z_][a-zA-Z0-9_-]{0,95}$"
+            },
+            "x": {
+              "type": "number",
+              "minimum": -100000,
+              "maximum": 100000
+            },
+            "y": {
+              "type": "number",
+              "minimum": -100000,
+              "maximum": 100000
+            },
+            "width": {
+              "type": "number",
+              "minimum": 0.000001,
+              "maximum": 100000
+            },
+            "height": {
+              "type": "number",
+              "minimum": 0.000001,
+              "maximum": 100000
+            },
+            "rotate": {
+              "type": "number",
+              "minimum": -100000,
+              "maximum": 100000
+            },
+            "zIndex": {
+              "type": "integer",
+              "minimum": -100000,
+              "maximum": 65536
+            },
+            "style": {
+              "$ref": "#/definitions/style"
+            },
+            "fixed": {
+              "type": "boolean"
+            },
+            "lockRatio": {
+              "type": "boolean"
+            },
+            "linkPosition": {
+              "type": "boolean"
+            },
+            "axis": {
+              "enum": [
+                "x",
+                "y"
+              ]
+            },
+            "breakBefore": {
+              "type": "boolean"
+            },
+            "showOn": {
+              "enum": [
+                "all",
+                "none",
+                "first",
+                "last",
+                "odd",
+                "even"
+              ]
+            },
+            "hideOn": {
+              "enum": [
+                "first",
+                "last",
+                "odd",
+                "even"
+              ]
+            },
+            "region": {
+              "enum": [
+                "header",
+                "footer",
+                "body"
+              ]
+            },
+            "gap": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100000
+            },
+            "type": {
+              "enum": [
+                "image"
+              ]
+            },
+            "title": {
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/definitions/value"
+            },
+            "showTitle": {
+              "type": "boolean"
+            },
+            "sample": {
+              "type": "string"
+            },
+            "required": {
+              "type": "boolean"
+            },
+            "restoreField": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512,
+              "pattern": "^(?!(?:.*\\.)?(?:constructor|prototype|__proto__)(?:\\.|$))[^.$\\s][^.\\s]*(?:\\.[^.$\\s][^.\\s]*)*$"
+            },
+            "formatter": {
+              "type": "string",
+              "maxLength": 65536
+            },
+            "styler": {
+              "type": "string",
+              "maxLength": 65536
+            },
+            "fit": {
+              "enum": [
+                "contain",
+                "cover",
+                "fill",
+                "none",
+                "scale-down"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^[a-zA-Z_][a-zA-Z0-9_-]{0,95}$"
+            },
+            "x": {
+              "type": "number",
+              "minimum": -100000,
+              "maximum": 100000
+            },
+            "y": {
+              "type": "number",
+              "minimum": -100000,
+              "maximum": 100000
+            },
+            "width": {
+              "type": "number",
+              "minimum": 0.000001,
+              "maximum": 100000
+            },
+            "height": {
+              "type": "number",
+              "minimum": 0.000001,
+              "maximum": 100000
+            },
+            "rotate": {
+              "type": "number",
+              "minimum": -100000,
+              "maximum": 100000
+            },
+            "zIndex": {
+              "type": "integer",
+              "minimum": -100000,
+              "maximum": 65536
+            },
+            "style": {
+              "$ref": "#/definitions/style"
+            },
+            "fixed": {
+              "type": "boolean"
+            },
+            "lockRatio": {
+              "type": "boolean"
+            },
+            "linkPosition": {
+              "type": "boolean"
+            },
+            "axis": {
+              "enum": [
+                "x",
+                "y"
+              ]
+            },
+            "breakBefore": {
+              "type": "boolean"
+            },
+            "showOn": {
+              "enum": [
+                "all",
+                "none",
+                "first",
+                "last",
+                "odd",
+                "even"
+              ]
+            },
+            "hideOn": {
+              "enum": [
+                "first",
+                "last",
+                "odd",
+                "even"
+              ]
+            },
+            "region": {
+              "enum": [
+                "header",
+                "footer",
+                "body"
+              ]
+            },
+            "gap": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100000
+            },
+            "type": {
+              "enum": [
+                "qr"
+              ]
+            },
+            "title": {
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/definitions/value"
+            },
+            "showTitle": {
+              "type": "boolean"
+            },
+            "sample": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number",
+                  "minimum": -1.7976931348623157e+308,
+                  "maximum": 1.7976931348623157e+308
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            },
+            "required": {
+              "type": "boolean"
+            },
+            "restoreField": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512,
+              "pattern": "^(?!(?:.*\\.)?(?:constructor|prototype|__proto__)(?:\\.|$))[^.$\\s][^.\\s]*(?:\\.[^.$\\s][^.\\s]*)*$"
+            },
+            "formatter": {
+              "type": "string",
+              "maxLength": 65536
+            },
+            "styler": {
+              "type": "string",
+              "maxLength": 65536
+            },
+            "size": {
+              "type": "number",
+              "minimum": 0.000001,
+              "maximum": 100000
+            },
+            "level": {
+              "enum": [
+                "L",
+                "M",
+                "Q",
+                "H"
+              ]
+            },
+            "quietZone": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 32
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^[a-zA-Z_][a-zA-Z0-9_-]{0,95}$"
+            },
+            "x": {
+              "type": "number",
+              "minimum": -100000,
+              "maximum": 100000
+            },
+            "y": {
+              "type": "number",
+              "minimum": -100000,
+              "maximum": 100000
+            },
+            "width": {
+              "type": "number",
+              "minimum": 0.000001,
+              "maximum": 100000
+            },
+            "height": {
+              "type": "number",
+              "minimum": 0.000001,
+              "maximum": 100000
+            },
+            "rotate": {
+              "type": "number",
+              "minimum": -100000,
+              "maximum": 100000
+            },
+            "zIndex": {
+              "type": "integer",
+              "minimum": -100000,
+              "maximum": 65536
+            },
+            "style": {
+              "$ref": "#/definitions/style"
+            },
+            "fixed": {
+              "type": "boolean"
+            },
+            "lockRatio": {
+              "type": "boolean"
+            },
+            "linkPosition": {
+              "type": "boolean"
+            },
+            "axis": {
+              "enum": [
+                "x",
+                "y"
+              ]
+            },
+            "breakBefore": {
+              "type": "boolean"
+            },
+            "showOn": {
+              "enum": [
+                "all",
+                "none",
+                "first",
+                "last",
+                "odd",
+                "even"
+              ]
+            },
+            "hideOn": {
+              "enum": [
+                "first",
+                "last",
+                "odd",
+                "even"
+              ]
+            },
+            "region": {
+              "enum": [
+                "header",
+                "footer",
+                "body"
+              ]
+            },
+            "gap": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100000
+            },
+            "type": {
+              "enum": [
+                "dataMatrix"
+              ]
+            },
+            "title": {
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/definitions/value"
+            },
+            "showTitle": {
+              "type": "boolean"
+            },
+            "sample": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number",
+                  "minimum": -1.7976931348623157e+308,
+                  "maximum": 1.7976931348623157e+308
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            },
+            "required": {
+              "type": "boolean"
+            },
+            "restoreField": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512,
+              "pattern": "^(?!(?:.*\\.)?(?:constructor|prototype|__proto__)(?:\\.|$))[^.$\\s][^.\\s]*(?:\\.[^.$\\s][^.\\s]*)*$"
+            },
+            "formatter": {
+              "type": "string",
+              "maxLength": 65536
+            },
+            "styler": {
+              "type": "string",
+              "maxLength": 65536
+            },
+            "size": {
+              "type": "number",
+              "minimum": 0.000001,
+              "maximum": 100000
+            },
+            "quietZone": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 32
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^[a-zA-Z_][a-zA-Z0-9_-]{0,95}$"
+            },
+            "x": {
+              "type": "number",
+              "minimum": -100000,
+              "maximum": 100000
+            },
+            "y": {
+              "type": "number",
+              "minimum": -100000,
+              "maximum": 100000
+            },
+            "width": {
+              "type": "number",
+              "minimum": 0.000001,
+              "maximum": 100000
+            },
+            "height": {
+              "type": "number",
+              "minimum": 0.000001,
+              "maximum": 100000
+            },
+            "rotate": {
+              "type": "number",
+              "minimum": -100000,
+              "maximum": 100000
+            },
+            "zIndex": {
+              "type": "integer",
+              "minimum": -100000,
+              "maximum": 65536
+            },
+            "style": {
+              "$ref": "#/definitions/style"
+            },
+            "fixed": {
+              "type": "boolean"
+            },
+            "lockRatio": {
+              "type": "boolean"
+            },
+            "linkPosition": {
+              "type": "boolean"
+            },
+            "axis": {
+              "enum": [
+                "x",
+                "y"
+              ]
+            },
+            "breakBefore": {
+              "type": "boolean"
+            },
+            "showOn": {
+              "enum": [
+                "all",
+                "none",
+                "first",
+                "last",
+                "odd",
+                "even"
+              ]
+            },
+            "hideOn": {
+              "enum": [
+                "first",
+                "last",
+                "odd",
+                "even"
+              ]
+            },
+            "region": {
+              "enum": [
+                "header",
+                "footer",
+                "body"
+              ]
+            },
+            "gap": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100000
+            },
+            "type": {
+              "enum": [
+                "barcode"
+              ]
+            },
+            "title": {
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/definitions/value"
+            },
+            "showTitle": {
+              "type": "boolean"
+            },
+            "sample": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number",
+                  "minimum": -1.7976931348623157e+308,
+                  "maximum": 1.7976931348623157e+308
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            },
+            "required": {
+              "type": "boolean"
+            },
+            "restoreField": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512,
+              "pattern": "^(?!(?:.*\\.)?(?:constructor|prototype|__proto__)(?:\\.|$))[^.$\\s][^.\\s]*(?:\\.[^.$\\s][^.\\s]*)*$"
+            },
+            "formatter": {
+              "type": "string",
+              "maxLength": 65536
+            },
+            "styler": {
+              "type": "string",
+              "maxLength": 65536
+            },
+            "format": {
+              "enum": [
+                "CODE128",
+                "CODE128A",
+                "CODE128B",
+                "CODE128C",
+                "CODE39",
+                "CODE93",
+                "CODE93FullASCII",
+                "EAN13",
+                "EAN8",
+                "EAN5",
+                "EAN2",
+                "UPC",
+                "UPCE",
+                "ITF",
+                "ITF14",
+                "MSI",
+                "MSI10",
+                "MSI11",
+                "MSI1010",
+                "MSI1110",
+                "pharmacode",
+                "codabar",
+                "Codabar"
+              ]
+            },
+            "textMode": {
+              "enum": [
+                "svg",
+                "text"
+              ]
+            },
+            "autoWidth": {
+              "type": "boolean"
+            },
+            "moduleWidth": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100000
+            },
+            "barColor": {
+              "type": "string",
+              "pattern": "^(?:#[0-9a-fA-F]{3,8}|[a-zA-Z]+|(?:rgba?|hsla?)\\([\\d.,%\\s]+\\))$"
+            },
+            "quietZone": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 64
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^[a-zA-Z_][a-zA-Z0-9_-]{0,95}$"
+            },
+            "x": {
+              "type": "number",
+              "minimum": -100000,
+              "maximum": 100000
+            },
+            "y": {
+              "type": "number",
+              "minimum": -100000,
+              "maximum": 100000
+            },
+            "width": {
+              "type": "number",
+              "minimum": 0.000001,
+              "maximum": 100000
+            },
+            "height": {
+              "type": "number",
+              "minimum": 0.000001,
+              "maximum": 100000
+            },
+            "rotate": {
+              "type": "number",
+              "minimum": -100000,
+              "maximum": 100000
+            },
+            "zIndex": {
+              "type": "integer",
+              "minimum": -100000,
+              "maximum": 65536
+            },
+            "style": {
+              "$ref": "#/definitions/style"
+            },
+            "fixed": {
+              "type": "boolean"
+            },
+            "lockRatio": {
+              "type": "boolean"
+            },
+            "linkPosition": {
+              "type": "boolean"
+            },
+            "axis": {
+              "enum": [
+                "x",
+                "y"
+              ]
+            },
+            "breakBefore": {
+              "type": "boolean"
+            },
+            "showOn": {
+              "enum": [
+                "all",
+                "none",
+                "first",
+                "last",
+                "odd",
+                "even"
+              ]
+            },
+            "hideOn": {
+              "enum": [
+                "first",
+                "last",
+                "odd",
+                "even"
+              ]
+            },
+            "region": {
+              "enum": [
+                "header",
+                "footer",
+                "body"
+              ]
+            },
+            "gap": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100000
+            },
+            "type": {
+              "enum": [
+                "line"
+              ]
+            },
+            "formatter": {
+              "type": "string",
+              "maxLength": 65536
+            },
+            "styler": {
+              "type": "string",
+              "maxLength": 65536
+            },
+            "x2": {
+              "type": "number",
+              "minimum": -100000,
+              "maximum": 100000
+            },
+            "y2": {
+              "type": "number",
+              "minimum": -100000,
+              "maximum": 100000
+            },
+            "strokeWidth": {
+              "type": "number",
+              "minimum": 0.000001,
+              "maximum": 100000
+            },
+            "color": {
+              "type": "string",
+              "pattern": "^(?:#[0-9a-fA-F]{3,8}|[a-zA-Z]+|(?:rgba?|hsla?)\\([\\d.,%\\s]+\\))$"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "type",
+            "x2",
+            "y2"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^[a-zA-Z_][a-zA-Z0-9_-]{0,95}$"
+            },
+            "x": {
+              "type": "number",
+              "minimum": -100000,
+              "maximum": 100000
+            },
+            "y": {
+              "type": "number",
+              "minimum": -100000,
+              "maximum": 100000
+            },
+            "width": {
+              "type": "number",
+              "minimum": 0.000001,
+              "maximum": 100000
+            },
+            "height": {
+              "type": "number",
+              "minimum": 0.000001,
+              "maximum": 100000
+            },
+            "rotate": {
+              "type": "number",
+              "minimum": -100000,
+              "maximum": 100000
+            },
+            "zIndex": {
+              "type": "integer",
+              "minimum": -100000,
+              "maximum": 65536
+            },
+            "style": {
+              "$ref": "#/definitions/style"
+            },
+            "fixed": {
+              "type": "boolean"
+            },
+            "lockRatio": {
+              "type": "boolean"
+            },
+            "linkPosition": {
+              "type": "boolean"
+            },
+            "axis": {
+              "enum": [
+                "x",
+                "y"
+              ]
+            },
+            "breakBefore": {
+              "type": "boolean"
+            },
+            "showOn": {
+              "enum": [
+                "all",
+                "none",
+                "first",
+                "last",
+                "odd",
+                "even"
+              ]
+            },
+            "hideOn": {
+              "enum": [
+                "first",
+                "last",
+                "odd",
+                "even"
+              ]
+            },
+            "region": {
+              "enum": [
+                "header",
+                "footer",
+                "body"
+              ]
+            },
+            "gap": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100000
+            },
+            "type": {
+              "enum": [
+                "rect",
+                "oval",
+                "hline",
+                "vline"
+              ]
+            },
+            "formatter": {
+              "type": "string",
+              "maxLength": 65536
+            },
+            "styler": {
+              "type": "string",
+              "maxLength": 65536
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^[a-zA-Z_][a-zA-Z0-9_-]{0,95}$"
+            },
+            "x": {
+              "type": "number",
+              "minimum": -100000,
+              "maximum": 100000
+            },
+            "y": {
+              "type": "number",
+              "minimum": -100000,
+              "maximum": 100000
+            },
+            "width": {
+              "type": "number",
+              "minimum": 0.000001,
+              "maximum": 100000
+            },
+            "height": {
+              "type": "number",
+              "minimum": 0.000001,
+              "maximum": 100000
+            },
+            "rotate": {
+              "type": "number",
+              "minimum": -100000,
+              "maximum": 100000
+            },
+            "zIndex": {
+              "type": "integer",
+              "minimum": -100000,
+              "maximum": 65536
+            },
+            "style": {
+              "$ref": "#/definitions/style"
+            },
+            "fixed": {
+              "type": "boolean"
+            },
+            "lockRatio": {
+              "type": "boolean"
+            },
+            "linkPosition": {
+              "type": "boolean"
+            },
+            "axis": {
+              "enum": [
+                "x",
+                "y"
+              ]
+            },
+            "breakBefore": {
+              "type": "boolean"
+            },
+            "showOn": {
+              "enum": [
+                "all",
+                "none",
+                "first",
+                "last",
+                "odd",
+                "even"
+              ]
+            },
+            "hideOn": {
+              "enum": [
+                "first",
+                "last",
+                "odd",
+                "even"
+              ]
+            },
+            "region": {
+              "enum": [
+                "header",
+                "footer",
+                "body"
+              ]
+            },
+            "gap": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100000
+            },
+            "type": {
+              "enum": [
+                "table",
+                "emptyTable"
+              ]
+            },
+            "title": {
+              "type": "string"
+            },
+            "rows": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512,
+              "pattern": "^(?!(?:.*\\.)?(?:constructor|prototype|__proto__)(?:\\.|$))[^.$\\s][^.\\s]*(?:\\.[^.$\\s][^.\\s]*)*$"
+            },
+            "required": {
+              "type": "boolean"
+            },
+            "columns": {
+              "oneOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/definitions/column"
+                  },
+                  "minItems": 1,
+                  "maxItems": 512
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/definitions/column"
+                    },
+                    "minItems": 1,
+                    "maxItems": 512
+                  },
+                  "minItems": 1,
+                  "maxItems": 64
+                }
+              ]
+            },
+            "sample": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  },
+                  "minItems": 0,
+                  "maxItems": 10000
+                }
+              ]
+            },
+            "headerStyle": {
+              "$ref": "#/definitions/headerStyle"
+            },
+            "rowHeight": {
+              "type": "number",
+              "minimum": 0.000001,
+              "maximum": 100000
+            },
+            "headerHeight": {
+              "type": "number",
+              "minimum": 0.000001,
+              "maximum": 100000
+            },
+            "repeatHeader": {
+              "enum": [
+                true,
+                false,
+                "first"
+              ]
+            },
+            "subtotal": {
+              "type": "boolean"
+            },
+            "totals": {
+              "type": "boolean"
+            },
+            "fill": {
+              "type": "boolean"
+            },
+            "maxRows": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65536
+            },
+            "groupBy": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512,
+                "pattern": "^(?!(?:.*\\.)?(?:constructor|prototype|__proto__)(?:\\.|$))[^.$\\s][^.\\s]*(?:\\.[^.$\\s][^.\\s]*)*$"
+              },
+              "minItems": 0,
+              "maxItems": 128
+            },
+            "lanes": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 64
+            },
+            "laneGap": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100000
+            },
+            "direction": {
+              "enum": [
+                "horizontal",
+                "vertical"
+              ]
+            },
+            "mergeDuplicates": {
+              "type": "boolean"
+            },
+            "continuousSequence": {
+              "type": "boolean"
+            },
+            "formatter": {
+              "type": "string",
+              "maxLength": 65536
+            },
+            "styler": {
+              "type": "string",
+              "maxLength": 65536
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "type",
+            "columns"
+          ]
+        }
+      ]
+    },
+    "watermark": {
+      "type": "object",
+      "properties": {
+        "content": {
+          "type": "string"
+        },
+        "color": {
+          "type": "string",
+          "pattern": "^(?:#[0-9a-fA-F]{3,8}|[a-zA-Z]+|(?:rgba?|hsla?)\\([\\d.,%\\s]+\\))$"
+        },
+        "fontFamily": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "pattern": "^[^;{}()<>\\\\\\n\\r]+$"
+        },
+        "fontSize": {
+          "type": "number",
+          "minimum": 0.000001,
+          "maximum": 100000
+        },
+        "timestamp": {
+          "type": "boolean"
+        },
+        "format": {
+          "type": "string"
+        },
+        "width": {
+          "type": "number",
+          "minimum": 0.000001,
+          "maximum": 100000
+        },
+        "height": {
+          "type": "number",
+          "minimum": 0.000001,
+          "maximum": 100000
+        },
+        "rotate": {
+          "type": "number",
+          "minimum": -100000,
+          "maximum": 100000
+        },
+        "zIndex": {
+          "type": "integer",
+          "minimum": -100000,
+          "maximum": 65536
+        }
+      },
+      "additionalProperties": false
+    },
+    "band": {
+      "type": "object",
+      "properties": {
+        "height": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100000
+        },
+        "elements": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/element"
+          },
+          "minItems": 0,
+          "maxItems": 10000
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "height",
+        "elements"
+      ]
+    },
+    "page": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "width": {
+              "type": "number",
+              "minimum": 0.000001,
+              "maximum": 100000
+            },
+            "height": {
+              "type": "number",
+              "minimum": 0.000001,
+              "maximum": 100000
+            },
+            "name": {
+              "type": "string"
+            },
+            "offset": {
+              "type": "object",
+              "properties": {
+                "x": {
+                  "type": "number",
+                  "minimum": -100000,
+                  "maximum": 100000
+                },
+                "y": {
+                  "type": "number",
+                  "minimum": -100000,
+                  "maximum": 100000
+                }
+              },
+              "additionalProperties": false
+            },
+            "paperSize": {
+              "type": "string"
+            },
+            "pageNumber": {
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "continuous": {
+                  "type": "boolean"
+                },
+                "x": {
+                  "type": "number",
+                  "minimum": -100000,
+                  "maximum": 100000
+                },
+                "y": {
+                  "type": "number",
+                  "minimum": -100000,
+                  "maximum": 100000
+                },
+                "format": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false
+            },
+            "textStyle": {
+              "$ref": "#/definitions/style"
+            },
+            "watermark": {
+              "$ref": "#/definitions/watermark"
+            },
+            "orientation": {
+              "enum": [
+                "portrait",
+                "landscape"
+              ]
+            },
+            "rotate": {
+              "type": "number",
+              "minimum": -100000,
+              "maximum": 100000
+            },
+            "padTo": {
+              "enum": [
+                "odd",
+                "even"
+              ]
+            },
+            "guides": {
+              "type": "boolean"
+            },
+            "paginate": {
+              "type": "boolean"
+            },
+            "footerLimits": {
+              "type": "object",
+              "properties": {
+                "first": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 100000
+                },
+                "odd": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 100000
+                },
+                "even": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 100000
+                },
+                "last": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 100000
+                }
+              },
+              "additionalProperties": false
+            },
+            "elements": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/element"
+              },
+              "minItems": 0,
+              "maxItems": 10000
+            },
+            "headerEnd": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100000
+            },
+            "footerStart": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100000
+            },
+            "layout": {
+              "type": "object",
+              "properties": {
+                "direction": {
+                  "enum": [
+                    "row",
+                    "column"
+                  ]
+                },
+                "rowGap": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 100000
+                },
+                "columnGap": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 100000
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "direction"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "width",
+            "height",
+            "elements"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "width": {
+              "type": "number",
+              "minimum": 0.000001,
+              "maximum": 100000
+            },
+            "height": {
+              "type": "number",
+              "minimum": 0.000001,
+              "maximum": 100000
+            },
+            "name": {
+              "type": "string"
+            },
+            "offset": {
+              "type": "object",
+              "properties": {
+                "x": {
+                  "type": "number",
+                  "minimum": -100000,
+                  "maximum": 100000
+                },
+                "y": {
+                  "type": "number",
+                  "minimum": -100000,
+                  "maximum": 100000
+                }
+              },
+              "additionalProperties": false
+            },
+            "paperSize": {
+              "type": "string"
+            },
+            "pageNumber": {
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "continuous": {
+                  "type": "boolean"
+                },
+                "x": {
+                  "type": "number",
+                  "minimum": -100000,
+                  "maximum": 100000
+                },
+                "y": {
+                  "type": "number",
+                  "minimum": -100000,
+                  "maximum": 100000
+                },
+                "format": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false
+            },
+            "textStyle": {
+              "$ref": "#/definitions/style"
+            },
+            "watermark": {
+              "$ref": "#/definitions/watermark"
+            },
+            "orientation": {
+              "enum": [
+                "portrait",
+                "landscape"
+              ]
+            },
+            "rotate": {
+              "type": "number",
+              "minimum": -100000,
+              "maximum": 100000
+            },
+            "padTo": {
+              "enum": [
+                "odd",
+                "even"
+              ]
+            },
+            "guides": {
+              "type": "boolean"
+            },
+            "paginate": {
+              "type": "boolean"
+            },
+            "footerLimits": {
+              "type": "object",
+              "properties": {
+                "first": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 100000
+                },
+                "odd": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 100000
+                },
+                "even": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 100000
+                },
+                "last": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 100000
+                }
+              },
+              "additionalProperties": false
+            },
+            "margin": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100000
+            },
+            "header": {
+              "$ref": "#/definitions/band"
+            },
+            "body": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/element"
+              },
+              "minItems": 0,
+              "maxItems": 10000
+            },
+            "footer": {
+              "$ref": "#/definitions/band"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "width",
+            "height",
+            "body"
+          ]
+        }
+      ]
+    }
+  }
+}

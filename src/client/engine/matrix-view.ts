@@ -15,7 +15,7 @@ export function paintMatrix(
 ) {
   const doc = target.ownerDocument;
   const holder = doc.createElement('div');
-  holder.className = 'hiqrcode_imgcode';
+  holder.className = 'print-matrix';
   Object.assign(holder.style, { height: height + 'pt', width: '100%', margin: 'auto', flexShrink: '0' });
   const ns = 'http://www.w3.org/2000/svg';
   const svg = doc.createElementNS(ns, 'svg');
@@ -36,7 +36,7 @@ export function paintMatrix(
   target.replaceChildren(holder);
   if (showValue) {
     const caption = doc.createElement('div');
-    caption.className = 'hiqrcode_displayValue';
+    caption.className = 'print-caption';
     if (lineHeight) Object.assign(caption.style, { whiteSpace: 'nowrap', lineHeight: lineHeight + 'pt' });
     caption.textContent = graphic.value;
     target.append(caption);

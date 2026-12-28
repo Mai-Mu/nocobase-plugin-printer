@@ -1,3 +1,4 @@
+import { singlePage } from '../../common/design-model';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Help } from '../Help';
 import { PrintMethod } from '../silent/PrintMethod';
@@ -74,7 +75,7 @@ function usePreview(
   const result = useMemo((): { job?: Job; error?: string } => {
     try {
       const plan = planSheet(label, documentMode ? defaults(label) : layout, t);
-      if (!panel?.printElements?.length) throw new Error(t('Print.NoContent'));
+      if (!panel?.items?.length) throw new Error(t('Print.NoContent'));
       const rows = Array.isArray(data) ? data : data?.trim() ? parsePrintRows(data, t) : [];
       return { job: printJob(plan, mode, rows, copies, t) };
     } catch (error) {
@@ -247,7 +248,7 @@ export function BusinessPreview({
 }) {
   const t = useT();
   const [panel, setPanel] = useState(0);
-  const panels = template.panels;
+  const panels = template.boards;
   const current = panels[panel] ? panel : 0;
   const renderers = useMemo(() => businessRenderers(panels, t, category === 'DOCUMENT'), [panels, t, category]);
   return (
@@ -513,7 +514,7 @@ export function PrintDialog(props: PrintDialogProps) {
             <Typography.Text type="secondary" style={{ fontWeight: 400 }}>
               {!setup && t(plan.joined ? 'Print.Join' : 'Print.Normal') + ' · '}
               {plan.width} × {plan.height} mm
-              {!setup && ` · ${t('Print.Total')} ${job.count}`}
+              {!setup && ` · ${t(props.category === 'DOCUMENT' ? 'Print.DocumentTotal' : 'Print.Total')} ${job.count}`}
             </Typography.Text>
           )}
         </Space>
@@ -549,7 +550,7 @@ export function PrintDialog(props: PrintDialogProps) {
                 onBusy={setExporting}
                 values={() => ({
                   kind: 'trial',
-                  panel,
+                  template: singlePage(panel),
                   category: props.category ?? 'LABEL',
                   data: job.rows,
                   layout: props.category === 'DOCUMENT' ? undefined : layout,

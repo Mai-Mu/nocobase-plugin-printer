@@ -1,4 +1,5 @@
 import React from 'react';
+import { barcodeFormats as codes } from '../../common/template-schema';
 import { Help } from '../Help';
 import { Checkbox, Collapse, Input, InputNumber } from 'antd';
 import { useKitTheme } from '@orchisky/client-kit/client';
@@ -12,14 +13,15 @@ type Options = Record<string, any>;
 const align = { left: '左对齐', center: '居中', right: '右对齐', justify: '两端对齐' };
 const vertical = { top: '顶端对齐', middle: '居中', bottom: '底端对齐' };
 const summary = { '': '无', sum: '求和', avg: '平均值', min: '最小值', max: '最大值', count: '计数', text: '固定文本' };
-const codes = ['CODE128', 'CODE128A', 'CODE39', 'EAN13', 'EAN8', 'UPC', 'ITF', 'ITF14', 'Codabar'];
 
 export function ColumnSettings({
+  headerDepth = 1,
   column,
   table,
   onChange,
 }: {
   column: Options;
+  headerDepth?: number;
   table: Options;
   onChange: (patch: Options) => void;
 }) {
@@ -42,7 +44,9 @@ export function ColumnSettings({
           onChange={(value) =>
             onChange({
               [key]: value ? (key === 'tableQRCodeLevel' ? Number(value) : value) : undefined,
-              ...(key === 'dataType' && value !== dataType ? { format: undefined, dateScript: undefined } : {}),
+              ...(key === 'dataType' && value !== dataType
+                ? { format: value === 'number' ? 2 : undefined, boolean: undefined, dateScript: undefined }
+                : {}),
             })
           }
         />
@@ -105,6 +109,33 @@ export function ColumnSettings({
       {select('halign', '表头对齐', align, head.textAlign, true)}
       {select('align', '表体对齐', align, body.textAlign, true)}
       {select('vAlign', '上下对齐', vertical, body.verticalAlign, true)}
+      <Checkbox
+        checked={column.checked !== false}
+        onChange={(e) => onChange({ checked: e.target.checked })}
+        style={{ alignSelf: 'end' }}
+      >
+        {t('Template.ColumnVisible')}
+      </Checkbox>
+      {(headerDepth > 1 || column.colspan > 1 || column.rowspan > 1) && (
+        <>
+          {(['rowspan', 'colspan'] as const).map((key) => {
+            const title = t(key === 'rowspan' ? 'Template.RowSpan' : 'Template.ColSpan');
+            return (
+              <Field key={key} label={title}>
+                <InputNumber
+                  aria-label={title}
+                  min={1}
+                  max={key === 'rowspan' ? headerDepth : 512}
+                  precision={0}
+                  value={column[key] || 1}
+                  style={{ width: '100%' }}
+                  onChange={(n) => onChange({ [key]: n > 1 ? n : undefined })}
+                />
+              </Field>
+            );
+          })}
+        </>
+      )}
       {type !== 'image' && type !== 'sequence' && (
         <>
           {select('dataType', '数据类型', { '': '文本', datetime: '日期时间', number: '数值', boolean: '布尔值' }, '')}
@@ -207,6 +238,27 @@ export function ColumnSettings({
           )
         )}
         {column.tableSummary && select('tableSummaryAlign', '汇总对齐', align, column.align || body.textAlign, true)}
+        {column.tableSummary && (
+          <Field label={t('Template.SummarySpan')}>
+            <InputNumber
+              aria-label={t('Template.SummarySpan')}
+              min={1}
+              max={512}
+              precision={0}
+              value={column.tableSummaryColspan || 1}
+              style={{ width: '100%' }}
+              onChange={(n) => onChange({ tableSummaryColspan: n > 1 ? n : undefined })}
+            />
+          </Field>
+        )}
+        {column.tableSummary && (
+          <Checkbox
+            checked={column.tableSummaryTitle !== false}
+            onChange={(e) => onChange({ tableSummaryTitle: e.target.checked })}
+          >
+            {t('Template.SummaryTitle')}
+          </Checkbox>
+        )}
       </div>
       <Collapse
         size="small"

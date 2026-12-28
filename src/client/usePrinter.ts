@@ -2,7 +2,8 @@ import { useMemo } from 'react';
 import { useAPIClient, useCompile, useCollectionManager, useCurrentPageUid, useCurrentRoute } from '@nocobase/client';
 import { useFieldSchema } from '@formily/react';
 import type { FieldNode, PrinterCollection } from '../common/contracts';
-import { LibraryAPI, pageSize } from './library-derive';
+import type { LibraryAPI } from './library-derive';
+import { pageSize } from './api-derive';
 
 export function usePrinterAPI(uid?: string) {
   const client = useAPIClient();

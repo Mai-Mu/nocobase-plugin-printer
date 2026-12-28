@@ -6,7 +6,7 @@ import copy from 'copy-to-clipboard';
 import { useKitTheme } from '@orchisky/client-kit/client';
 import type { Category, PrinterAPI } from '../../common/contracts';
 import type { PublishedDesign } from '../../common/versioning';
-import { parsePrintRows, serializeTemplate } from '../engine/template';
+import { parsePrintRows } from '../engine/template';
 import { errorText, Saved, Summary, unpack } from '../library-derive';
 import { useT } from '../locale';
 import { LabelPreview, PrintDialog } from '../print';
@@ -246,7 +246,7 @@ function VersionPreview({
     if (!detail) return;
     try {
       const template = unpack(detail.template, t);
-      return { panels: template.panels, data: exampleData(template) };
+      return { panels: template.boards, data: exampleData(template) };
     } catch (e) {
       return { error: errorText(e) };
     }
@@ -269,7 +269,8 @@ function VersionPreview({
 
   function confirm() {
     if (readOnly) {
-      if (copy(serializeTemplate(detail.template))) toast.success(t('Copied'));
+      // 历史档案按原样复制。旧格式可查阅，但不能试印、恢复或作为 V1 保存。
+      if (copy(JSON.stringify(detail.template))) toast.success(t('Copied'));
       else toast.error(t('Copy failed'));
       return;
     }

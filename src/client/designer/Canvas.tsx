@@ -16,6 +16,7 @@ import {
   shift,
   zoomLimit,
 } from './designer-derive';
+import type { CanvasSample } from '../engine/template';
 import { ElementView, paperTokens } from './ElementView';
 
 export const dragType = 'application/x-printer-field';
@@ -72,6 +73,7 @@ interface CanvasProps {
   guides: boolean;
   onPanelChange: (next: Panel) => void;
   panel: Panel;
+  samples?: Map<string, CanvasSample>;
   scale?: number;
   onScale: (n: number) => void;
   selected: number[];
@@ -94,6 +96,7 @@ function moved(drag: Drag, event: React.PointerEvent) {
 }
 
 export function Canvas({
+  samples,
   layoutLocked,
   panel,
   documentMode,
@@ -114,7 +117,7 @@ export function Canvas({
   const [draft, setDraft] = useState<Item[]>();
   const dragging = useRef<Drag>();
   const paper = useRef<HTMLDivElement>(null);
-  const items = panel.printElements;
+  const items = panel.items;
   const offset = panelOffset(panel);
   const w = Number(panel.width);
   const h = Number(panel.height);
@@ -301,7 +304,12 @@ export function Canvas({
                     pointerEvents: 'none',
                   }}
                 >
-                  <ElementView item={item} panelFont={panel.fontFamily} />
+                  <ElementView
+                    sample={samples?.get(item.id)}
+                    item={item}
+                    panelFont={panel.fontFamily}
+                    defaults={panel.textStyle}
+                  />
                 </div>
                 {!layoutLocked &&
                   active &&
@@ -328,7 +336,7 @@ export function Canvas({
               </div>
             );
           })}
-          {!(panel.paperNumberDisabled ?? !documentMode) && (
+          {!(panel.paperNumberDisabled ?? (!documentMode || !!panel.flow)) && (
             <span
               aria-label={t('页码设置')}
               style={{ ...pageNumberStyle(panel, zoom), color: paperTokens.colorTextBase }}

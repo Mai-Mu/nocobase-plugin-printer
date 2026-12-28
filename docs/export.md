@@ -79,7 +79,7 @@ curl --fail-with-body -sS "$PRINTER_URL" \
 
 | `kind` | 数据来源与限制 |
 | --- | --- |
-| `trial` | 打印管理区块提交单个 `panel`、`category`（`LABEL` 或 `DOCUMENT`）、`data`、可选 `layout` 和 `copies`。试印允许组件使用测试值 |
+| `trial` | 打印管理区块提交`template`（[V1 模板](template-v1.md)，`pages` 恰好一个画板）、`category`（`LABEL` 或 `DOCUMENT`）、`data`、可选 `layout` 和 `copies`。试印允许组件使用测试值 |
 | `business` | 使用最近一次 `printer:prepare` 的选择参数与返回的 `snapshot`。改选模板时保留按钮原有 `printMode`，带上选中的 `templateCode` 重新预览，导出时一并传入。服务端重新取数并核对快照，不能自行上传业务数据。来自业务按钮时还要求该按钮开启打印预览 |
 | `history` | 打印管理区块提交 `recordId` 和同一批次的 `detailIds`，读取归档时的模板、拼版和数据 |
 

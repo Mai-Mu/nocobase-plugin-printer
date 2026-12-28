@@ -10,21 +10,22 @@ before(async () => {
     stdin: {
       resolveDir: path.resolve(__dirname, '../src/client'),
       contents: `
+      import {singlePage} from '../common/design-model';
       import {printBusiness} from './print/business';
       import {labelRenderer,paginate,drawSheets} from './print/sheets';
       import {defaults,planSheet,printJob} from './print/layout-derive';
       const t=k=>k;
-      function sample({count=23,repeat='page',subtotal=false,total=true,huge=-1,options={},columns,firstTop=120,printElements=[],headerOptions={}}={}){
+      function sample({count=23,repeat='page',subtotal=false,total=true,huge=-1,options={},columns,firstTop=120,items=[],headerOptions={}}={}){
         const data={lines:Array.from({length:count},(_,i)=>({
           code:'HJ'+(1000+i),name:i===huge?'长物料'.repeat(500):'TEPRA 标签色带/标签色带'.repeat(1+i%4),
           unit:'PCE',qty:(i+0.2).toFixed(3),date:'2026-12-22'}))};
         const fields=['code','name','unit','qty','date'];
-        const table={printElementType:{type:'table'},options:{
+        const table={id:'lines',type:'table',options:{
           left:16,top:firstTop,width:810,height:76,fontSize:14,lineHeight:16,field:'lines',tableHeaderRepeat:repeat,
           pageSubtotal:subtotal,columns:[columns||fields.map((field,i)=>({field,title:['物料编码','物料名称','单位','数量','日期'][i],
             width:[135,195,100,150,175][i],tableSummary:total&&i===3?'sum':undefined,tableSummaryNumFormat:'2'}))],...options}};
-        const text=(title,top)=>({printElementType:{type:'text'},options:{title,top,left:16,width:240,height:24,fontSize:16,...(top===27?headerOptions:{})}});
-        const panel={width:297,height:210,paperHeader:100,paperFooter:520,printElements:[text('页眉',27),table,text('页脚',545),...printElements]};
+        const text=(title,top)=>({id:'t'+top,type:'text',options:{title,top,left:16,width:240,height:24,fontSize:16,...(top===27?headerOptions:{})}});
+        const panel={width:297,height:210,paperHeader:100,paperFooter:520,items:[text('页眉',27),table,text('页脚',545),...items]};
         return {data,panel};
       }
       window.draw=async settings=>{
@@ -36,26 +37,27 @@ before(async () => {
         const notice=await drawSheets(frame,job,panel,render,{t,signal,colors:{border:'silver',shadow:'none'}});
         if(notice.error||notice.warning)throw new Error(notice.error||notice.warning);
         const doc=frame.contentDocument;
-        return Array.from(doc.querySelectorAll('.hiprint-printPaper'),paper=>{
+        return Array.from(doc.querySelectorAll('.print-paper'),paper=>{
           const y=paper.getBoundingClientRect().top;
           const table=paper.querySelector('table');
           const body=table?.tBodies[0];
           const cell=body?.rows[0]?.cells[0];
           const head=table?.tHead?.rows[0]?.cells[0];
-          const header=Array.from(paper.querySelectorAll('.hiprint-printElement-text')).find(n=>n.textContent==='页眉');
-          const footer=Array.from(paper.querySelectorAll('.hiprint-printElement-text')).find(n=>n.textContent==='页脚');
+          const header=Array.from(paper.querySelectorAll('.print-element-text')).find(n=>n.textContent==='页眉');
+          const footer=Array.from(paper.querySelectorAll('.print-element-text')).find(n=>n.textContent==='页脚');
           return {
             footer:(footer.getBoundingClientRect().top-y)*0.75,header:(header.getBoundingClientRect().top-y)*0.75,
             bottom:table?(table.getBoundingClientRect().bottom-y)*0.75:0,
             top:table?(table.getBoundingClientRect().top-y)*0.75:0,
             rows:Array.from(body?.rows||[],tr=>Array.from(tr.cells,c=>c.textContent)),
-            lanes:Array.from(paper.querySelectorAll('table.hiprint-printElement-tableTarget'),el=>({
+            spans:Array.from(body?.rows||[],tr=>Array.from(tr.cells,c=>c.rowSpan)),
+            lanes:Array.from(paper.querySelectorAll('table.print-table'),el=>({
               rows:Array.from(el.tBodies[0].rows,tr=>[tr.cells[0].textContent,getComputedStyle(tr.cells[0]).color]),
               bottom:(el.getBoundingClientRect().bottom-y)*0.75,
               totals:Array.from(el.tFoot?.rows||[],tr=>[tr.dataset.summary,tr.cells[2]?.textContent]),
             })),
             summary:Array.from(table?.tFoot?.rows||[],tr=>[tr.dataset.summary,...Array.from(tr.cells,c=>c.textContent)]),
-            heads:table?.tHead?.rows.length||0,number:paper.querySelector('.hiprint-paperNumber')?.textContent,
+            heads:table?.tHead?.rows.length||0,number:paper.querySelector('.print-page-number')?.textContent,
             widths:Array.from(body?.rows[0]?.cells||[],c=>c.getBoundingClientRect().width),
             headBorder:head&&getComputedStyle(head).borderBottomColor,
             bodyBorder:cell&&getComputedStyle(cell).borderRightStyle,
@@ -68,7 +70,7 @@ before(async () => {
       window.submit=async failure=>{
         const batches=[sample({count:1}),sample({count:15,huge:failure==='oversize'?4:-1,options:
           failure==='script'?{columns:[[{title:'日期',field:'date',dataType:'datetime',dateScript:'throw new Error("bad date")'}]]}:{} })];
-        const groups=batches.map(({data,panel},i)=>({name:'单据'+i,category:'DOCUMENT',template:{panels:[panel]},ids:[101+i],data:[data]}));
+        const groups=batches.map(({data,panel},i)=>({name:'单据'+i,category:'DOCUMENT',template:singlePage(panel),ids:[101+i],data:[data]}));
         const events=[];
         try{
           await printBusiness(groups,t,async()=>{
@@ -108,7 +110,7 @@ function complete(pages, count = 23) {
     assert.ok(Math.abs(p.header - 27) < 0.1);
   }
 }
-test('导入旧模板的明细分组和分栏后，行样式、页小计及超高行号仍按原记录计算', async () => {
+test('明细分组和分栏后，行样式、页小计及超高行号仍按原记录计算', async () => {
   for (const direction of [undefined, 'horizontal']) {
     const settings = {
       subtotal: true,
@@ -319,4 +321,54 @@ test('相同时刻按打印电脑时区拆分，纯日期不跨天', async () =>
     await client.send('Emulation.setTimezoneOverride', { timezoneId: '' });
     await client.detach();
   }
+});
+
+test('同页分组合并后保留序号和每一条数据，跨页重新显示组名，关闭合计不影响小计', async () => {
+  const settings = {
+    count: 11,
+    subtotal: true,
+    options: {
+      maxRows: 4,
+      groupFields: ['unit'],
+      groupSequenceContinue: false,
+      rowsColumnsMergeClean: true,
+      tableFooterRepeat: 'no',
+    },
+    columns: [
+      { field: 'code', title: '物料' },
+      { field: 'unit', title: '分组', cellFormatter: '(v,row,index)=>index<6?"A":"B"' },
+      { tableTextType: 'sequence', title: '序号' },
+      { field: 'qty', title: '数量', tableSummary: 'sum', tableSummaryNumFormat: '2' },
+    ],
+  };
+  const pages = await draw(settings);
+  complete(pages, 11);
+  assert.deepEqual(
+    pages.map((p) => p.rows.length),
+    [4, 4, 3],
+  );
+  assert.deepEqual(
+    pages.map((p) => p.rows[0][1]),
+    ['A', 'A', 'B'],
+  );
+  assert.deepEqual(
+    pages.map((p) => p.spans[0][1]),
+    [4, 2, 3],
+  );
+  assert.equal(pages[1].spans[2][1], 2);
+  assert.deepEqual(
+    pages.flatMap((p) => p.rows.map((row) => row.at(-2))),
+    ['1', '2', '3', '4', '5', '6', '1', '2', '3', '4', '5'],
+  );
+  assert.deepEqual(
+    pages.flatMap((p) => p.summary.map((r) => r[0])),
+    ['subtotal', 'subtotal', 'subtotal'],
+  );
+  assert.deepEqual(
+    pages.map((p) => p.summary[0].at(-1)),
+    ['6.80', '22.80', '27.60'],
+  );
+});
+test('页眉中的表格不能因为最大行数限制而静默漏印', async () => {
+  await assert.rejects(draw({ firstTop: 40, options: { maxRows: 1 } }), /Print.MultiplePages/);
 });

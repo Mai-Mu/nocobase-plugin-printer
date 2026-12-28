@@ -19,20 +19,20 @@ import { beforeAll, afterAll, describe, it, expect } from 'vitest';
 import { join, resolve, dirname, basename } from 'node:path';
 import { mkdtempSync, mkdirSync, writeFileSync, readdirSync, cpSync, existsSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
 import { integrationTables, tables, mcpTables } from '../tables';
 
 const current = process.env.PRINTER_TEST_PACKAGE;
 const previous = process.env.PRINTER_TEST_PREVIOUS;
+const baseline = process.env.PRINTER_TEST_BASELINE;
 const template = {
-  panels: [
+  schemaVersion: 1,
+  pages: [
     {
       width: 50,
       height: 50,
-      printElements: [
-        {
-          printElementType: { type: 'text' },
-          options: { field: 'code', title: '箱号', width: 105, height: 20, left: 5, top: 8 },
-        },
+      elements: [
+        { id: 'box', type: 'text', value: { field: 'code' }, title: '箱号', x: 2, y: 3, width: 37, height: 7 },
       ],
     },
   ],
@@ -60,7 +60,7 @@ describe.runIf(!!current)('校验待交付的安装包', () => {
     );
     return dest;
   }
-  let pkg: string, old: string;
+  let pkg: string, old: string, latest: string;
   beforeAll(() => {
     mkdirSync(cache, { recursive: true });
     dir = mkdtempSync(join(cache, 'installed-'));
@@ -81,6 +81,7 @@ describe.runIf(!!current)('校验待交付的安装包', () => {
     }
     pkg = extract(current, 'current');
     if (previous) old = extract(previous, 'previous');
+    if (baseline) latest = extract(baseline, 'baseline');
   }, 30000);
   afterAll(async () => {
     delete globalThis[peerKey];
@@ -90,68 +91,105 @@ describe.runIf(!!current)('校验待交付的安装包', () => {
   }, 30000);
 
   it.runIf(current !== 'dist')('安装包保留联调文档，HTTP 示例目录不夹带本地输出', () => {
-    for (const file of ['README.md', 'docs/operations.md', 'docs/openapi.json', 'sdk/README.md']) {
+    for (const file of [
+      'README.md',
+      'docs/operations.md',
+      'docs/openapi.json',
+      'docs/template-v1.md',
+      'docs/template-v1.schema.json',
+      'docs/examples/DELIVERY_NOTE.json',
+      'docs/examples/DELIVERY_LABEL.json',
+      'docs/examples/MICRO_5X5.json',
+      'sdk/README.md',
+    ]) {
       expect(existsSync(join(pkg, file)), file).toBe(true);
     }
     expect(readdirSync(join(pkg, 'sdk/http')).sort()).toEqual(['example.json', 'printer.cjs', 'records.json']);
   });
 
-  it.runIf(!!previous).each([false, true])(
-    '从上版表定义同步，保留模板、版本和 MCP 设置（下划线 %s）',
-    async (underscored) => {
-      const db = dbModule.mockDatabase({
-        dialect: 'sqlite',
-        storage: ':memory:',
-        tablePrefix: 'isolated_',
-        underscored,
-      });
-      try {
-        const definitions = (root: string) => {
-          const dir = join(root, 'dist/server/collections');
-          return readdirSync(dir)
-            .filter((f) => f.endsWith('.js'))
-            .map((f) => require(join(dir, f)).default);
-        };
-        const earlier = definitions(old);
-        expect(earlier.length).toBeGreaterThan(10);
-        for (const def of earlier) db.collection(def);
-        await db.sync();
-        const entry = await db
-          .getRepository(tables.template)
-          .create({ values: { name: '已发布', code: 'RETAIN', publishedVersion: 3, template, enabled: true } });
-        const archived = {
-          templateId: entry.get('id'),
-          publishedVersion: 3,
-          template,
-          note: '保留旧版',
-          publishedBy: 'tester',
-        };
-        await db.getRepository(tables.templateVersion).create({ values: archived });
-        await db
-          .getRepository(mcpTables.settings)
-          .create({ values: { name: 'global', enabled: true, identity: { target: 'demo.test' } } });
-        const latest = definitions(pkg);
-        const additions = latest.filter((d) => !db.getCollection(d.name));
-        expect(additions.map((d) => d.name).sort()).toEqual(Object.values(integrationTables).sort());
-        for (const def of additions) db.collection(def);
-        await db.sync();
-        await db.sync();
-        for (const name of Object.values(integrationTables)) expect(await db.getRepository(name).count()).toBe(0);
-        expect(
-          (await db.getRepository(tables.template).findOne({ filterByTk: entry.get('id') })).toJSON(),
-        ).toMatchObject({ code: 'RETAIN', publishedVersion: 3, enabled: true, template });
-        expect(
-          (await db.getRepository(tables.templateVersion).findOne({ filter: { publishedVersion: 3 } })).toJSON(),
-        ).toMatchObject(archived);
-        expect((await db.getRepository(mcpTables.settings).findOne({ filterByTk: 'global' })).toJSON()).toMatchObject({
-          enabled: true,
-          identity: { target: 'demo.test' },
+  it.runIf(current !== 'dist')('解压后直接运行离线工具，示例和正文可往返，旧输入明确失败', () => {
+    const check = join(pkg, 'sdk/template/check.cjs');
+    expect(existsSync(join(pkg, 'docs/template-v1.d.ts'))).toBe(true);
+    const run = (files: string[]) =>
+      spawnSync(process.execPath, [check, ...files], { cwd: pkg, encoding: 'utf8', timeout: 15000 });
+    const good = run([]);
+    expect(good.status, good.stderr).toBe(0);
+    const entries = JSON.parse(good.stdout);
+    expect(entries).toHaveLength(6);
+    expect(entries.every((item) => item.ok)).toBe(true);
+    expect(entries.find((item) => item.file === 'DELIVERY_NOTE').templateFields).toContain('items.sku.code');
+    const invalid = join(dir, 'non-template.json');
+    writeFileSync(invalid, JSON.stringify({ panels: [] }));
+    const bad = run([invalid]);
+    expect(bad.status).toBe(1);
+    expect(JSON.parse(bad.stdout)).toEqual([
+      { file: invalid, ok: false, path: 'schemaVersion', reason: 'Template.Version' },
+    ]);
+  });
+  for (const [name, enabled, source, expected] of [
+    ['15 表', previous, () => old, Object.values(integrationTables).sort()],
+    ['18 表', baseline, () => latest, []],
+  ] as const)
+    it.runIf(!!enabled).each([false, true])(
+      '从' + name + '版同步，保留历史模板、版本和 MCP 设置（下划线 %s）',
+      async (underscored) => {
+        const template = { panels: [{ width: 50, height: 50 }] };
+        const db = dbModule.mockDatabase({
+          dialect: 'sqlite',
+          storage: ':memory:',
+          tablePrefix: 'isolated_',
+          underscored,
         });
-      } finally {
-        await db.close();
-      }
-    },
-  );
+        try {
+          const definitions = (root: string) => {
+            const dir = join(root, 'dist/server/collections');
+            return readdirSync(dir)
+              .filter((f) => f.endsWith('.js'))
+              .map((f) => require(join(dir, f)).default);
+          };
+          const earlier = definitions(source());
+          expect(earlier.length).toBeGreaterThan(10);
+          for (const def of earlier) db.collection(def);
+          await db.sync();
+          const entry = await db
+            .getRepository(tables.template)
+            .create({ values: { name: '已发布', code: 'RETAIN', publishedVersion: 3, template, enabled: true } });
+          const archived = {
+            templateId: entry.get('id'),
+            publishedVersion: 3,
+            template,
+            note: '保留旧版',
+            publishedBy: 'tester',
+          };
+          await db.getRepository(tables.templateVersion).create({ values: archived });
+          await db
+            .getRepository(mcpTables.settings)
+            .create({ values: { name: 'global', enabled: true, identity: { target: 'demo.test' } } });
+          const latest = definitions(pkg);
+          const additions = latest.filter((d) => !db.getCollection(d.name));
+          expect(additions.map((d) => d.name).sort()).toEqual(expected);
+          expect(latest.map((d) => d.name)).toEqual(expect.arrayContaining(earlier.map((d) => d.name)));
+          for (const def of additions) db.collection(def);
+          await db.sync();
+          await db.sync();
+          for (const name of Object.values(integrationTables)) expect(await db.getRepository(name).count()).toBe(0);
+          expect(
+            (await db.getRepository(tables.template).findOne({ filterByTk: entry.get('id') })).toJSON(),
+          ).toMatchObject({ code: 'RETAIN', publishedVersion: 3, enabled: true, template });
+          expect(
+            (await db.getRepository(tables.templateVersion).findOne({ filter: { publishedVersion: 3 } })).toJSON(),
+          ).toMatchObject(archived);
+          expect((await db.getRepository(mcpTables.settings).findOne({ filterByTk: 'global' })).toJSON()).toMatchObject(
+            {
+              enabled: true,
+              identity: { target: 'demo.test' },
+            },
+          );
+        } finally {
+          await db.close();
+        }
+      },
+    );
 
   it('从已解压的 server 入口安装，使用包内驱动完成外部应用试渲染', async () => {
     const app = mockServer({
@@ -235,6 +273,21 @@ describe.runIf(!!current)('校验待交付的安装包', () => {
       const res = await root.post('/printerApi:render').send({ sceneCode: 'PACKAGE', data: { code: 'SAMPLE' } });
       expect(res.status, JSON.stringify(res.body?.errors)).toBe(200);
       expect(Buffer.from(res.body.data.files[0].base64, 'base64').readUInt32BE(16)).toBe(591);
+      if (process.env.PRINTER_TEST_UI === '1') {
+        const verify = require('../../../tests/support/installed-browser.cjs');
+        const result = await verify(pkg, async (action: string, params: any) => {
+          const response = await root.resource('printer')[action](params);
+          expect(response.status, JSON.stringify(response.body?.errors)).toBe(200);
+          return response.body;
+        });
+        expect(result.calls).toEqual(expect.arrayContaining(['list', 'create', 'get']));
+        expect(result.chunks).toBeGreaterThan(4);
+        const record = await app.db
+          .getRepository(tables.template)
+          .findOne({ filter: { name: '100 × 70 mm 交货标签' } });
+        expect(record.get('template')).toMatchObject({ schemaVersion: 1 });
+        expect(record.get('publishedVersion')).toBe(0);
+      }
       expect(await app.db.getRepository(tables.record).count()).toBe(0);
     } finally {
       await app.destroy();
