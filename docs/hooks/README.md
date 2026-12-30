@@ -91,7 +91,7 @@ export default class PackingPlugin extends Plugin {
 | --- | --- |
 | `code`、`name` | 编码供配置和历史引用，最多 120 字符，允许英文字母、数字、下划线、点和短横线。中文名称用于下拉展示 |
 | `collections`、`models` | 业务表名或模型编码数组，按打印类型来源精确匹配。两个都省略才通用。模型来源匹配模型编码，实际表通过映射确定 |
-| `inputs` | 默认 `['records']`。允许直接传数据时显式声明 `['data']` 或 `['records','data']`。前后两端都必须支持本次输入 |
+| `inputs` | 默认 `['records']`。允许直接传数据时显式声明 `['data']` 或 `['records','data']`。同时绑定前后置时，保存打印类型要求两者至少有一种共同的取数方式。执行时两者都必须支持本次输入 |
 | `inputFields` | 按字段路径列出代码必需的数据，如 `['qty','sku.minPack','order.supplierCode']`。模型模式写模型字段路径。可在后置声明前置生成的字段 |
 | `outputFields` | 仅前置可声明。每项含顶层字段 `name`、显示名 `title` 和可选 `type`。模板绑定和适用规则可直接选，亦可手输路径。声明不会自动计算值 |
 | `handler` | 前置返回整批变化数组，后置返回 `void`。异常向上抛出，用户可修复的业务问题可通过 `ctx.throw(400, 消息)` 提示 |

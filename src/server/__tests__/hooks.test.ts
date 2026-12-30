@@ -276,6 +276,20 @@ describe('业务打印 Hook', () => {
     expect(events).toHaveLength(0);
   });
 
+  it('前后置没有共同取数方式时拒绝保存，部分更新也保留原绑定', async () => {
+    const afterHook = 'box.dataOnly';
+    disposers.push(printer.registerBeforeHook(split));
+    disposers.push(
+      printer.registerAfterHook({ code: afterHook, name: '传入数据登记', inputs: ['data'], handler: write }),
+    );
+    ok(await update({ beforeHook: split.code }));
+    expect((await update({ afterHook })).status).toBe(400);
+    const current = ok(await post('settings')).types.find((type) => type.code === definition.code);
+    expect(current).toMatchObject({ beforeHook: split.code, afterHook: null });
+    ok(await update({ beforeHook: null, afterHook }));
+    expect((await update({ beforeHook: split.code })).status).toBe(400);
+  });
+
   it('前置与后置分别独立使用，旧批次补打遵循原绑定', async () => {
     await bind();
     ok(await update({ afterHook: null }));

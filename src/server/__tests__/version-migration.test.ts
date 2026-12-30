@@ -17,10 +17,13 @@ import templates from '../collections/templates';
 import templateVersion from '../collections/template_version';
 import layouts from '../collections/layouts';
 import receipts from '../collections/mcp_drafts';
+import types from '../collections/template_type';
+import batches from '../collections/record';
 import details from '../collections/record_detail';
 import snapshots from '../collections/template_snapshot';
 import NormalizeDetails from '../migrations/20261224000003-normalize-print-details';
 import UpgradeVersions from '../migrations/20261224000004-template-versions';
+import UpgradeHooks from '../migrations/20261230000001-print-hooks';
 
 const template = { panels: [{ width: 50, height: 50 }] };
 const layout = { enabled: false };
@@ -32,6 +35,46 @@ function database(underscored: boolean) {
   const queryInterface = db.sequelize.getQueryInterface();
   return { db, sequelize: db.sequelize, queryInterface };
 }
+
+it.each([false, true])('Hook 迁移补齐旧表缺列，重复执行保留现有绑定和历史数据（下划线 %s）', async (underscored) => {
+  const context = database(underscored);
+  const { db, queryInterface } = context;
+  try {
+    const type = db.collection(types).model;
+    const batch = db.collection(batches).model;
+    const detail = db.collection(details).model;
+    await db.sync();
+    const item = await type.create({ code: 'OLD', name: '旧类型', mode: 'DATABASE', sourceName: 'orders' });
+    const log = await batch.create({
+      code: 'OLD',
+      source: '按钮',
+      collectionName: 'orders',
+      count: 1,
+      printedBy: '甲',
+    });
+    const label = await detail.create({ ...printed, code: 'OLD', snapshotId: 1, recordId: log.get('id') });
+    // 模拟服务已加载新模型，但本地库仍保留上版物理结构。
+    for (const [model, names] of [
+      [type, ['beforeHook', 'afterHook']],
+      [batch, ['hookBinding']],
+      [detail, ['splitIndex', 'copyIndex']],
+    ] as const) {
+      for (const name of names) {
+        await queryInterface.removeColumn(model.getTableName(), model.rawAttributes[name].field);
+      }
+    }
+    const migration = new UpgradeHooks(context);
+    await migration.up();
+    expect((await item.reload()).toJSON()).toMatchObject({ code: 'OLD', beforeHook: null, afterHook: null });
+    expect((await log.reload()).toJSON()).toMatchObject({ code: 'OLD', hookBinding: null });
+    expect((await label.reload()).toJSON()).toMatchObject({ sourceId: '037', splitIndex: null, copyIndex: null });
+    await item.update({ beforeHook: 'box.split' });
+    await migration.up();
+    expect((await item.reload()).get('beforeHook')).toBe('box.split');
+  } finally {
+    await db.close();
+  }
+});
 
 it.each([false, true])('跨批迁移旧模板，四条件同时成立才保留 MCP 草稿（下划线 %s）', async (underscored) => {
   const context = database(underscored);

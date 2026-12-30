@@ -1125,6 +1125,7 @@
   "Hook.Unavailable": "打印 Hook 未注册，请检查业务插件",
   "Hook.Scope": "打印 Hook 与当前数据来源不匹配",
   "Hook.Input": "打印 Hook 不支持当前取数方式",
+  "Hook.NoCommonInput": "前后置 Hook 没有共同的取数方式。请选择都支持按记录 ID 或都支持直接传入数据的处理器。",
   "Hook.InvalidOutput": "前置 Hook 返回的标签无效，请检查来源、字段和数据格式",
   "Hook.MissingSource": "前置 Hook 未返回以下来源的标签",
   "Hook.UnknownSource": "前置 Hook 返回了未知来源",

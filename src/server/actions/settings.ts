@@ -142,7 +142,10 @@ const saveSetting = withTransaction(async (ctx, next) => {
       return value == null || value === '' ? null : readName(ctx, value);
     };
     const hooks = { mode, sourceName, beforeHook: binding('beforeHook'), afterHook: binding('afterHook') };
-    printHooks(ctx).resolve(ctx, hooks);
+    const { before, after } = printHooks(ctx).resolve(ctx, hooks);
+    if (before && after && !before.inputs.some((input) => after.inputs.includes(input))) {
+      fail(ctx, 400, 'Hook.NoCommonInput');
+    }
     Object.assign(values, hooks);
   } else if (kind === 'model') {
     children = readDetails(ctx, item.fields, false);

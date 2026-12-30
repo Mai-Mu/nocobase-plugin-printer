@@ -1125,6 +1125,7 @@
   "Hook.Unavailable": "Print hook unavailable. Check the business plugin",
   "Hook.Scope": "Print hook does not support this source",
   "Hook.Input": "Print hook does not support this input mode",
+  "Hook.NoCommonInput": "Select before and after hooks that both support record IDs or both support supplied data.",
   "Hook.InvalidOutput": "Invalid before hook result. Check sources, fields and data format",
   "Hook.MissingSource": "Missing labels for the following source IDs from before hook",
   "Hook.UnknownSource": "Unknown source ID from before hook",
