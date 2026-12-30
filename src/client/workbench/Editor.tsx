@@ -1,7 +1,7 @@
 import type { Settings, PrinterCollection, FieldNode } from '../../common/contracts';
 import { Help } from '../Help';
 import { sameDesign } from '../../common/versioning';
-import { typeFields } from '../fields-derive';
+import { templateFields } from '../fields-derive';
 import { TemplateOptions } from './TemplateOptions';
 import { PickData } from './PickData';
 import { PublishDialog } from './PublishDialog';
@@ -64,7 +64,7 @@ export default function Editor({ api, initial, onBack, settings, collections }: 
   const [revision, setRevision] = useState(0);
   const fields = useMemo<FieldNode[]>(
     () => [
-      ...typeFields(settings, collections, config.typeCode),
+      ...templateFields(settings, collections, config.typeCode),
       { value: 'systemPrintedBy', label: t('打印人'), type: 'string' },
       { value: 'systemPrintedAt', label: t('打印时间'), type: 'date' },
       { value: 'printUserName', label: t('打印人姓名'), type: 'string' },

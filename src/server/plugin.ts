@@ -1,4 +1,6 @@
 import { Plugin } from '@nocobase/server';
+import { PrintHookRegistry } from './hooks/registry';
+import type { AfterPrintHook, BeforePrintHook, PrinterHookAPI } from '../../types/print-hooks';
 import { assertPageAccess, denyAccess } from './actions/access';
 import { printerActions } from './actions/templates';
 import { settingActions } from './actions/settings';
@@ -13,7 +15,17 @@ import { integrationAdminActions } from './actions/integration/config';
 import { mcpKeyActions } from './mcp/keys';
 import { printerMcp } from './mcp/transport';
 
-export class PluginPrinterServer extends Plugin {
+export class PluginPrinterServer extends Plugin implements PrinterHookAPI {
+  readonly printHooks = new PrintHookRegistry();
+
+  registerBeforeHook(hook: BeforePrintHook) {
+    return this.printHooks.registerBefore(hook);
+  }
+
+  registerAfterHook(hook: AfterPrintHook) {
+    return this.printHooks.registerAfter(hook);
+  }
+
   private readonly renderer = new RenderQueue();
 
   async beforeDisable() {

@@ -7,6 +7,7 @@ import { createPrinter } from '../../src/client/scene/service';
 import { PrinterProvider } from '../../src/client/scene/Provider';
 import { registerPrinterActions } from '../../src/client/actions';
 import Integration from '../../src/client/workbench/integration';
+import { Catalog } from '../../src/client/workbench/Catalog';
 
 let SceneAction;
 registerPrinterActions({
@@ -23,6 +24,39 @@ function Example({ settings }) {
   const [dev, setDev] = useState(false);
   const [scene, setScene] = useState<string>();
   const [result, setResult] = useState('');
+  const [catalog, setCatalog] = useState(settings);
+  if (settings.types.some((type) => type.sourceName === 'hookBoxes')) {
+    return (
+      <ConfigProvider locale={zh} theme={{ token: { motion: false } }}>
+        <PrinterProvider runtime={runtime}>
+          <Card
+            title="打印类型"
+            extra={
+              <Button
+                onClick={() =>
+                  runtime.print({ sceneCode: 'BOX_SCENE', recordIds: [1] }).then(
+                    (receipt) => setResult(receipt.status),
+                    (e) => setResult(e.message),
+                  )
+                }
+              >
+                拆分标签
+              </Button>
+            }
+          >
+            <span>{result}</span>
+            <Catalog
+              api={api}
+              settings={catalog}
+              kind="type"
+              refresh={() => api.post('settings', {}).then(setCatalog)}
+              collections={[{ name: 'hookBoxes', title: '装箱记录', fields: [] }]}
+            />
+          </Card>
+        </PrinterProvider>
+      </ConfigProvider>
+    );
+  }
   return (
     <ConfigProvider locale={zh} theme={{ token: { motion: false } }}>
       <PrinterProvider runtime={runtime}>

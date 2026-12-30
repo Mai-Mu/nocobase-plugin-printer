@@ -11,7 +11,7 @@ import type { PrinterCollection, Settings } from '../../common/contracts';
 import { extractFields, validPath } from '../../common/resolve';
 import { errorText, TemplateConfig } from '../library-derive';
 import { FieldTreeSelect } from '../FieldTreeSelect';
-import { codeOptions, selectProps, typeFields } from '../fields-derive';
+import { codeOptions, selectProps, templateFields } from '../fields-derive';
 
 interface Props {
   settings: Settings;
@@ -46,7 +46,7 @@ export function TemplateOptions({
   const originalRules = useMemo(() => unpackRules(draft.rules), [draft.rules]);
   const rules = editedRules ?? originalRules;
   const fields = useMemo(
-    () => typeFields(settings, collections, draft.typeCode),
+    () => templateFields(settings, collections, draft.typeCode),
     [settings, collections, draft.typeCode],
   );
   const info = useMemo(() => {

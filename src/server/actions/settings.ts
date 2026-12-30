@@ -1,6 +1,7 @@
 import type { Context } from '@nocobase/actions';
 import { withTransaction } from '@orchisky/core';
 import { tables, integrationTables } from '../tables';
+import { printHooks } from '../hooks/registry';
 import { businessTable, checkPath } from './data';
 import { body, duplicate, fail, inUse, invalidSource, options, pathName, positiveInt, readName } from './validation';
 
@@ -10,7 +11,12 @@ function configTable(ctx: Context, kind: string) {
   return resources[kind] as string;
 }
 
-export async function lookup(ctx: Context, table: string, filter: Record<string, any>, lock = false) {
+export async function lookup(
+  ctx: Context,
+  table: string,
+  filter: Record<string, any>,
+  lock: boolean | typeof ctx.transaction.LOCK.SHARE = false,
+) {
   const row = await ctx.db.getRepository(table).findOne({ ...options(ctx), filter, lock });
   if (!row) invalidSource(ctx);
   return row.toJSON();
@@ -53,7 +59,15 @@ const settings = withTransaction(async (ctx, next) => {
     'category',
   ]);
   const admin = ctx.state.currentRoles?.includes('root') === true;
-  ctx.body = { types, models, mappings, templates, canManageMcp: admin, canManageIntegrations: admin };
+  ctx.body = {
+    types,
+    models,
+    mappings,
+    templates,
+    hooks: printHooks(ctx).catalog(),
+    canManageMcp: admin,
+    canManageIntegrations: admin,
+  };
   await next();
 });
 
@@ -122,7 +136,14 @@ const saveSetting = withTransaction(async (ctx, next) => {
     else if (mode === 'DATABASE') businessTable(ctx, sourceName);
     else fail(ctx);
     if (old && (old.mode !== mode || old.sourceName !== sourceName)) await protectReferences(ctx, kind, code);
-    Object.assign(values, { mode, sourceName });
+    // 部分更新保留已有绑定。主动清空时客户端传 null。
+    const binding = (key: 'beforeHook' | 'afterHook') => {
+      const value = item[key] === undefined ? old?.[key] : item[key];
+      return value == null || value === '' ? null : readName(ctx, value);
+    };
+    const hooks = { mode, sourceName, beforeHook: binding('beforeHook'), afterHook: binding('afterHook') };
+    printHooks(ctx).resolve(ctx, hooks);
+    Object.assign(values, hooks);
   } else if (kind === 'model') {
     children = readDetails(ctx, item.fields, false);
     if (old) await validateModelEdit(ctx, code, children);

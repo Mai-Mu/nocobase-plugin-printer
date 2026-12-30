@@ -102,9 +102,10 @@ export async function resolveScene(
     hits,
     choices,
     ids: targetIds,
+    binding,
     serial,
   } = await resolvePrint(ctx, request, { scene, rows, at, locking });
-  if (hits) return { hits, serial, choices, groups, ids: targetIds, records, snapshot: undefined };
+  if (hits) return { hits, serial, choices, groups, ids: targetIds, records, snapshot: undefined, binding };
   const scope = input.output?.scope ?? scene.scope;
   if (scope === 'label') {
     if (groups.some((g) => g.category !== 'LABEL')) fail(ctx, 400, 'Export.OnlyLabel');
@@ -119,10 +120,11 @@ export async function resolveScene(
     records,
     scope,
     ...(serial ? [serial] : []),
+    ...(binding ? [binding] : []),
   ]);
   const snapshot = { at, digest: snapshotOf(ctx, groups, identity) };
   if (input.snapshot && input.snapshot.digest !== snapshot.digest) fail(ctx, 409, 'Print.SnapshotChanged');
   // 校验整批预览后才允许选其中一张，张号、模板和数据均由服务端重新定位。
   const selected = applyLabelChoice(ctx, groups, targetIds, serial, input.selection);
-  return { ...selected, choices, snapshot, records, serial };
+  return { ...selected, choices, snapshot, records, serial, binding };
 }

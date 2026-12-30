@@ -46,6 +46,10 @@ yarn build @orchisky/plugin-printer --tar
 
 ### 从旧版升级
 
+**接入业务 Hook 的实例**需要执行主库集合同步和迁移 `20261230000001-print-hooks`。没有新增通用集合。打印类型增加 `beforeHook`、`afterHook`，打印批次增加 `hookBinding`，打印明细增加 `splitIndex`、`copyIndex`。五列允许为空，旧批次补打继续使用原快照，不会补挂现行处理器。业务流水表由各业务插件单独创建。
+
+所有服务节点先加载相同版本的打印插件与业务处理器，再保存类型绑定。逐节点核对「打印扩展」下拉项。已绑定的处理器在某个节点上缺失时，该节点拒绝操作。改绑前先保留历史后置编码和对应业务表。停用或退回前停止新请求，核对在途任务和补打需要。具体步骤见[接入指南](hooks/README.md#上线和排查)。
+
 **模板格式发生不兼容变更**。本次插件只执行 `schemaVersion: 1` 的[模板协议](template-v1.md)。升级脚本保留历史数据，数据库里的发布号 V1、V2 与 JSON 协议版本相互独立。旧版式不能预览、发布、恢复、导出或按快照补打。仍可在版本历史中查看并复制已发布版式的原始 JSON。
 
 1. 列出在用模板编码、固定按钮、自动匹配规则、场景白名单、关联字段、拼版与需要保留的历史成品。升级前将仍需复印的旧单据导出归档。
@@ -114,14 +118,14 @@ yarn build @orchisky/plugin-printer --tar
 | --- | --- |
 | `o_printer_template` | 当前版式、唯一草稿、发布版本号、并发校验版本、归档状态和业务设置 |
 | `o_printer_template_version` | 按模板和发布版本号保存正式版式、发布说明、发布人和时间 |
-| `o_printer_template_type` | 打印类型、取数模式与数据来源 |
+| `o_printer_template_type` | 打印类型、取数模式、数据来源与前后置处理器编码 |
 | `o_printer_model` | 可复用的数据模型 |
 | `o_printer_model_field` | 模型字段、路径与类型 |
 | `o_printer_mapping` | 打印类型和业务表之间的映射 |
 | `o_printer_mapping_detail` | 模型字段对应的业务字段 |
 | `o_printer_layout` | 按模板共享的拼版配置 |
-| `o_printer_record` | 正式打印批次、来源、打印人和数量 |
-| `o_printer_record_detail` | 逐条保存业务数据、模板标识、实际发布版本号和快照 ID。旧明细版本号为空 |
+| `o_printer_record` | 正式打印批次、来源、打印人、数量和当时的 Hook 绑定 |
+| `o_printer_record_detail` | 逐份保存来源、拆分序号、份号、业务数据、模板标识、实际发布版本号和快照 ID。早期明细的版本号与序号可能为空 |
 | `o_printer_template_snapshot` | 打印模板快照，保存模板编码、内容摘要、模板 JSON 和拼版配置 |
 | `o_printer_reprint_log` | 补打人、时间和补打范围 |
 

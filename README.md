@@ -19,6 +19,8 @@
 
 ## 近期优化
 
+- [业务插件接入打印 Hook](docs/hooks/README.md)。在打印类型上选择前置拆箱和后置业务登记，支持尾箱单独匹配、逐张选择与历史补打。随包提供 [TypeScript 接口](types/print-hooks.d.ts)和[拆箱与登记示例](docs/hooks/examples/packingHooks.ts)。
+
 - **模板 V1**。用毫米描述纸张与元素。可复用变量、分段拼接、表格分组分栏、正文自动分页和页码。设计器提供交货标签、5 mm 微型码和 A4 送货单试印。
 
 - **统一打印场景**。按 ID 取数或直接传入数据。管理员可在线调试模板匹配、PNG、PDF 和 HTML，复制 HTTP 或 cURL 请求并查阅调用记录。
@@ -77,6 +79,8 @@ yarn build @orchisky/plugin-printer --tar
 Agent 核对目标后调用只读预览，查看试印引擎返回的 PNG，对照原图修正布局。可以指定「只预览，不保存」。要求导入时只保存最终核对的草稿，默认停用、未绑定打印类型。按返回链接检查文字和尺寸，配置生产码值、绑定字段，试印后再发布。不同客户和环境分别配置连接。
 
 ## 业务接入
+
+**业务插件需要拆标签或记流水**时，先看[接入指南](docs/hooks/README.md)。已有可扫码的箱或标签时传入其实际 ID。只有来源仍是一条汇总数量时才由前置拆分。后置可用批次 ID 和逐份明细 ID 在同一事务内写业务表。
 
 给单个表格加打印入口，可以[独立配置按钮](#配置业务按钮)。当多个页面、PDA 或外部系统共用一个用途时，优先[配置打印场景](#用场景让各端共用配置)。两种方式都要先建打印类型、绑定模板、发布并启用。
 
@@ -159,6 +163,7 @@ X-Printer-API-Version: 1
 | [src/client](src/client) | 模板库、设计器、浏览器渲染、业务打印和补打 |
 | [src/server](src/server) | 插件注册、集合与迁移、版本和快照、权限、业务操作、渲染队列及 MCP |
 | [src/common](src/common) · [src/locale](src/locale) | 共享类型、匹配与映射规则、语言资源 |
+| [types](types) · [docs/hooks](docs/hooks) | 业务插件接入契约、处理器与流水表示例、验收说明 |
 | [renderer](renderer) | 服务端渲染进程和浏览器页面入口，与前端共享排版代码 |
 | [tests](tests) · [tests/support](tests/support) | 浏览器回归入口与联调辅助代码。组件、接口测试在对应源码的 `__tests__` 目录 |
 | [tools/template](tools/template) · [HTTP 请求样例](docs/http) | 离线模板校验和预览工具，以及可直接使用的 HTTP 请求体 |

@@ -155,6 +155,8 @@ export function displayTitle(collection: PrinterCollection, path: string) {
 }
 
 export interface LabelPosition extends LabelChoice {
+  splitIndex?: number;
+  copyIndex?: number;
   page: number;
   cell: number;
 }
@@ -165,7 +167,15 @@ function indexSerials(serial: SerialPreview, ranges: { group: PrintGroup; capaci
   for (const { group, capacity, first } of ranges) {
     group.ids?.forEach((id, i) => {
       const copies = positions.get(String(id)) || [];
-      copies.push({ id, copy: copies.length + 1, page: first + Math.floor(i / capacity), cell: i % capacity });
+      const copy = group.origins?.[i].ordinal ?? copies.length + 1;
+      const origin = group.origins?.[i];
+      copies.push({
+        id,
+        copy,
+        page: first + Math.floor(i / capacity),
+        cell: i % capacity,
+        ...(origin && { splitIndex: origin.splitIndex, copyIndex: origin.copyIndex }),
+      });
       positions.set(String(id), copies);
     });
   }
@@ -174,9 +184,15 @@ function indexSerials(serial: SerialPreview, ranges: { group: PrintGroup; capaci
     .map(({ sourceId, title, labels }) => {
       const entries = labels.flatMap(({ id, text }) => {
         const copies = positions.get(String(id)) || [];
+        copies.sort((a, b) => a.copy - b.copy);
+        const splits = copies.at(-1)?.splitIndex ?? 1;
+        const perSplit = new Map<number, number>();
+        for (const pos of copies) if (pos.splitIndex) perSplit.set(pos.splitIndex, pos.copyIndex);
         return copies.map((position) => ({
           ...position,
-          text: copies.length === 1 ? text : text + ' · ' + position.copy + '/' + copies.length,
+          splitCount: splits,
+          copyCount: perSplit.get(position.splitIndex) ?? 1,
+          text: splits > 1 || copies.length === 1 ? text : text + ' · ' + position.copy + '/' + copies.length,
         }));
       });
       return { sourceId, title, entries };
@@ -190,6 +206,7 @@ function indexSerials(serial: SerialPreview, ranges: { group: PrintGroup; capaci
   return {
     groups,
     title: serial.labelTitle,
+    split: serial.split,
     locate(choice?: LabelChoice) {
       const hit = choice && byId.get(String(choice.id));
       const group = hit?.group ?? 0;

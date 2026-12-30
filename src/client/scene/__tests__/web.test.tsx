@@ -2,6 +2,8 @@ import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { PrinterProvider } from '../Provider';
+// 将设计器依赖的冷编译放在收集阶段，交互计时从点击开始。生产入口仍然懒加载。
+import '../Dialog';
 import { createPrinter } from '../service';
 import { miniTemplate } from '../../samples/label-5x5';
 

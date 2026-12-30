@@ -6,10 +6,15 @@
 
 ## 目录导航
 
+业务插件开发者可以从[打印 Hook 接入指南](hooks/README.md)开始。服务端测试直接导入[业务示例](hooks/examples)，修改契约后同步检查示例、界面文案、OpenAPI 与安装包内容。
+
 | 路径 | 职责 |
 | --- | --- |
 | [package.json](../package.json)、[build.config.js](../build.config.js) | 插件声明、包文件范围和浏览器导出入口构建 |
 | `client.js`、`server.js` 及同名 `.d.ts` | 宿主加载入口及类型入口 |
+| [types/print-hooks.d.ts](../types/print-hooks.d.ts) · [设计与验收](hooks/design.md) | 随包发布的业务接口与行为约定 |
+| [src/server/hooks](../src/server/hooks) | 注册和范围检查、依赖与拆分、事务内业务登记 |
+| [src/common/hooks.ts](../src/common/hooks.ts) · [HookFields](../src/client/workbench/HookFields.tsx) | 前后端共用的范围判断、类型设置与状态提示 |
 | [src/client/index.tsx](../src/client/index.tsx) | 注册工作台区块、设置及打印按钮 |
 | [src/client/workbench](../src/client/workbench) | 模板库、编辑器外壳、模板设置、业务选数和配置管理 |
 | [PublishDialog](../src/client/workbench/PublishDialog.tsx)、[VersionHistory](../src/client/workbench/VersionHistory.tsx) | 发布前校验、版本时间线、按需读取历史版式和原尺寸试印 |
@@ -110,6 +115,20 @@ node --test packages/plugins/@orchisky/plugin-printer/tests/silent-print.cjs
 源码仓库忽略 `node_modules/`、`dist/`、导出进程缓存、环境文件、本机数据库。宿主按 `package.json` 的 `files` 打包，新增 HTTP 示例时请同步维护文件清单和安装包测试，避免将本地出图结果带入安装包。修改打印引擎依赖后重新构建，让 `beforeBuild` 重新构建导出进程。不要手工编辑生成文件。
 
 QuickJS 通过 `/ffi` 和 `/emscripten-module` 两个公开子路径按需加载，避免宿主再次压缩默认入口时损坏内嵌的 WASM。标准构建会在生成安装包前检查前端脚本语法。升级 QuickJS 或构建工具后，请用新包试印包含格式化函数和样式函数的模板。
+
+### 业务打印 Hook 回归
+
+从宿主根目录运行以下命令。使用实际 Chrome 与隔离的内存 SQLite，打印末端由测试替身接收。安装包升级验证另见下文，覆盖两种列命名方式和旧批次的空绑定。
+
+~~~powershell
+$p = 'packages/plugins/@orchisky/plugin-printer'
+node "$p/build.config.js"
+$env:PRINTER_TEST_UI = '1'
+yarn test:server "$p/src/server/__tests__/hooks.test.ts"
+Remove-Item Env:PRINTER_TEST_UI
+~~~
+
+[服务端用例](../src/server/__tests__/hooks.test.ts)覆盖依赖权限、模型映射、拆分与份数、单张选择、事务回滚、幂等、补打、工作台配置和[业务示例](hooks/examples/packingHooks.ts)。浏览器场景由 [integration-browser.cjs](../tests/support/integration-browser.cjs) 驱动。业务插件自身仍需测试真实字段路径、已落库标签和流水表权限。
 
 ### 场景接口边界
 

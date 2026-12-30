@@ -127,6 +127,19 @@ async function published(ctx: Context, input: Record<string, any>): Promise<Prin
   }
 
   const rows = readData(ctx, input.data);
+  if (item.typeCode) {
+    const result = await resolvePrint(
+      ctx,
+      {
+        collectionName: 'input',
+        ids: rows.map((_, i) => 'input-' + (i + 1)),
+        printMode: 'fixed',
+        templateCode: code,
+      },
+      { rows, at: new Date().toISOString() },
+    );
+    return result.groups;
+  }
   const user = printedBy(ctx);
   const system = { systemPrintedBy: user, printUserName: user, systemPrintedAt: new Date().toISOString() };
   const data = rows.map((r) => ({ ...r, ...system }));

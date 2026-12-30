@@ -1,5 +1,6 @@
 import type { FieldNode, ModelField, PrinterCollection, Settings } from '../common/contracts';
 import { validPath } from '../common/resolve';
+import { supportsType } from '../common/hooks';
 
 // 模型字段本身是路径列表。按当前层分组，展开某一层才构造它的下一层。
 export function modelTree(rows: ModelField[]): FieldNode[] {
@@ -27,6 +28,24 @@ export function typeFields(settings: Settings, collections: PrinterCollection[],
   if (type.mode === 'DATABASE') return collections.find((c) => c.name === type.sourceName)?.fields || [];
   return modelTree(settings.models.find((m) => m.code === type.sourceName)?.fields || []);
 }
+// 用于模板绑定和匹配。场景的业务表查询、预览辅助字段仍只列出真实来源字段。
+export function templateFields(settings: Settings, collections: PrinterCollection[], code?: string) {
+  const fields = typeFields(settings, collections, code);
+  const type = settings.types.find((row) => row.code === code);
+  if (!type?.beforeHook) return fields;
+  const hook = settings.hooks?.before.find((f) => f.code === type.beforeHook && supportsType(f, type));
+  if (!hook?.outputFields?.length) return fields;
+  const existing = new Set(fields.map((f) => f.value));
+  const computed = hook.outputFields
+    .filter((f) => !existing.has(f.name))
+    .map((f) => ({
+      value: f.name,
+      label: f.title + ' · ' + hook.name,
+      type: f.type ?? 'string',
+    }));
+  return [...fields, ...computed];
+}
+
 // 只沿指定路径查找，不读取末级节点的子字段。
 export function findField(fields: FieldNode[], path: string): FieldNode | undefined {
   if (!validPath(path)) return;

@@ -1473,7 +1473,7 @@
       },
       "LabelChoice": {
         "type": "object",
-        "description": "仅限序列号配置打印。选定一个已经关联的序列号 ID 和从 1 开始的张号，省略则使用整批。",
+        "description": "序列号或前置拆分标签的单张选择。id 取自匹配结果的 labels，copy 是该来源内拆分和份数展开后的连续张号，从 1 开始。省略则使用整批。",
         "properties": {
           "id": {
             "$ref": "#/components/schemas/RecordId"
@@ -1492,8 +1492,12 @@
       },
       "SerialPreview": {
         "type": "object",
-        "description": "工单分组。跨工单重复的序列号只归入首次勾选的工单。",
+        "description": "工单按来源分组，同一序列号只归入首次勾选的工单。普通前置拆分返回一组，使用 labels 中的 id 和 copies 选择当前张。",
         "properties": {
+          "split": {
+            "type": "boolean",
+            "description": "为 true 时表示普通前置拆分，组内的标签可来自不同业务记录。"
+          },
           "labelTitle": {
             "type": "string"
           },

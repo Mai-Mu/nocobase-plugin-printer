@@ -373,6 +373,12 @@ function BatchDrawer({ api, batch, onClose }: { api: PrinterAPI; batch: Batch; o
               )}
               <div style={{ color: ut.textSecondary }}>
                 {t('明细 ID')} {entry.id} · {t('数据 ID')} {entry.sourceId}
+                {item?.hookBinding &&
+                  entry.category === 'LABEL' &&
+                  entry.splitIndex != null &&
+                  entry.copyIndex != null && (
+                    <> · {t('Hook.HistoryPosition', { split: entry.splitIndex, copy: entry.copyIndex })}</>
+                  )}
               </div>
             </div>
             <Button icon={<EyeOutlined />} onClick={() => setPreview(index)} disabled={busy}>

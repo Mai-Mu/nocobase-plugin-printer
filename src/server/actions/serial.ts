@@ -105,6 +105,28 @@ export async function expandSerials(ctx: Context, target: string, sourceIds: Id[
   return { ids, serial };
 }
 
+/** 两种入口共用按来源的连续张号。普通前置拆分只展示一组，工单维持已有分组。 */
+export function labelPreview(
+  targets: Id[],
+  rows: Record<string, any>[],
+  ids: Id[],
+  copies: number[],
+  serial?: SerialPreview,
+): SerialPreview {
+  const totals = new Map<string, number>();
+  ids.forEach((id, i) => totals.set(String(id), (totals.get(String(id)) || 0) + copies[i]));
+  if (serial) {
+    for (const group of serial.groups) for (const label of group.labels) label.copies = totals.get(String(label.id));
+    return serial;
+  }
+  const labels = targets.map((id, index) => {
+    const code = caption(rows[index].code);
+    const text = code ? code + ' (' + id + ')' : String(id);
+    return { id, text, copies: totals.get(String(id)) };
+  });
+  return { split: true, groups: [{ sourceId: targets[0], title: '', labels }] };
+}
+
 export function applyLabelChoice(ctx: Context, groups: PrintGroup[], ids: Id[], serial: SerialPreview, choice: any) {
   if (choice === undefined) return { groups, ids };
   if (!serial || !choice || Object.keys(choice).some((k) => k !== 'id' && k !== 'copy'))

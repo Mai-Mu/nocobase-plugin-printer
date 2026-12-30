@@ -8,7 +8,8 @@ import { printBusiness } from '../../print';
 
 vi.mock('@nocobase/client', () => ({ Plugin: class {} }));
 vi.mock('../../locale', () => {
-  const t = (key: string) => key;
+  const t = (key: string, values?: { split: number; copy: number }) =>
+    key === 'Hook.HistoryPosition' ? '第 ' + values.split + ' 项 · 第 ' + values.copy + ' 份' : key;
   return { useT: () => t };
 });
 vi.mock('../../print', () => ({
@@ -56,6 +57,20 @@ afterEach(() => {
 });
 
 describe('历史打印快照', () => {
+  it('同一来源可按原拆分序号和份号挑选，旧明细不猜测位置', async () => {
+    const post = vi
+      .fn()
+      .mockResolvedValueOnce({ items: [batch], total: 1 })
+      .mockResolvedValueOnce({
+        ...result,
+        hookBinding: { beforeHook: 'split' },
+        details: [result.details[0], { ...result.details[1], sourceId: 101, splitIndex: 6, copyIndex: 2 }],
+      });
+    render(<History api={{ post }} revision={0} collections={[]} />);
+    fireEvent.click(await screen.findByText('明细与补打'));
+    expect(await screen.findByText(/明细 ID 12.*第 6 项 · 第 2 份/)).toBeTruthy();
+    expect(screen.queryByText(/明细 ID 11.*第 .* 份/)).toBeNull();
+  });
   it('打印明细只读查看打印时版本，旧记录保留未知状态', async () => {
     const post = vi
       .fn()

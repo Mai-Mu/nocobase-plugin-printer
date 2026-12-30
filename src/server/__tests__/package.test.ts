@@ -21,6 +21,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readdirSync, cpSync, existsSync 
 import { rm } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import { integrationTables, tables, mcpTables } from '../tables';
+import type { AfterPrintContext, PrinterHookAPI } from '../../../types/print-hooks';
 
 const current = process.env.PRINTER_TEST_PACKAGE;
 const previous = process.env.PRINTER_TEST_PREVIOUS;
@@ -105,11 +106,17 @@ describe.runIf(!!current)('校验待交付的安装包', () => {
       'docs/examples/DELIVERY_LABEL.json',
       'docs/examples/MICRO_5X5.json',
       'docs/application-api.md',
+      'types/print-hooks.d.ts',
+      'docs/hooks/README.md',
+      'docs/hooks/design.md',
+      'docs/hooks/examples/packingHooks.ts',
+      'docs/hooks/examples/packingPrintEvents.ts',
       'tools/template/preview.cjs',
     ]) {
       expect(existsSync(join(pkg, file)), file).toBe(true);
     }
     expect(existsSync(join(pkg, 'sdk'))).toBe(false);
+    expect(existsSync(join(pkg, 'docs/hooks/adaptation.md'))).toBe(false);
     expect(readdirSync(join(pkg, 'docs/http')).sort()).toEqual(['example.json', 'html.json', 'records.json']);
   });
 
@@ -171,13 +178,47 @@ describe.runIf(!!current)('校验待交付的安装包', () => {
           await db
             .getRepository(mcpTables.settings)
             .create({ values: { name: 'global', enabled: true, identity: { target: 'demo.test' } } });
+          const existingType = await db.getRepository(tables.templateType).create({
+            values: { code: 'KEEP', name: '原类型', mode: 'DATABASE', sourceName: 'orders' },
+          });
+          const existingBatch = await db.getRepository(tables.record).create({
+            values: { code: 'OLD', source: '按钮', collectionName: 'orders', count: 1, printedBy: '操作员' },
+          });
+          const existingLabel = await db.getRepository(tables.recordDetail).create({
+            values: {
+              recordId: existingBatch.get('id'),
+              code: 'RETAIN',
+              name: '已发布',
+              category: 'LABEL',
+              sourceId: '003',
+              snapshotId: 1,
+              data: { qty: 17 },
+            },
+          });
           const latest = definitions(pkg);
           const additions = latest.filter((d) => !db.getCollection(d.name));
           expect(additions.map((d) => d.name).sort()).toEqual(expected);
           expect(latest.map((d) => d.name)).toEqual(expect.arrayContaining(earlier.map((d) => d.name)));
-          for (const def of additions) db.collection(def);
+          for (const def of latest) {
+            if (!db.getCollection(def.name)) db.collection(def);
+            else db.extendCollection(def);
+          }
           await db.sync();
           await db.sync();
+          const retained = async (name: string, row: any) =>
+            (await db.getRepository(name).findOne({ filterByTk: row.get('id') })).toJSON();
+          expect(await retained(tables.templateType, existingType)).toMatchObject({
+            code: 'KEEP',
+            beforeHook: null,
+            afterHook: null,
+          });
+          expect(await retained(tables.record, existingBatch)).toMatchObject({ code: 'OLD', hookBinding: null });
+          expect(await retained(tables.recordDetail, existingLabel)).toMatchObject({
+            sourceId: '003',
+            data: { qty: 17 },
+            splitIndex: null,
+            copyIndex: null,
+          });
           for (const name of Object.values(integrationTables)) expect(await db.getRepository(name).count()).toBe(0);
           expect(
             (await db.getRepository(tables.template).findOne({ filterByTk: entry.get('id') })).toJSON(),
@@ -247,9 +288,36 @@ describe.runIf(!!current)('校验待交付的安装包', () => {
           },
         },
       });
-      await app.db
-        .getRepository(tables.templateType)
-        .create({ values: { name: '装箱', code: 'BOX', sourceName: 'boxes', mode: 'DATABASE' } });
+      const printer = app.pm.get('@orchisky/plugin-printer') as unknown as PrinterHookAPI;
+      const events: AfterPrintContext['details'][] = [];
+      printer.registerBeforeHook({
+        code: 'installed.split',
+        name: '拆分',
+        inputs: ['data'],
+        inputFields: ['code'],
+        handler: ({ records }) =>
+          records.flatMap(({ sourceId, data }) =>
+            [1, 2].map((i) => ({ sourceId, data: { code: data.code + '-' + i } })),
+          ),
+      });
+      printer.registerAfterHook({
+        code: 'installed.record',
+        name: '登记',
+        inputs: ['data'],
+        handler: ({ details }) => {
+          events.push(details);
+        },
+      });
+      await app.db.getRepository(tables.templateType).create({
+        values: {
+          name: '装箱',
+          code: 'BOX',
+          sourceName: 'boxes',
+          mode: 'DATABASE',
+          beforeHook: 'installed.split',
+          afterHook: 'installed.record',
+        },
+      });
       await app.db.getRepository(tables.template).create({
         values: {
           code: 'TEST',
@@ -279,6 +347,7 @@ describe.runIf(!!current)('校验待交付的安装包', () => {
       const res = await root.post('/printerApi:render').send({ sceneCode: 'PACKAGE', data: { code: 'SAMPLE' } });
       expect(res.status, JSON.stringify(res.body?.errors)).toBe(200);
       expect(Buffer.from(res.body.data.files[0].base64, 'base64').readUInt32BE(16)).toBe(591);
+      expect(events).toEqual([]);
       // 验证压缩包中的传输层、插件渲染队列和独立 Chromium 进程能协同返回 MCP 图像块。
       const origin = 'http://localhost:13000';
       const prefix = (app.resourceManager.options.prefix || '').replace(/\/+$/, '') + '/printer:';
@@ -351,7 +420,17 @@ describe.runIf(!!current)('校验待交付的安装包', () => {
       expect(submission.status, JSON.stringify(submission.body?.errors)).toBe(200);
       const { batchId, files, mimeType } = submission.body.data;
       expect(mimeType).toBe('text/html');
-      expect(Buffer.from(files[0].base64, 'base64').toString('utf8')).toContain('HTML-001');
+      const html = Buffer.from(files[0].base64, 'base64').toString('utf8');
+      expect(html).toContain('HTML-001-1');
+      expect(html).toContain('HTML-001-2');
+      expect(submission.body.data.copies).toBe(2);
+      expect(events).toMatchObject([
+        [
+          { sourceId: 'input-1', splitIndex: 1, copyIndex: 1, data: { code: 'HTML-001-1' } },
+          { sourceId: 'input-1', splitIndex: 2, copyIndex: 1, data: { code: 'HTML-001-2' } },
+        ],
+      ]);
+      expect(new Set(events[0].map((d) => d.detailId)).size).toBe(2);
       expect(String(batchId)).toBe(submission.headers['x-printer-batch']);
       expect(await app.db.getRepository(tables.record).count({ filter: { id: batchId } })).toBe(1);
     } finally {

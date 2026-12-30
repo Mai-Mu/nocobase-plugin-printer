@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PrinterCollection, Settings } from '../../../common/contracts';
 import { Catalog } from '../Catalog';
 
-vi.mock('@orchisky/client-kit/client', () => ({ useKitTheme: () => ({}) }));
+vi.mock('@orchisky/client-kit/client', () => ({ useKitTheme: () => ({}), Tag: ({ label }) => <span>{label}</span> }));
 vi.mock('../../locale', () => ({ useT: () => (key: string) => key }));
 afterEach(cleanup);
 
@@ -50,6 +50,54 @@ function mount() {
   const { rerender } = render(view(settings));
   return { post, refresh, update: (data: Settings) => rerender(view(data)) };
 }
+
+it('打印类型过滤不匹配的处理器，失效时保留可见编码并可重新绑定', async () => {
+  const type = { ...settings.types[0], id: 1, beforeHook: 'old.split' };
+  const hooks: Settings['hooks'] = {
+    before: [
+      {
+        name: '装箱拆分',
+        code: 'sku.split',
+        models: ['sku'],
+        inputs: ['records'],
+        inputFields: ['code'],
+        outputFields: [{ name: 'packQty', title: '包装数量', type: 'integer' }],
+      },
+      { name: '订单处理', code: 'order.split', models: ['order'], inputs: ['records'] },
+    ],
+    after: [{ name: '通用登记', code: 'all.save', inputs: ['records', 'data'] }],
+  };
+  const post = vi.fn().mockResolvedValue({});
+  render(
+    <Catalog
+      kind="type"
+      settings={{ ...settings, types: [type], hooks }}
+      collections={collections}
+      api={{ post }}
+      refresh={vi.fn()}
+    />,
+  );
+  expect(screen.getByText(/old.split.*Hook.Invalid/)).toBeTruthy();
+  fireEvent.click(screen.getByText('物料标签'));
+  const panel = within(await screen.findByRole('dialog'));
+  await panel.findByText('Hook.Fix');
+  fireEvent.mouseDown(panel.getByRole('combobox', { name: 'Hook.Before' }));
+  const option = await screen.findByText('装箱拆分 · sku.split');
+  expect(screen.queryByText(/订单处理/)).toBeNull();
+  fireEvent.click(option);
+  await waitFor(() => expect(panel.queryByText('Hook.Fix')).toBeNull());
+  expect(panel.getByText(/Hook.Depends/)).toBeTruthy();
+  expect(panel.getByText('Hook.Outputs 包装数量 (packQty)')).toBeTruthy();
+  fireEvent.mouseDown(panel.getByRole('combobox', { name: 'Hook.After' }));
+  fireEvent.click(await screen.findByText('通用登记 · all.save'));
+  fireEvent.click(panel.getByRole('button', { name: 'Save' }));
+  await waitFor(() =>
+    expect(post).toHaveBeenCalledWith('saveSetting', {
+      kind: 'type',
+      item: { ...type, beforeHook: 'sku.split', afterHook: 'all.save' },
+    }),
+  );
+});
 
 describe('数据模型中的业务表映射', () => {
   it('从数量直达当前模型的旧映射，编辑仅提交映射，刷新后停留在映射列表', async () => {

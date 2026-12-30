@@ -14,7 +14,8 @@ interface Props {
 
 export function SerialPicker({ serial, group, index, busy, choose }: Props) {
   const t = useT();
-  const { groups, title } = serial;
+  const { groups } = serial;
+  const title = serial.split ? t('Hook.Label') : serial.title;
   const { entries } = groups[group];
   const common = { showSearch: true, optionFilterProp: 'label', disabled: busy, popupMatchSelectWidth: true };
   return (
@@ -45,7 +46,20 @@ export function SerialPicker({ serial, group, index, busy, choose }: Props) {
             {...common}
             aria-label={title || t('Serial.Number')}
             style={{ width: 240 }}
-            options={entries.map((item, i) => ({ label: item.text, value: i }))}
+            options={entries.map((item, i) => ({
+              label:
+                item.splitCount > 1
+                  ? item.text +
+                    ' · ' +
+                    t('Hook.SplitPosition', {
+                      split: item.splitIndex,
+                      splits: item.splitCount,
+                      copy: item.copyIndex,
+                      copies: item.copyCount,
+                    })
+                  : item.text,
+              value: i,
+            }))}
             value={index}
             onChange={(next) => choose(entries[next])}
           />

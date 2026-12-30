@@ -9,9 +9,10 @@ import { renderLimits } from '../../common/render';
 import { stableJson } from '../../common/versioning';
 import { legacyFields } from '../dependencies';
 import { tables } from '../tables';
-import { visibleRows, businessTable } from './data';
+import { visibleRows, businessTable, checkPath } from './data';
+import { hookPlan, prepareLabels } from '../hooks/prepare';
 import { archive, printedBy } from './history';
-import { expandSerials, applyLabelChoice } from './serial';
+import { expandSerials, applyLabelChoice, labelPreview } from './serial';
 import { fieldMapping, lookup } from './settings';
 import { body, detailsError, fail, invalidSource, options, readIds, readName, stringList } from './validation';
 
@@ -28,7 +29,7 @@ export function snapshotOf(ctx: Context, groups: PrintGroup[], scope?: string) {
 }
 
 interface SceneOptions {
-  scene: Scene;
+  scene?: Scene;
   rows?: Record<string, any>[];
   at: string;
   locking?: boolean;
@@ -38,22 +39,23 @@ async function candidates(ctx: Context, request: Record<string, any>, sdk?: Scen
   const { collectionName, printMode } = request;
   const fixed = printMode === 'fixed';
   const filter = fixed ? { code: readName(ctx, request.templateCode) } : { typeCode: readName(ctx, request.typeCode) };
-  if (sdk) {
+  if (sdk?.scene) {
     Object.assign(filter, { typeCode: sdk.scene.typeCode });
     if (!fixed && sdk.scene.templateCodes.length) Object.assign(filter, { code: { $in: sdk.scene.templateCodes } });
   }
+  const lock = (sdk ? sdk.locking : ctx.action.actionName === 'issue') ? ctx.transaction.LOCK.SHARE : false;
   const rows = await ctx.db.getRepository(tables.template).find({
     ...options(ctx),
     filter: {
       ...filter,
-      ...((sdk ? sdk.scene.serial : ctx.state.printerSerial) ? { category: 'LABEL' } : {}),
+      ...((sdk ? sdk.scene?.serial : ctx.state.printerSerial) ? { category: 'LABEL' } : {}),
       enabled: true,
       archived: false,
       publishedVersion: { $gt: 0 },
     },
     except: ['draftTemplate'],
     // 正式提交在归档前锁定生效版本，避免在校验和写入之间发生发布。
-    lock: (sdk ? sdk.locking : ctx.action.actionName === 'issue') ? ctx.transaction.LOCK.SHARE : false,
+    lock,
     sort: ['-priority', 'code'],
   });
   const configured = rows.map((row) => row.toJSON()).filter((t) => !!t.typeCode);
@@ -64,12 +66,18 @@ async function candidates(ctx: Context, request: Record<string, any>, sdk?: Scen
       fail(ctx, 409, 'Print.SnapshotChanged');
     fail(ctx, 404, 'Print template not found');
   }
-  const type = await lookup(ctx, tables.templateType, { code: templates[0].typeCode });
+  const type = await lookup(ctx, tables.templateType, { code: templates[0].typeCode }, lock);
+  const hooks = hookPlan(ctx, type, sdk?.rows ? 'data' : 'records', sdk?.scene?.code);
   if (!sdk?.rows && type.mode === 'DATABASE' && type.sourceName !== collectionName) invalidSource(ctx);
   const details = !sdk?.rows && type.mode === 'MODEL' ? await fieldMapping(ctx, type.code, collectionName) : [];
   if (!sdk?.rows && type.mode === 'MODEL' && !details.length) invalidSource(ctx);
   const paths = new Set<string>();
-  if (sdk?.scene.copiesField) paths.add(sdk.scene.copiesField);
+  if (sdk?.scene?.copiesField) paths.add(sdk.scene.copiesField);
+  for (const field of hooks.inputFields) {
+    const path = sourcePath(field, details);
+    if (!sdk?.rows) checkPath(ctx, collectionName, path);
+    paths.add(path);
+  }
   for (const t of templates) {
     if (!t.templateFields || !t.requiredFields) {
       const derived = legacyFields(t.template, t.extraFields ?? []);
@@ -77,9 +85,9 @@ async function candidates(ctx: Context, request: Record<string, any>, sdk?: Scen
       Object.assign(t, derived);
     }
     const dependencies = fixed ? t.templateFields : [...t.templateFields, ...ruleFields(t.rules)];
-    for (const field of dependencies) paths.add(sourcePath(field, details));
+    for (const field of dependencies) if (hooks.needsSource(field)) paths.add(sourcePath(field, details));
   }
-  return { templates, details, paths: [...paths] };
+  return { templates, details, paths: [...paths], hooks };
 }
 
 // 使用源表的行锁串行更新，兼容旧数据中 printCount 为空的记录。
@@ -116,13 +124,14 @@ export async function resolvePrint(ctx: Context, input: Record<string, any>, sdk
     fail(ctx);
   if (typeof source !== 'string' || source.length > 255) fail(ctx);
   const sourceIds = readIds(ctx, input.ids);
-  const serialConfig = sdk ? sdk.scene.serial : ctx.state.printerSerial;
+  const serialConfig = sdk ? sdk.scene?.serial : ctx.state.printerSerial;
   if (serialConfig && sourceIds.length > renderLimits.records) fail(ctx, 413, 'Export.RecordLimit');
   const expanded = serialConfig ? await expandSerials(ctx, collectionName, sourceIds, serialConfig) : undefined;
-  const serial = expanded?.serial;
-  const ids = expanded?.ids ?? sourceIds;
-  const { templates, details, paths } = await candidates(ctx, input, sdk);
-  const rows = sdk?.rows ?? (await visibleRows(ctx, collectionName, ids, paths, { restrictFields: !!sdk }));
+  const targets = expanded?.ids ?? sourceIds;
+  const { templates, details, paths, hooks } = await candidates(ctx, input, sdk);
+  if (hooks.binding && targets.length > renderLimits.records) fail(ctx, 413, 'Export.RecordLimit');
+  const restrictFields = !!sdk || !!hooks.binding;
+  const rows = sdk?.rows ?? (await visibleRows(ctx, collectionName, targets, paths, { restrictFields }));
   const user = printedBy(ctx);
   const prepared = ['issue', 'render'].includes(action) && input.snapshot !== undefined;
   const at = sdk?.at ?? (prepared ? input.snapshot?.at : new Date().toISOString());
@@ -134,7 +143,15 @@ export async function resolvePrint(ctx: Context, input: Record<string, any>, sdk
   )
     fail(ctx);
   const system = { systemPrintedBy: user, printUserName: user, systemPrintedAt: at };
-  const data = rows.map((row) => ({ ...mapRecord(row, details), ...system }));
+  const labels = await prepareLabels(
+    ctx,
+    hooks,
+    sdk?.rows ? 'input' : collectionName,
+    targets,
+    rows.map((row) => mapRecord(row, details)),
+  );
+  const ids = labels.map((label) => label.sourceId);
+  const data = labels.map((label) => ({ ...label.data, ...system }));
   const eligible = data.map((row) =>
     printMode === 'fixed' ? templates : templates.filter((t) => matches(row, t.rules)),
   );
@@ -152,9 +169,10 @@ export async function resolvePrint(ctx: Context, input: Record<string, any>, sdk
     .filter((t) => t.count);
   // 手动模式沿用候选并集。自动模式保留逐条匹配，整批改选只允许每条记录都命中的模板。
   const choices = autoPreview || sdk ? hits.filter((t) => t.count === t.total) : hits;
-  if (action === 'match' && !serial) return { hits: choices, serial };
+  if (action === 'match' && !expanded && !hooks.before) return { hits: choices, serial: undefined };
   const scene = sdk?.scene;
-  const copies = rows.map((row) => {
+  const copies = labels.map((label) => {
+    const row = hooks.before ? label.data : rows[label.index];
     if (!scene) return 1;
     const raw = scene.copiesField ? readPath(row, scene.copiesField) : scene.copies;
     const n = typeof raw === 'string' && /^\d+(?:\.0+)?$/.test(raw) ? Number(raw) : raw;
@@ -162,14 +180,8 @@ export async function resolvePrint(ctx: Context, input: Record<string, any>, sdk
     return n;
   });
   if (scene && copies.reduce((n, v) => n + v, 0) > renderLimits.records) fail(ctx, 413, 'Export.RecordLimit');
-  if (serial) {
-    let i = 0;
-    for (const group of serial.groups) for (const label of group.labels) label.copies = copies[i++];
-    if (action === 'match') return { hits: choices, serial };
-  }
-
   let chosen;
-  if (printMode === 'manual' || (printMode === 'auto' && input.templateCode != null)) {
+  if (action !== 'match' && (printMode === 'manual' || (printMode === 'auto' && input.templateCode != null))) {
     if (!sdk && printMode === 'auto' && (!autoPreview || (action === 'issue' && !prepared))) fail(ctx);
     if (!choices.some((t) => t.code === input.templateCode)) {
       if (prepared) fail(ctx, 409, 'Print.SnapshotChanged');
@@ -178,8 +190,13 @@ export async function resolvePrint(ctx: Context, input: Record<string, any>, sdk
     chosen = templates.find((t) => t.code === input.templateCode);
   }
   const selected = eligible.map((list) => chosen ?? list[0]);
-  if (serial && selected.some((t) => t.category !== 'LABEL')) fail(ctx, 400, 'Serial.LabelOnly');
-  const withPage = (index: number, page: number) => (scene ? { ...data[index], printPage: page } : data[index]);
+  const labelsOnly = selected.every((t) => t.category === 'LABEL');
+  if (expanded && !labelsOnly) fail(ctx, 400, 'Serial.LabelOnly');
+  const serial =
+    expanded || (hooks.before && labelsOnly) ? labelPreview(targets, rows, ids, copies, expanded?.serial) : undefined;
+  if (action === 'match') return { hits: choices, serial };
+  const withPage = (index: number, page: number) =>
+    scene || hooks.binding ? { ...data[index], printPage: page } : data[index];
   const missing = data.flatMap((_, i) =>
     missingFields(withPage(i, 1), selected[i].requiredFields).map((field) => String(ids[i]) + ' / ' + field),
   );
@@ -188,12 +205,13 @@ export async function resolvePrint(ctx: Context, input: Record<string, any>, sdk
   const previewFields = stringList(ctx, input.previewFields ?? []);
   const display =
     action === 'prepare' && previewFields.length && !sdk?.rows
-      ? await visibleRows(ctx, collectionName, ids, previewFields, { restrictFields: !!sdk })
+      ? await visibleRows(ctx, collectionName, targets, previewFields, { restrictFields })
       : null;
   const layouts = await ctx.db
     .getRepository(tables.layout)
     .find({ ...options(ctx), filter: { templateId: { $in: [...new Set(selected.map((t) => t.id))] } } });
   const byTemplate = new Map<string, PrintGroup>();
+  const ordinals = targets.map(() => 0);
   let bytes = 0;
   for (const [i, t] of selected.entries()) {
     const { code, name, category, template } = t;
@@ -209,26 +227,31 @@ export async function resolvePrint(ctx: Context, input: Record<string, any>, sdk
         ids: [],
         data: [],
         ...(display ? { display: [] } : {}),
+        ...(hooks.binding ? { origins: [] } : {}),
       });
     }
     const group = byTemplate.get(code);
-    if (scene) {
+    const { index, splitIndex } = labels[i];
+    if (scene || hooks.binding) {
       // 在展开张数前检查数据体积，防止单条大明细按上千份展开后才检查总量。
-      bytes += copies[i] * Buffer.byteLength(JSON.stringify([data[i], display?.[i]]));
+      bytes += copies[i] * Buffer.byteLength(JSON.stringify([data[i], display?.[index]]));
       if (bytes > renderLimits.inputBytes) fail(ctx, 413, 'Export.InputLimit');
     }
     for (let page = 1; page <= copies[i]; page++) {
       group.data.push(withPage(i, page));
       group.ids.push(ids[i]);
-      if (display) group.display.push(display[i]);
+      group.origins?.push({ splitIndex, copyIndex: page, ordinal: ++ordinals[index] });
+      if (display) group.display.push(display[index]);
     }
   }
   const groups = [...byTemplate.values()];
-  const scope = serial && stableJson([ctx.state.currentUser.id, serial]);
+  const scope =
+    (serial || hooks.binding) && stableJson([ctx.state.currentUser.id, serial ?? null, hooks.binding ?? null]);
   if (prepared && input.snapshot.digest !== snapshotOf(ctx, groups, scope)) fail(ctx, 409, 'Print.SnapshotChanged');
   return {
     groups,
-    ids,
+    ids: targets,
+    binding: hooks.binding,
     prepared,
     at,
     source,
@@ -241,17 +264,15 @@ export async function resolvePrint(ctx: Context, input: Record<string, any>, sdk
 
 const run = withTransaction(async (ctx, next) => {
   const input = body(ctx);
-  const { hits, groups, ids, prepared, at, source, collectionName, choices, serial, scope } = await resolvePrint(
-    ctx,
-    input,
-  );
+  const { hits, groups, ids, binding, prepared, at, source, collectionName, choices, serial, scope } =
+    await resolvePrint(ctx, input);
   if (hits) {
     ctx.body = hits;
   } else if (ctx.action.actionName === 'issue') {
     if (input.selection !== undefined && !prepared) fail(ctx, 400, 'Serial.Choice');
     const selected = applyLabelChoice(ctx, groups, ids, serial, input.selection);
     await increment(ctx, collectionName, selected.ids);
-    const batchId = await archive(ctx, collectionName, source, selected.groups);
+    const batchId = await archive(ctx, collectionName, source, selected.groups, binding);
     ctx.body = prepared ? { batchId } : { groups, batchId };
   } else {
     ctx.body = {

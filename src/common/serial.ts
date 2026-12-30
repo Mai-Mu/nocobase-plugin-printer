@@ -10,6 +10,8 @@ export interface SerialConfig {
 }
 
 export interface SerialPreview {
+  /** 普通前置拆分复用逐张选择，不显示工单维度。 */
+  split?: boolean;
   labelTitle?: string;
   groups: { sourceId: Id; title: string; labels: { id: Id; text: string; copies?: number }[] }[];
 }
@@ -32,9 +34,11 @@ export function singleLabel(groups: PrintGroup[], choice: LabelChoice): PrintGro
   for (const group of groups) {
     if (group.category !== 'LABEL' || !group.ids) continue;
     for (const [i, id] of group.ids.entries()) {
-      if (String(id) !== String(choice.id) || ++copy !== choice.copy) continue;
-      const { display, ...rest } = group;
-      return { ...rest, ids: [id], data: [group.data[i]] };
+      if (String(id) !== String(choice.id)) continue;
+      // 同一来源的整箱和尾箱可以分到不同模板。展示和提交都按分组前确定的序号定位。
+      if ((group.origins?.[i].ordinal ?? ++copy) !== choice.copy) continue;
+      const { display, origins, ...rest } = group;
+      return { ...rest, ids: [id], data: [group.data[i]], ...(origins && { origins: [origins[i]] }) };
     }
   }
 }

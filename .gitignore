@@ -9,6 +9,8 @@ node_modules/
 /coverage/
 # HTTP 示例的本地导出结果可能含业务数据
 printer-output/
+# 项目组内部的业务接入对照只保留在本机
+/docs/hooks/adaptation.md
 /.cache/
 *.tsbuildinfo
 *.tgz

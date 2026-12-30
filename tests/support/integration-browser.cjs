@@ -5,7 +5,7 @@ const { chromium } = require('playwright-core');
 const esbuild = require('esbuild');
 const assert = require('node:assert/strict');
 
-module.exports = async function testBrowser(request) {
+module.exports = async function testBrowser(request, scenario) {
   const root = path.resolve(__dirname, '../..');
   const target = path.join(root, '.cache', 'screens');
   fs.mkdirSync(target, { recursive: true });
@@ -63,6 +63,28 @@ module.exports = async function testBrowser(request) {
     if (helper) await page.route('http://' + helper.host + '/', (route) => route.continue());
     await page.goto(helper ? 'http://' + helper.host + '/' : 'http://127.0.0.1/');
     await page.addScriptTag({ content: built.outputFiles[0].text });
+    // 核对真实排版和 issue，最后一步用测试替身接收文档，绝不访问设备或弹出系统对话框。
+    await page.evaluate(() => {
+      window.testSheets = [];
+      const getter = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, 'contentWindow').get;
+      Object.defineProperty(HTMLIFrameElement.prototype, 'contentWindow', {
+        configurable: true,
+        get() {
+          const child = getter.call(this);
+          if (child)
+            child.print = () => {
+              window.testSheets.push(Array.from(child.document.querySelectorAll('.sheet'), (s) => s.textContent));
+              child.dispatchEvent(new child.Event('afterprint'));
+            };
+          return child;
+        },
+      });
+    });
+    if (scenario === 'hooks') {
+      await checkHookPrint(page, capture);
+      assert.deepEqual(errors, []);
+      return;
+    }
     const row = page.getByRole('row').filter({ hasText: 'BOX_PRINT' });
     await row.waitFor();
     await capture('01-scenes');
@@ -197,23 +219,6 @@ module.exports = async function testBrowser(request) {
     assert.equal(await print.isEnabled(), true);
     await dialog.getByRole('button', { name: /关\s*闭/ }).click();
     await page.getByText('cancelled', { exact: true }).waitFor();
-    // 核对真实排版和 issue，最后一步用测试替身接收文档，绝不访问设备或弹出系统对话框。
-    await page.evaluate(() => {
-      window.testSheets = [];
-      const getter = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, 'contentWindow').get;
-      Object.defineProperty(HTMLIFrameElement.prototype, 'contentWindow', {
-        configurable: true,
-        get() {
-          const child = getter.call(this);
-          if (child)
-            child.print = () => {
-              window.testSheets.push(Array.from(child.document.querySelectorAll('.sheet'), (s) => s.textContent));
-              child.dispatchEvent(new child.Event('afterprint'));
-            };
-          return child;
-        },
-      });
-    });
     await page.getByRole('button', { name: '打印装箱标签' }).click();
     await dialog.locator('.ant-select-selector').click();
     await page.locator('.ant-select-item-option-content').filter({ hasText: 'TWO' }).click();
@@ -340,3 +345,53 @@ module.exports = async function testBrowser(request) {
     await helper?.close();
   }
 };
+
+async function checkHookPrint(page, capture) {
+  await page.getByText('装箱', { exact: true }).click();
+  const panel = page.getByRole('dialog');
+  for (const [name, code] of [
+    ['前置 Hook', 'box.split'],
+    ['后置 Hook', 'box.save'],
+  ]) {
+    await panel
+      .locator('.ant-select-selector')
+      .filter({ has: page.getByRole('combobox', { name, exact: true }) })
+      .click();
+    const choices = page.locator('.ant-select-dropdown:visible');
+    assert.equal(await choices.getByText(/other.scope/).count(), 0);
+    await choices.locator('.ant-select-item-option-content').filter({ hasText: code }).click();
+  }
+  await panel.getByText(/依赖字段.*qty.*pack/).waitFor();
+  await panel.getByText('生成字段 尾箱 (tail)', { exact: true }).waitFor();
+  await capture('11-hook-settings');
+  await panel.getByRole('button', { name: /保\s*存/ }).click();
+  await panel.waitFor({ state: 'hidden' });
+  await page.getByText('前置 Hook · 拆分', { exact: true }).waitFor();
+  const start = page.getByRole('button', { name: '拆分标签' });
+  await start.click();
+  await panel.getByRole('button', { name: /打印全部.*12/ }).waitFor();
+  await panel.getByRole('button', { name: /关\s*闭/ }).click();
+  await page.getByText('cancelled', { exact: true }).waitFor();
+  await start.click();
+  const picker = panel
+    .locator('.ant-select-selector')
+    .filter({ has: page.getByRole('combobox', { name: '标签', exact: true }) });
+  await picker.click();
+  await panel.getByRole('combobox', { name: '标签', exact: true }).fill('6/6');
+  await page
+    .locator('.ant-select-dropdown:visible .ant-select-item-option-content')
+    .filter({ hasText: '第 2/2 份' })
+    .filter({ hasText: '6/6' })
+    .click();
+  await panel.locator('.ant-tag').filter({ hasText: 'TAIL' }).waitFor();
+  const single = panel.getByRole('button', { name: /打印当前张/ });
+  await page.waitForFunction(() => !!document.querySelector('.ant-modal-footer .ant-btn-primary:not(:disabled)'));
+  await capture('12-hook-tail');
+  await single.click();
+  await page.getByText('submitted', { exact: true }).waitFor();
+  const sheets = await page.evaluate(() => window.testSheets);
+  assert.equal(sheets.length, 1);
+  assert.equal(sheets[0].length, 1);
+  // 模板从上到下打印箱号、份号和本箱数量。
+  assert.match(sheets[0][0], /A.*NO\.\s*2\s*3\s*$/s);
+}

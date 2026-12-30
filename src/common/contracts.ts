@@ -1,3 +1,5 @@
+import type { HookBinding, HookCatalog, LabelOrigin } from './hooks';
+
 /** 打印管理、业务按钮及服务端共用的数据结构。 */
 export type Id = string | number;
 export type Category = 'LABEL' | 'DOCUMENT';
@@ -21,6 +23,8 @@ export interface Entity {
   code: string;
 }
 export interface PrintType extends Entity {
+  beforeHook?: string | null;
+  afterHook?: string | null;
   mode: 'DATABASE' | 'MODEL';
   sourceName: string;
 }
@@ -42,6 +46,7 @@ export interface Mapping extends Entity {
   details: MappingDetail[];
 }
 export interface Settings {
+  hooks?: HookCatalog;
   canManageMcp?: boolean;
   canManageIntegrations?: boolean;
   types: PrintType[];
@@ -65,8 +70,11 @@ export interface PrintGroup {
   data: Record<string, any>[];
   ids?: Id[];
   display?: Record<string, any>[];
+  origins?: LabelOrigin[];
 }
 export interface RecordDetail {
+  splitIndex?: number;
+  copyIndex?: number;
   publishedVersion?: number;
   id: Id;
   recordId: Id;
@@ -87,6 +95,7 @@ export interface ReprintLog {
   detailIds: Id[];
 }
 export interface Batch {
+  hookBinding?: HookBinding | null;
   id: Id;
   code: string;
   source: string;

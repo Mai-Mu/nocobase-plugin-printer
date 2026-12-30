@@ -7,5 +7,7 @@ export default definePrinterCollection({
     { name: 'name', type: 'string', allowNull: false },
     { name: 'mode', type: 'string', allowNull: false },
     { name: 'sourceName', type: 'string', allowNull: false },
+    { name: 'beforeHook', type: 'string' },
+    { name: 'afterHook', type: 'string' },
   ],
 });

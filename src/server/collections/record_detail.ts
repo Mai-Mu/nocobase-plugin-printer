@@ -5,6 +5,8 @@ export default definePrinterCollection({
   fields: [
     { name: 'recordId', type: 'bigInt', allowNull: false },
     { name: 'sourceId', type: 'string', allowNull: false },
+    { name: 'splitIndex', type: 'integer' },
+    { name: 'copyIndex', type: 'integer' },
     { name: 'code', type: 'string', allowNull: false },
     { name: 'name', type: 'string', allowNull: false },
     { name: 'category', type: 'string', allowNull: false },

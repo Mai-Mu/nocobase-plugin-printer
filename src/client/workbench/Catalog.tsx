@@ -36,6 +36,7 @@ import { FieldTreeSelect } from '../FieldTreeSelect';
 import { collectionOptions, codeOptions, findField, modelTree, selectProps } from '../fields-derive';
 import { drawerForm, drawerGrid, DrawerSection, ManagementDrawer } from './ManagementDrawer';
 import { catalogRows, modelScopes } from './catalog-derive';
+import { HookFields, HookSummary } from './HookFields';
 import type { CatalogFilter, ModelScope } from './catalog-derive';
 
 type Props = {
@@ -204,6 +205,10 @@ export function Catalog(props: Props) {
                       {row.mode === 'MODEL' ? nameOf(settings.models, row.sourceName) : tableName(row.sourceName)}
                     </>
                   ),
+                },
+                {
+                  title: t('Hook.Title'),
+                  render: (_, row) => <HookSummary type={row} hooks={settings.hooks} />,
                 },
                 {
                   title: t('关联模板'),
@@ -377,7 +382,12 @@ function Edit({
     }
     setSaving(true);
     try {
-      await api.post('saveSetting', { kind, item: { ...values, id: row.id } });
+      const item = { ...values, id: row.id };
+      if (kind === 'type') {
+        item.beforeHook ??= null;
+        item.afterHook ??= null;
+      }
+      await api.post('saveSetting', { kind, item });
       onSave();
     } catch (e) {
       setError(errorText(e));
@@ -438,6 +448,7 @@ function Edit({
             </div>
           </DrawerSection>
         )}
+        {kind === 'type' && <HookFields mode={mode} hooks={settings.hooks} />}
         {kind === 'model' && (
           <DrawerSection
             title={

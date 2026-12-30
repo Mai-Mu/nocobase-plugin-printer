@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
+import { singleLabel } from '../../../common/serial';
+import { templateFields, typeFields } from '../../fields-derive';
 import type { PrinterCollection, Settings } from '../../../common/contracts';
 import {
   displayFields,
@@ -257,6 +259,65 @@ describe('打印执行范围', () => {
     expect(index.locate({ id: 1, copy: 1 })).toMatchObject({ group: 1, index: 0, entry: { page: 0, cell: 0 } });
     const single = previewPages([{ ...group, layout: null }], [], args).serial;
     expect(single.locate(selected.entry)).toMatchObject({ group: 0, index: 1, entry: { page: 5 } });
+  });
+
+  it('前置输出跨模板时按来源内序号选择，版面格位和实际提交保持一致', () => {
+    const group = (code: string, ordinals: number[]) => ({
+      ...mini,
+      code,
+      ids: ordinals.map(() => 99),
+      origins: ordinals.map((ordinal) => ({
+        ordinal,
+        splitIndex: Math.ceil(ordinal / 2),
+        copyIndex: ordinal % 2 ? 1 : 2,
+      })),
+      data: ordinals.map((n) => ({ value: n })),
+    });
+    const groups = [group('A', [1, 2, 5, 6]), group('B', [3, 4])];
+    const serial = { groups: [{ sourceId: 99, title: '', labels: [{ id: 99, text: '轴承', copies: 6 }] }] };
+    const index = previewPages(groups, [], serial).serial;
+    expect(index.groups[0].entries.map((v) => v.copy)).toEqual([1, 2, 3, 4, 5, 6]);
+    const selection = { id: 99, copy: 4 };
+    expect(index.locate(selection).entry).toMatchObject({ page: 1, cell: 1 });
+    expect(singleLabel(groups, selection)).toMatchObject({
+      code: 'B',
+      data: [{ value: 4 }],
+      ids: [99],
+      origins: [{ ordinal: 4, splitIndex: 2, copyIndex: 2 }],
+    });
+    expect(singleLabel(groups, { id: 99, copy: 7 })).toBeUndefined();
+  });
+
+  it('前置输出仅出现在所绑定类型的模板和规则字段中，不混入来源字段或重复同名字段', () => {
+    const type = { name: '标签', code: 'BOX', mode: 'DATABASE' as const, sourceName: 'items', beforeHook: 'split' };
+    const options: Settings = {
+      types: [type],
+      templates: [],
+      models: [],
+      mappings: [],
+      hooks: {
+        before: [
+          {
+            code: 'split',
+            name: '分箱',
+            collections: ['items'],
+            outputFields: [
+              { name: 'code', title: '重复' },
+              { name: 'last', title: '尾箱', type: 'boolean' },
+            ],
+          },
+        ],
+        after: [],
+      },
+    };
+    const sources = [{ name: 'items', title: '物料', fields: [{ value: 'code', label: '编码', type: 'string' }] }];
+    expect(templateFields(options, sources, 'BOX')).toEqual([
+      ...sources[0].fields,
+      { value: 'last', label: '尾箱 · 分箱', type: 'boolean' },
+    ]);
+    expect(typeFields(options, sources, 'BOX')).toHaveLength(1);
+    options.hooks.before[0].collections = ['other'];
+    expect(templateFields(options, sources, 'BOX')).toHaveLength(1);
   });
 
   it('万条记录按 5 × 2 拼版，跳页只读取要显示的十条，不遍历或复制整批标签', () => {

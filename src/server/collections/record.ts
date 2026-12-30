@@ -8,5 +8,6 @@ export default definePrinterCollection({
     { name: 'collectionName', type: 'string', allowNull: false },
     { name: 'count', type: 'integer', allowNull: false },
     { name: 'printedBy', type: 'string', allowNull: false },
+    { name: 'hookBinding', type: 'json' },
   ],
 });

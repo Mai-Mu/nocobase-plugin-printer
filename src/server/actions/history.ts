@@ -1,5 +1,8 @@
 import { isV1 } from '../../common/template-protocol';
+import { renderLimits } from '../../common/render';
 import { reprintGroups } from '../../common/reprint';
+import type { HookBinding } from '../../common/hooks';
+import { afterArchive } from '../hooks/after';
 import { randomBytes } from 'node:crypto';
 import { Context, DEFAULT_PAGE, DEFAULT_PER_PAGE } from '@nocobase/actions';
 import { withTransaction } from '@orchisky/core';
@@ -14,12 +17,19 @@ export function printedBy(ctx: Context) {
 }
 
 // 每份输出保存对应的业务数据和张号，版式由同组明细共用。预览辅助字段不归档。
-export async function archive(ctx: Context, collectionName: string, source: string, groups: PrintGroup[]) {
+export async function archive(
+  ctx: Context,
+  collectionName: string,
+  source: string,
+  groups: PrintGroup[],
+  binding?: HookBinding,
+) {
   const count = groups.reduce((n, g) => n + g.data.length, 0);
   const record = await ctx.db.getRepository(tables.record).create({
     ...options(ctx),
     values: {
       code: 'PR-' + randomBytes(8).toString('hex').toUpperCase(),
+      hookBinding: binding ?? null,
       source,
       collectionName,
       count,
@@ -28,10 +38,16 @@ export async function archive(ctx: Context, collectionName: string, source: stri
   });
   const recordId = record.get('id');
   const refs = await snapshotIds(ctx, groups);
-  const details = groups.flatMap(({ data, ids, code, name, category, publishedVersion }, groupIndex) =>
+  const details = groups.flatMap(({ data, ids, code, name, category, publishedVersion, origins }, groupIndex) =>
     data.map((value, index) => ({
       recordId,
       sourceId: String(ids[index]),
+      splitIndex: origins?.[index].splitIndex ?? 1,
+      copyIndex:
+        origins?.[index].copyIndex ??
+        (Number.isSafeInteger(value.printPage) && value.printPage > 0 && value.printPage <= renderLimits.records
+          ? value.printPage
+          : 1),
       code,
       name,
       snapshotId: refs[groupIndex],
@@ -40,7 +56,21 @@ export async function archive(ctx: Context, collectionName: string, source: stri
       data: value,
     })),
   );
-  await ctx.db.getRepository(tables.recordDetail).create({ ...options(ctx), values: details });
+  const repo = ctx.db.getRepository(tables.recordDetail);
+  // 宿主的 createMany 也是逐行写入，却会在每行的 options 中重复携带整批 records。
+  // 逐条只传当前明细，保留模型和关联事件，并避免 ORM 每次复制整批数据。
+  for (const values of details) await repo.create({ ...options(ctx), values });
+  if (binding?.afterHook) {
+    // 不推算连续主键，也不依赖批量插入的返回顺序。直接以本事务内归档的行作为业务回执。
+    const saved = await repo.find({ ...options(ctx), filter: { recordId }, sort: ['id'] });
+    if (saved.length !== details.length) fail(ctx, 409, 'Hook.Incomplete');
+    await afterArchive(
+      ctx,
+      record.toJSON(),
+      saved.map((row) => row.toJSON()),
+      printedBy(ctx),
+    );
+  }
   return recordId;
 }
 
@@ -101,7 +131,7 @@ const record = withTransaction(async (ctx, next) => {
 });
 
 export async function historySnapshots(ctx: Context, id: number, detailIds: number[]) {
-  await getBatch(ctx, id);
+  const record = await getBatch(ctx, id);
   const rows = await ctx.db
     .getRepository(tables.recordDetail)
     .find({ ...options(ctx), filter: { recordId: id, id: { $in: detailIds } } });
@@ -113,7 +143,7 @@ export async function historySnapshots(ctx: Context, id: number, detailIds: numb
   );
   // 查阅时保留历史原文，补打与导出以所选快照逐一校验，避免给不可输出的旧版写成功记录。
   if (batch.snapshots.some((s) => !isV1(s.template))) fail(ctx, 400, 'Template.Version');
-  return batch;
+  return { ...batch, record };
 }
 
 const reprint = withTransaction(async (ctx, next) => {
@@ -121,7 +151,7 @@ const reprint = withTransaction(async (ctx, next) => {
   const id = positiveInt(ctx, input.id);
   const detailIds = readIds(ctx, input.detailIds).map((value) => positiveInt(ctx, value));
   const compact = await historySnapshots(ctx, id, detailIds);
-  await ctx.db.getRepository(tables.reprintLog).create({
+  const log = await ctx.db.getRepository(tables.reprintLog).create({
     ...options(ctx),
     values: {
       recordId: id,
@@ -130,6 +160,7 @@ const reprint = withTransaction(async (ctx, next) => {
       count: detailIds.length,
     },
   });
+  await afterArchive(ctx, compact.record, compact.details, printedBy(ctx), log.get('id'));
   ctx.body =
     input.logsOnly === true ? { logs: await batchLogs(ctx, id) } : { groups: reprintGroups(expandSnapshots(compact)) };
   await next();

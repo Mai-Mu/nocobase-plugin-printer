@@ -8,6 +8,8 @@
   "files": [
     "dist",
     "docs",
+    "!docs/hooks/adaptation.md",
+    "types",
     "tools/template",
     "skills/orchisky-printer-label",
     "build.config.js",

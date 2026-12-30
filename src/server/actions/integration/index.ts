@@ -99,7 +99,7 @@ async function execute(ctx: Context, queue: RenderQueue, caller: Caller, scene: 
       if (action !== 'render') {
         if (records && scene.count) await increment(ctx, scene.collectionName, ids);
         const source = [scene.code, caller.channel].join(' / ');
-        result.batchId = await archive(ctx, records ? scene.collectionName : 'input', source, groups);
+        result.batchId = await archive(ctx, records ? scene.collectionName : 'input', source, groups, current.binding);
       }
       await complete(ctx, ticket, snapshot, result);
     });
