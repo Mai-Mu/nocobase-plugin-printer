@@ -12,6 +12,8 @@ printer-output/
 # 项目组内部的业务接入对照只保留在本机
 /docs/hooks/adaptation.md
 /.cache/
+__pycache__/
+*.pyc
 *.tsbuildinfo
 *.tgz
 *.zip

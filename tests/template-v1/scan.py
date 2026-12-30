@@ -48,5 +48,5 @@ def verify(directory):
 
 
 if __name__ == "__main__":
-    default = Path(__file__).resolve().parents[1] / ".cache/v1-proofs"
+    default = Path(__file__).resolve().parents[2] / ".cache/v1-proofs"
     print(json.dumps(verify(Path(sys.argv[1]) if sys.argv[1:] else default), indent=2))

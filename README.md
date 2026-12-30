@@ -12,6 +12,7 @@
 | 部署或升级 | [运行条件与安装](docs/operations.md) · [主库集合](docs/operations.md#主库集合) · [常见问题](docs/operations.md#常见问题) |
 | 设计标签和单据 | [设计器指南](docs/designer.md) · [版本与发布](docs/designer.md#保存草稿和发布) · [标签拼版](#标签拼版) · [图片转标签](#通过-mcp-导入标签) |
 | 给业务表加按钮 | [订单示例与模板匹配](docs/business.md) · [工单序列号](docs/scenes.md#从工单打印已有序列号) · [预览和下载](#预览与导出) |
+| 拆分标签或登记业务流水 | [前后置 Hook 接入](docs/hooks/README.md) · [类型声明](types/print-hooks.d.ts) · [装箱示例](docs/hooks/examples/packingHooks.ts) |
 | 让工位直接出纸 | [PrintHelper 3.0 设置与试印](docs/silent-print.md) · [断线与故障排查](docs/silent-print.md#常见问题) |
 | 让多个客户端共用打印规则 | [配置场景和调试](docs/scenes.md) · [HTTP 接入](docs/application-api.md) · [OpenAPI 定义](docs/openapi.json) |
 | 查记录或补打 | [正式提交和计次](docs/operations.md#记录和权限) · [按原快照补打](docs/operations.md#快照复用和补打) |
@@ -19,10 +20,8 @@
 
 ## 近期优化
 
-- [业务插件接入打印 Hook](docs/hooks/README.md)。在打印类型上选择前置拆箱和后置业务登记，支持尾箱单独匹配、逐张选择与历史补打。随包提供 [TypeScript 接口](types/print-hooks.d.ts)和[拆箱与登记示例](docs/hooks/examples/packingHooks.ts)。
-
+- **业务打印 Hook**。按打印类型配置前置拆箱和后置登记，尾箱可以单独匹配模板。补打沿用原批次的后置处理器。
 - **模板 V1**。用毫米描述纸张与元素。可复用变量、分段拼接、表格分组分栏、正文自动分页和页码。设计器提供交货标签、5 mm 微型码和 A4 送货单试印。
-
 - **统一打印场景**。按 ID 取数或直接传入数据。管理员可在线调试模板匹配、PNG、PDF 和 HTML，复制 HTTP 或 cURL 请求并查阅调用记录。
 - **工单序列号**。展开工单已关联的序列号，按工单分组、搜索定位，选择「打印当前张」或「打印全部」。
 - **Web 静默打印**。网页可将排好的纸页交给工位上的 PrintHelper 3.0，支持拼版、分包、设计器试印和历史补打。现有配置默认沿用浏览器打印。
@@ -165,7 +164,7 @@ X-Printer-API-Version: 1
 | [src/common](src/common) · [src/locale](src/locale) | 共享类型、匹配与映射规则、语言资源 |
 | [types](types) · [docs/hooks](docs/hooks) | 业务插件接入契约、处理器与流水表示例、验收说明 |
 | [renderer](renderer) | 服务端渲染进程和浏览器页面入口，与前端共享排版代码 |
-| [tests](tests) · [tests/support](tests/support) | 浏览器回归入口与联调辅助代码。组件、接口测试在对应源码的 `__tests__` 目录 |
+| [tests](tests) · [tests/template-v1](tests/template-v1) · [tests/support](tests/support) | 浏览器回归、模板 V1 专项验证和联调辅助代码。组件与接口测试在对应源码的 `__tests__` 目录 |
 | [tools/template](tools/template) · [HTTP 请求样例](docs/http) | 离线模板校验和预览工具，以及可直接使用的 HTTP 请求体 |
 | [skills](skills) · [docs](docs) | 图片转标签 Skill、使用指南、开发指南和迭代计划 |
 

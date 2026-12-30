@@ -7,7 +7,7 @@ const { PNG } = require('pngjs');
 const zxing = require('html5-qrcode/third_party/zxing-js.umd');
 const { PDFDocument } = require('pdf-lib');
 const { chromium } = require('playwright-core');
-const root = path.resolve(process.env.PRINTER_RENDER_ROOT || path.join(__dirname, '..'));
+const root = path.resolve(process.env.PRINTER_RENDER_ROOT || path.join(__dirname, '../..'));
 const server = path.join(root, 'dist/server');
 const { RenderQueue } = require(path.join(server, 'render-queue.js'));
 const box = require(path.join(root, 'docs/examples/BOX_PRINT.json'));
@@ -57,7 +57,7 @@ function job(group, format = 'pdf', dpi = 300) {
 }
 function save(file, bytes) {
   if (process.env.PRINTER_TEST_SAMPLES !== '1') return;
-  const out = path.join(__dirname, '../.cache/v1-proofs');
+  const out = path.join(__dirname, '../../.cache/v1-proofs');
   fs.mkdirSync(out, { recursive: true });
   fs.writeFileSync(path.join(out, file), bytes);
 }
@@ -91,7 +91,7 @@ function decode(image, code, dpi) {
     return reader.decode(map).getText();
   } catch (e) {
     // ZXing JS 以四条起始线平均宽度 × 10 统计静区。半像素计数减 1 永远无法等于 0。
-    // 仅 ITF 在失败时对原扫描线无损重复每个像素两次。原始整张图由 scan-v1.py 另行交叉验证。
+    // 仅 ITF 在失败时对原扫描线无损重复每个像素两次。原始整张图由 scan.py 另行交叉验证。
     if (code.format?.startsWith('ITF')) {
       const line = map.getBlackRow(Math.floor(height / 3), null);
       const doubled = new zxing.BitArray(2 * width);

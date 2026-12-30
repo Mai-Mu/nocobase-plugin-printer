@@ -5,14 +5,14 @@ const fs = require('node:fs');
 const { test, before, after } = require('node:test');
 const { chromium } = require('playwright-core');
 const { build } = require('esbuild');
-const locale = require('../src/locale/zh-CN.json');
-const adapter = path.join(__dirname, 'support/client-adapter.ts');
-const results = path.resolve(__dirname, '../.cache/v1-proofs');
+const locale = require('../../src/locale/zh-CN.json');
+const adapter = path.join(__dirname, '../support/client-adapter.ts');
+const results = path.resolve(__dirname, '../../.cache/v1-proofs');
 let browser, content;
 before(async () => {
   fs.mkdirSync(results, { recursive: true });
   const result = await build({
-    entryPoints: [path.join(__dirname, 'support/designer-playground.tsx')],
+    entryPoints: [path.join(__dirname, '../support/designer-playground.tsx')],
     define: { 'process.env.NODE_ENV': '"production"' },
     bundle: true,
     write: false,

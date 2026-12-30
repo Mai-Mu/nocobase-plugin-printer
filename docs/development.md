@@ -60,7 +60,7 @@
 | [tests/support](../tests/support) | 浏览器联调页面、平台适配、OpenAPI 校验和模拟工位。由回归脚本和服务端集成用例加载 |
 | [tests/silent-print.cjs](../tests/silent-print.cjs) | PrintHelper 3.0 连接、纸页分包、打印顺序与错误处理 |
 | [tests/export.cjs](../tests/export.cjs) | 包内驱动、HTML 离线重开、多纸型、五列拼版、PDF 尺寸、PNG 分辨率与文字换行 |
-| [tests/template-v1.cjs](../tests/template-v1.cjs) · [tests/designer-v1.cjs](../tests/designer-v1.cjs) | 使用安装包出图并解码、送货单逐行核对、流式续页，设计器创建变量、保存和重开 |
+| [tests/template-v1](../tests/template-v1) | [渲染与分页](../tests/template-v1/render.cjs)、[设计器保存与重开](../tests/template-v1/designer.cjs)、[离线试排](../tests/template-v1/offline.cjs)、[样张扫码](../tests/template-v1/scan.py) |
 | [tests/qr-preview.cjs](../tests/qr-preview.cjs) | Chrome 微型 QR Code 与 Data Matrix 的预览、拼版和打印裁切 |
 | [tests/document-print.cjs](../tests/document-print.cjs) | Chrome 单据页脚、明细排序及换页、合计与小计、时区、打印提交顺序 |
 | [tests/page-number.cjs](../tests/page-number.cjs) | Chrome 跨画板连续编号、按单据重置、旋转纸张后页码的位置 |
@@ -91,12 +91,12 @@ node --test packages/plugins/@orchisky/plugin-printer/tests/export.cjs
 node --test packages/plugins/@orchisky/plugin-printer/tests/document-print.cjs
 node --test packages/plugins/@orchisky/plugin-printer/tests/page-number.cjs
 node --test packages/plugins/@orchisky/plugin-printer/tests/qr-preview.cjs
-node --test packages/plugins/@orchisky/plugin-printer/tests/template-v1.cjs packages/plugins/@orchisky/plugin-printer/tests/designer-v1.cjs packages/plugins/@orchisky/plugin-printer/tests/offline-v1.cjs
+node --test packages/plugins/@orchisky/plugin-printer/tests/template-v1/render.cjs packages/plugins/@orchisky/plugin-printer/tests/template-v1/designer.cjs packages/plugins/@orchisky/plugin-printer/tests/template-v1/offline.cjs
 ```
 
-设置 `PRINTER_TEST_SAMPLES=1` 可保留 V1 样张与设计器截图，路径为插件的 `.cache/v1-proofs/`。`tests/template-v1.cjs` 和 `tests/export.cjs` 默认验证本地构建的 `dist/`，也可以将 `PRINTER_RENDER_ROOT` 设为安装包解压后包含 `dist/` 和 `package.json` 的目录。设置 `PRINTER_TEST_BATCH=1` 可用 1,000 条记录测试两种码各 200 页的输出。
+设置 `PRINTER_TEST_SAMPLES=1` 可保留 V1 样张与设计器截图，路径为插件的 `.cache/v1-proofs/`。`tests/template-v1/render.cjs` 和 `tests/export.cjs` 默认验证本地构建的 `dist/`，也可以将 `PRINTER_RENDER_ROOT` 设为安装包解压后包含 `dist/` 和 `package.json` 的目录。设置 `PRINTER_TEST_BATCH=1` 可用 1,000 条记录测试两种码各 200 页的输出。
 
-可选的二次回读使用 Python、Pillow 与 `zxing-cpp`。保留样张后在插件源码目录执行 `python tests/scan-v1.py`。也可在命令后指定样张目录。核对 203、300、600 DPI 的扫码卡、装箱和交货标签、两种五列微型标签原图共 69 个码值，微型标签另验每列顺序。浏览器用例中对 ITF 浮点静区计数问题有扫描线像素重复重试，此处直接读取原始整图。
+可选的二次回读使用 Python、Pillow 与 `zxing-cpp`。保留样张后在插件源码目录执行 `python tests/template-v1/scan.py`，也可在命令后指定样张目录。脚本直接读取 203、300、600 DPI 的原始整图，核对扫码卡、装箱和交货标签、两种五列微型标签共 69 个码值，微型标签另验每列顺序。
 
 可选的[静默打印](silent-print.md)联调需准备 `server-print` 的 `release/3.0` 源码和 Chrome。在平台根目录执行以下 PowerShell 命令，把示例路径改成本机路径。
 
