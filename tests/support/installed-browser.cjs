@@ -90,6 +90,13 @@ module.exports = async function installedBrowser(root, call) {
     await input.fill(JSON.stringify(spec));
     await page.getByRole('button', { name: /应\s*用/ }).click();
     await input.waitFor({ state: 'hidden' });
+    // 在安装包内实际挂载排序组件，检查宿主提供的拖拽模块能否正常加载。
+    await page.locator('[data-printer-field="1"]').click();
+    await button('编辑拼接').click();
+    const parts = page.getByRole('dialog').last();
+    await parts.getByRole('button', { name: zh['添加固定文本'] }).click();
+    assert.equal(await parts.getByRole('button', { name: zh['Template.DragPart'] }).count(), 2);
+    await parts.locator('.ant-modal-close').click();
     await button('Version.SaveDraft').click();
     await page.getByText(zh['Version.DraftSaved'], { exact: true }).first().waitFor();
     assert.ok(calls.includes('create'));

@@ -3,6 +3,8 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import * as antd from 'antd';
 import * as icons from '@ant-design/icons';
+import * as dndCore from '@dnd-kit/core';
+import * as dndSortable from '@dnd-kit/sortable';
 import zh from 'antd/locale/zh_CN';
 import * as client from './client-adapter';
 
@@ -30,6 +32,8 @@ Object.assign(window, {
   react: React,
   antd,
   '@ant-design/icons': icons,
+  '@dnd-kit/core': dndCore,
+  '@dnd-kit/sortable': dndSortable,
   '@nocobase/client': externals,
   '@formily/react': externals,
   async startPrinter() {

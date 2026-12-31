@@ -1099,6 +1099,8 @@
   "Template.SampleHint": "使用首条样例数据。画布不执行自定义函数，完整结果请查看试打印。",
   "Print.DocumentTotal": "单据份数",
   "Template.ExpressionHelp": "按顺序拼接。起点从 0 开始，负数从末尾算起。先截取指定长度，再按“补零至”向左补零。",
+  "Template.DragPart": "拖动调整拼接顺序",
+  "Template.ResizeExpression": "拖动调整弹窗大小",
   "Template.HeaderGroup": "明细信息",
   "Template.HeaderAdd": "新增上层表头",
   "Template.HeaderGap": "请保留至少一列。上下层表头的总列数要一致，合并的格子不能重叠。",

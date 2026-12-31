@@ -1099,6 +1099,8 @@
   "Template.SampleHint": "Uses the first record. Use trial print to run custom functions and view the full result.",
   "Print.DocumentTotal": "Document copies",
   "Template.ExpressionHelp": "Join parts in order. Start at zero or count from the end with a negative index. Slice first, then pad with leading zeros to the selected length.",
+  "Template.DragPart": "Drag to reorder parts",
+  "Template.ResizeExpression": "Drag to resize the dialog",
   "Template.HeaderGroup": "Item details",
   "Template.HeaderAdd": "Add header above",
   "Template.HeaderGap": "Keep at least one column. Header rows must have equal widths without overlapping cells.",

@@ -7,7 +7,8 @@ import { DeleteOutlined, LockOutlined, UnlockOutlined, UploadOutlined } from '@a
 import { useKitTheme } from '@orchisky/client-kit/client';
 import { useT } from '../locale';
 import type { FieldNode } from '../../common/contracts';
-import { Binding, ColumnEditor, FormatEditor } from './Bindings';
+import { Binding, ColumnEditor } from './Bindings';
+import { FormatEditor } from './FormatEditor';
 import { activeParts, sequencePatch } from './bindings-derive';
 import { ChoiceKey, choicePatch, defaultChoice, matrixTypes } from './inspector-derive';
 import { Item, geometry, kindOf, patchItem, positionFixed, ratioLocked, resizeItem, round } from './designer-derive';
@@ -268,7 +269,6 @@ export function Inspector({
   const formatEditor = (
     <FormatEditor
       fields={fields}
-      value={o.format}
       variables={variables}
       parsed={parts}
       required={o.required}

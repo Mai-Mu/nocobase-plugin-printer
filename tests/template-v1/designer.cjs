@@ -207,6 +207,117 @@ test('试打印应用七条样例后逐页换码，整批输出和仅第一条�
   );
 });
 
+test('编辑拼接单行等高、可缩放，拖拽调整顺序并按原路径保存', async (t) => {
+  const { page, button, save, read, mount } = await setup(t, 'parts', 1378, 740);
+  const value = ['qzz', { field: 'code' }, '|', { field: 'minBoxNumber', decimals: 0 }];
+  await button('Template JSON').first().click();
+  const input = page.getByRole('textbox', { name: locale['Template JSON'] });
+  await input.fill(
+    JSON.stringify({
+      schemaVersion: 1,
+      pages: [{ width: 100, height: 70, elements: [{ id: 'qr', type: 'qr', x: 55, y: 20, size: 25, value }] }],
+    }),
+  );
+  await button('Apply').click();
+  await input.waitFor({ state: 'hidden' });
+  const dialog = page.getByRole('dialog').last();
+  const rows = dialog.getByRole('listitem');
+  const handles = dialog.getByRole('button', { name: locale['Template.DragPart'] });
+  async function open() {
+    await page.locator('[data-printer-field="0"]').click();
+    await button('编辑拼接').click();
+    await rows.nth(3).waitFor();
+  }
+  async function drag(handle, dx, dy) {
+    const { x, y, width, height } = await handle.boundingBox();
+    await page.mouse.move(x + width / 2, y + height / 2);
+    await page.mouse.down();
+    await page.mouse.move(x + width / 2 + dx, y + height / 2 + dy, { steps: 12 });
+    await page.mouse.up();
+  }
+  async function clickAfterDrag(target) {
+    // 模拟从拖动位置移至按钮，避开传感器松手后 50ms 的防误点窗口。
+    const { x, y, width, height } = await target.boundingBox();
+    await page.mouse.move(x + width / 2, y + height / 2, { steps: 8 });
+    await target.click();
+  }
+  await open();
+  await rows.nth(1).getByText('物料编码 · code', { exact: true }).waitFor();
+  await rows.nth(3).getByText('最小包装数 · minBoxNumber', { exact: true }).waitFor();
+  assert.equal(await dialog.getByRole('button', { name: /手动输入|上移|下移/ }).count(), 0);
+  assert.equal(await handles.count(), 4);
+  if (process.env.PRINTER_TEST_SAMPLES === '1')
+    await page.screenshot({ path: path.join(results, '10-expression.png') });
+  const heights = await rows.evaluateAll((items) => items.map((row) => row.offsetHeight));
+  assert.equal(new Set(heights).size, 1, JSON.stringify(heights));
+  assert.ok(await rows.evaluateAll((items) => items.every((row) => row.scrollWidth === row.clientWidth)));
+  const before = await dialog.boundingBox();
+  await drag(dialog.getByTitle(locale['Template.ResizeExpression']).filter({ has: page.locator('svg') }), 55, 48);
+  const after = await dialog.boundingBox();
+  assert.ok(after.width > before.width + 90 && after.height > before.height + 80);
+  const dy = (await handles.last().boundingBox()).y - (await handles.first().boundingBox()).y;
+  await drag(handles.last(), 0, -dy);
+  await rows.first().getByText('最小包装数 · minBoxNumber').waitFor();
+  await clickAfterDrag(dialog.locator('.ant-modal-footer button.ant-btn-primary'));
+  await save();
+  assert.deepEqual((await read()).template.pages[0].elements[0].value, [value[3], ...value.slice(0, 3)]);
+  await mount();
+  await button('Export.Trial').click();
+  const trial = page.frameLocator('iframe[title="' + locale['Print.Preview'] + '"]').locator('svg[data-code="qr"]');
+  const dots = await trial.evaluate((svg) => {
+    const side = svg.viewBox.baseVal.width;
+    const path = svg.querySelector('path');
+    return Array.from({ length: side * side }, (_, i) =>
+      Number(path.isPointInFill(new DOMPoint((i % side) + 0.5, Math.floor(i / side) + 0.5))),
+    );
+  });
+  assert.deepEqual(dots, Array.from(require('qrcode').create('24qzzSKU-01|').modules.data));
+  await dialog.locator('.ant-modal-close').click();
+  await open();
+  await rows.first().getByText('最小包装数 · minBoxNumber').waitFor();
+  await drag(handles.first(), 0, dy);
+  await rows.last().getByText('最小包装数 · minBoxNumber').waitFor();
+  await clickAfterDrag(dialog.locator('.ant-modal-close'));
+  await button('编辑拼接').click();
+  await rows.first().getByText('最小包装数 · minBoxNumber').waitFor();
+  async function moveDown(index, finish) {
+    await handles.nth(index).press('Space', { delay: 60 });
+    await rows.nth(index).locator('[aria-pressed="true"]').waitFor();
+    await page.keyboard.press('ArrowDown', { delay: 90 });
+    await page.keyboard.press(finish);
+  }
+  await moveDown(0, 'Space');
+  await rows.nth(1).getByText('最小包装数 · minBoxNumber').waitFor();
+  await moveDown(1, 'Escape');
+  await rows.nth(1).getByText('最小包装数 · minBoxNumber').waitFor();
+  await dialog.getByRole('button', { name: locale['添加字段'] }).click();
+  await rows.last().getByRole('combobox', { name: locale['字段名'] }).click();
+  await page.getByText('创建时间 · createdAt', { exact: true }).click();
+  await rows.last().getByRole('combobox', { name: locale['数据类型'] }).click();
+  await page.locator('.ant-select-item-option-content').filter({ hasText: locale['日期时间'] }).click();
+  await rows.last().getByRole('button', { name: /JS/ }).waitFor();
+  assert.equal(await rows.last().evaluate((row) => row.offsetHeight), heights[0]);
+  await page.setViewportSize({ width: 820, height: 520 });
+  for (let i = 0; i < 6; i++) await dialog.getByRole('button', { name: locale['添加固定文本'] }).click();
+  assert.ok(
+    await dialog.evaluate(
+      (el) => el.getBoundingClientRect().bottom <= innerHeight && el.scrollWidth === el.clientWidth,
+    ),
+  );
+  assert.ok(
+    await rows
+      .last()
+      .evaluate(
+        (row) =>
+          row.getBoundingClientRect().bottom <=
+          row.closest('[role="list"]').parentElement.getBoundingClientRect().bottom,
+      ),
+  );
+  assert.ok(await rows.evaluateAll((items) => items.every((row) => row.scrollWidth === row.clientWidth)));
+  if (process.env.PRINTER_TEST_SAMPLES === '1')
+    await page.screenshot({ path: path.join(results, '11-expression-narrow.png') });
+});
+
 test('设计器新建变量、保存、重开、验证旧格式、撤销与试打印使用实际交货示例', async (t) => {
   const { page, mount, button, save, read } = await setup(t, 'delivery');
   const fields = page.locator('[data-printer-field]');
@@ -227,8 +338,8 @@ test('设计器新建变量、保存、重开、验证旧格式、撤销与试�
   const parts = page.getByRole('dialog').last();
   await parts.getByRole('button', { name: locale['添加固定文本'] }).click();
   await parts.locator('textarea,input:not([role="combobox"])').last().fill('Q-');
-  await parts.getByRole('button', { name: locale['手动输入'] }).first().click();
-  await parts.getByPlaceholder(locale['输入字段路径']).fill('serialCode');
+  await parts.getByRole('combobox', { name: locale['字段名'] }).click();
+  await page.getByText('序列号 · serialCode', { exact: true }).click();
   await parts.locator('.ant-modal-footer button.ant-btn-primary').click();
   await page.screenshot({ path: path.join(results, '02-variables.png') });
   await variables.locator('.ant-modal-footer button.ant-btn-primary').click();

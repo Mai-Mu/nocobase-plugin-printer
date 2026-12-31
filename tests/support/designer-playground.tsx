@@ -18,7 +18,24 @@ const draft = blank(
   documentMode ? '送货单' : preset === 'mini' ? '五列微型标签' : '交货标签',
   documentMode ? 'DOCUMENT' : 'LABEL',
 );
-const data = documentMode ? shipmentData : preset === 'mini' ? miniData : sample;
+const materials = {
+  name: 'materials',
+  title: '物料',
+  fields: [
+    { value: 'serialCode', label: '序列号', type: 'string' },
+    { value: 'code', label: '物料编码', type: 'string' },
+    { value: 'minBoxNumber', label: '最小包装数', type: 'number' },
+    { value: 'createdAt', label: '创建时间', type: 'datetime' },
+  ],
+};
+if (preset === 'delivery' || preset === 'parts') draft.config.typeCode = 'MATERIAL';
+const data = documentMode
+  ? shipmentData
+  : preset === 'mini'
+    ? miniData
+    : preset === 'parts'
+      ? { code: 'SKU-01', minBoxNumber: 24 }
+      : sample;
 const defaults = documentMode ? shipment : preset === 'mini' ? miniTemplate : delivery;
 const initial = {
   ...draft,
@@ -40,8 +57,13 @@ createRoot(document.getElementById('app')).render(
     <Editor
       api={api as any}
       initial={initial}
-      settings={{ types: [], models: [], mappings: [], templates: [] }}
-      collections={[]}
+      settings={{
+        types: [{ name: '物料', code: 'MATERIAL', mode: 'DATABASE', sourceName: materials.name }],
+        models: [],
+        mappings: [],
+        templates: [],
+      }}
+      collections={[materials]}
       onBack={() => {}}
     />
   </ConfigProvider>,

@@ -3,6 +3,7 @@ import { TreeSelect } from 'antd';
 import type { TreeSelectProps } from 'antd';
 import type { FieldNode } from '../common/contracts';
 import { validPath } from '../common/resolve';
+import { findField } from './fields-derive';
 import { useT } from './locale';
 
 type Kind = 'rule' | 'all' | 'value' | 'table' | 'id' | 'display';
@@ -23,6 +24,7 @@ type Props<T extends string | string[]> = Pick<
   target?: string;
   selectable?: (field: FieldNode, path: string) => boolean;
   manual?: boolean;
+  showFieldLabel?: boolean;
   value?: T;
   onChange?: (value: T, field?: FieldNode) => void;
 };
@@ -55,6 +57,7 @@ export function FieldTreeSelect<T extends string | string[] = string>({
   target,
   selectable,
   manual,
+  showFieldLabel,
   value,
   onChange,
   style,
@@ -65,6 +68,15 @@ export function FieldTreeSelect<T extends string | string[] = string>({
   const [search, setSearch] = useState('');
   const [state, setState] = useState<{ root: FieldNode[]; levels: Map<string, FieldNode[]> }>();
   const levels = state?.root === fields ? state.levels : undefined;
+  const labeled = showFieldLabel && !props.multiple;
+  const selection = useMemo(() => {
+    if (!labeled || typeof value !== 'string') return value;
+    // 关闭时选项树已收起，只沿绑定路径读取字段名。缺少元数据时仍可显示原路径。
+    const field = findField(fields, value);
+    const label =
+      field?.label && field.label !== field.value && field.label !== value ? field.label + ' · ' + value : value;
+    return { value, label };
+  }, [labeled, fields, value]);
   const { tree, index } = useMemo(() => {
     // 不向组件库传入原始字段对象，避免过滤、复制和虚拟列表意外触发关联读取。
     const index = new Map<string, FieldNode>();
@@ -141,7 +153,7 @@ export function FieldTreeSelect<T extends string | string[] = string>({
   }
 
   const picker = (
-    <TreeSelect<T>
+    <TreeSelect<T | { value: T; label: string }>
       {...props}
       style={{ width: '100%', ...style }}
       showSearch
@@ -162,8 +174,10 @@ export function FieldTreeSelect<T extends string | string[] = string>({
       onTreeExpand={expand}
       treeExpandAction={kind === 'all' ? false : 'click'}
       treeNodeLabelProp={kind === 'value' || kind === 'table' ? 'value' : 'label'}
-      value={value}
-      onChange={(next) => {
+      labelInValue={labeled}
+      value={selection}
+      onChange={(selected) => {
+        const next = (typeof selected === 'string' || Array.isArray(selected) ? selected : selected?.value) as T;
         setSearch('');
         if ((kind === 'rule' || kind === 'value') && typeof next === 'string') onChange?.(next, index.get(next));
         else onChange?.(next);

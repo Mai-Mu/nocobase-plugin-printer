@@ -1,8 +1,9 @@
 import React from 'react';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FieldNode } from '../../../common/contracts';
 import { Binding, ColumnEditor } from '../Bindings';
+import { FormatEditor } from '../FormatEditor';
 
 vi.mock('@nocobase/client', () => ({ Plugin: class {} }));
 vi.mock('../../locale', () => ({ useT: () => String }));
@@ -39,6 +40,48 @@ function fixture() {
 }
 
 describe('设计器字段选择', () => {
+  it('拼接回显中文名和完整关联路径，只加载绑定分支，保留未知路径和重复片段', async () => {
+    const { fields, loadSku, loadLines } = fixture();
+    const onChange = vi.fn();
+    const code = { type: 'field', field: 'sku.code', required: true };
+    const parsed = [code, { type: 'string', value: '|' }, { type: 'field', field: 'missing.path' }, { ...code }];
+    render(<FormatEditor fields={fields} parsed={parsed} onChange={onChange} />);
+    expect(loadSku).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText(/编辑拼接/));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getAllByText('物料编码 · sku.code')).toHaveLength(2);
+    expect(dialog.getByText('missing.path')).toBeTruthy();
+    expect(dialog.queryByLabelText('手动输入')).toBeNull();
+    expect(dialog.queryByLabelText('上移')).toBeNull();
+    expect(dialog.getAllByLabelText('Template.DragPart')).toHaveLength(4);
+    expect(loadLines).not.toHaveBeenCalled();
+    fireEvent.click(dialog.getByRole('button', { name: /OK|确\s*定/ }));
+    expect(onChange).toHaveBeenCalledWith(parsed);
+  });
+
+  it('拼接通过字段树选择和清空，空字段阻止确认，保存不带显示名', async () => {
+    const { fields, loadLines } = fixture();
+    const onChange = vi.fn();
+    render(<FormatEditor fields={fields} onChange={onChange} />);
+    fireEvent.click(screen.getByText('编辑拼接'));
+    const dialog = within(await screen.findByRole('dialog'));
+    const input = dialog.getByRole('combobox', { name: '字段名' });
+    const ok = dialog.getByRole('button', { name: /OK|确\s*定/ }) as HTMLButtonElement;
+    expect(ok.disabled).toBe(true);
+    fireEvent.mouseDown(input);
+    fireEvent.click(await screen.findByText('物料 · sku'));
+    fireEvent.click(await screen.findByText('物料编码 · code'));
+    expect(await dialog.findByText('物料编码 · sku.code')).toBeTruthy();
+    expect(ok.disabled).toBe(false);
+    fireEvent.mouseDown(input.closest('.ant-select').querySelector('.ant-select-clear'));
+    expect(ok.disabled).toBe(true);
+    fireEvent.mouseDown(input);
+    fireEvent.click(await screen.findByText('编码 · code'));
+    fireEvent.click(ok);
+    expect(onChange).toHaveBeenCalledWith([{ type: 'field', field: 'code', value: '' }]);
+    expect(loadLines).not.toHaveBeenCalled();
+  });
+
   it('普通字段隐藏一对多明细，打开、搜索和切换手动路径均不读取关联', async () => {
     const { fields, loadSku, loadLines } = fixture();
     const onChange = vi.fn();

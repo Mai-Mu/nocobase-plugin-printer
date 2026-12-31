@@ -7,7 +7,7 @@ import { editAtom, saveDesign, storeAtom, type Design } from '../../common/desig
 import { validateTemplate } from '../../common/template-protocol';
 import { TemplateError } from '../../common/template-schema';
 import { useT } from '../locale';
-import { FormatEditor } from './Bindings';
+import { FormatEditor } from './FormatEditor';
 
 interface Props {
   design: Design;
@@ -82,7 +82,6 @@ export function TemplateVariables({ design, fields, apply }: Props) {
                   />
                   <FormatEditor
                     fields={fields}
-                    value={row.parts}
                     parsed={row.parts.length ? row.parts : undefined}
                     variables={names.filter((n) => n && n !== row.name)}
                     onChange={(parts) => update(i, { parts: parts || [] })}
