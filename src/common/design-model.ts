@@ -28,6 +28,7 @@ const n = (value: number) => Number(value.toFixed(8));
 export const points = (mm: number) => (mm == null ? undefined : n((mm * 72) / 25.4));
 export const millimeters = (pt: number) => (pt == null ? undefined : n((pt * 25.4) / 72));
 export const levels = ['M', 'L', 'H', 'Q'];
+export const defaultQrQuietZone = 0;
 const weight = (v: any) => (typeof v === 'string' && /^[1-9]00$/.test(v) ? Number(v) : v);
 const omitEmpty = (v: any) => (v === '' || v == null ? undefined : v);
 const styleNames = {

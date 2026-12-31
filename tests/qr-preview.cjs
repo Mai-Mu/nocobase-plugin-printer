@@ -84,7 +84,8 @@ test('5 毫米 Data Matrix 标签在试印、业务预览与两页拼版使用�
   );
   assert.equal(new Set(printed.flat()).size, 7);
   assert.deepEqual(printed[0], preview);
-  assert.deepEqual(trial, [preview[0]]);
+  assert.deepEqual(trial, preview);
+  assert.deepEqual(await draw(false, 1), printed);
   await assert.rejects(
     page.evaluate(() => window.original({ qr: 'A'.repeat(6000) })),
     /Print.InvalidDataMatrix/,
@@ -95,7 +96,8 @@ test('五列微型标签在打印介质下只按整页裁切，第二列业务�
   // 码框的 X 坐标为 0.95 pt 时，第二列在 Chrome 打印中从约 31.55 px 开始，15.9 px 宽的视口会被取整到 15 px。
   const page = await openRenderer(t, 0.95);
   await page.emulateMedia({ media: 'print' });
-  for (const copies of [undefined, 7]) {
+  // 试印份数作用于整组七条数据。单份与业务输出同为两页，七份共 49 张。
+  for (const copies of [undefined, 1, 7]) {
     const result = await page.evaluate(async (copies) => {
       const rows = Array.from({ length: 7 }, (_, i) => ({ qr: 'SKU-' + i }));
       const notice = await window.draw(rows, undefined, copies);
@@ -112,9 +114,10 @@ test('五列微型标签在打印介质下只按整页裁切，第二列业务�
         };
       });
     }, copies);
+    const counts = copies === 7 ? [...Array(9).fill(5), 4] : [5, 2];
     assert.deepEqual(
       result,
-      [5, 2].map((count) => ({ count, clippedSheet: true, complete: true })),
+      counts.map((count) => ({ count, clippedSheet: true, complete: true })),
     );
   }
 });

@@ -73,6 +73,64 @@ async function setup(t, name, width = 1440, height = 900) {
     },
   };
 }
+test('新建二维码铺满正方形，锁定、解锁、拖动与保存重开后试印一致', async (t) => {
+  const { page, button, mount, save, read } = await setup(t, 'qr-fit');
+  await button('Template JSON').first().click();
+  const input = page.getByRole('textbox', { name: locale['Template JSON'] });
+  await input.fill(
+    JSON.stringify({
+      schemaVersion: 1,
+      pages: [
+        {
+          width: 100,
+          height: 70,
+          elements: [{ id: 'name', type: 'text', x: 5, y: 5, width: 30, height: 5, value: '物料标签' }],
+        },
+      ],
+    }),
+  );
+  await button('Apply').click();
+  await input.waitFor({ state: 'hidden' });
+  await button('二维码').click();
+  const qr = page.locator('svg[data-code="qr"]');
+  const lock = page.getByTitle(locale['同步调整'], { exact: true }).last();
+  const w = page.getByLabel(locale['宽度'], { exact: true });
+  const h = page.getByLabel(locale['高度'], { exact: true });
+  assert.equal(await lock.getAttribute('aria-pressed'), 'true');
+  assert.equal(await qr.getAttribute('viewBox'), '0 0 21 21');
+  await w.fill('84.30');
+  await w.blur();
+  assert.equal(Number(await h.inputValue()), 84.3);
+  await lock.click();
+  await h.fill('82.85');
+  await h.blur();
+  assert.equal(Number(await w.inputValue()), 84.3);
+  await lock.click();
+  assert.equal(Number(await w.inputValue()), 82.85);
+  const handle = await page.locator('[data-printer-handle="s"]').boundingBox();
+  await page.mouse.move(handle.x + 4, handle.y + 4);
+  await page.mouse.down();
+  await page.mouse.move(handle.x + 4, handle.y + 24, { steps: 4 });
+  await page.mouse.up();
+  assert.ok(Number(await h.inputValue()) > 82.85);
+  assert.equal(await h.inputValue(), await w.inputValue());
+  await h.fill('82.85');
+  await h.blur();
+  assert.equal(Number(await w.inputValue()), 82.85);
+  if (process.env.PRINTER_TEST_SAMPLES === '1') await page.screenshot({ path: path.join(results, '09-qr-fit.png') });
+  await save();
+  const saved = (await read()).template.pages[0].elements.find((e) => e.type === 'qr');
+  assert.equal(saved.lockRatio, true);
+  assert.ok(saved.size > 0);
+  await mount();
+  const pathData = await qr.locator('path').getAttribute('d');
+  assert.match(pathData, /^M0 0h7/);
+  await button('Export.Trial').click();
+  const preview = page.frameLocator('iframe[title="' + locale['Print.Preview'] + '"]').locator('svg[data-code="qr"]');
+  assert.equal(await preview.getAttribute('viewBox'), '0 0 21 21');
+  assert.equal(await preview.locator('path').getAttribute('d'), pathData);
+});
+
 test('试打印应用七条样例后逐页换码，整批输出和仅第一条均与预览一致', async (t) => {
   const { page, button } = await setup(t, 'samples');
   const records = Array.from({ length: 7 }, (_, i) => ({ code: 'SKU-0' + (i + 1) }));

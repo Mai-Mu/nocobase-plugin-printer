@@ -1,4 +1,4 @@
-import { editAtom, storeAtom, editColumns, storeColumns } from '../../common/design-model';
+import { defaultQrQuietZone, editAtom, storeAtom, editColumns, storeColumns } from '../../common/design-model';
 import { barcodeFormats, checkColumns, checkExpression } from '../../common/template-schema';
 import React, { useState } from 'react';
 import { Help } from '../Help';
@@ -10,7 +10,7 @@ import type { FieldNode } from '../../common/contracts';
 import { Binding, ColumnEditor, FormatEditor } from './Bindings';
 import { activeParts, sequencePatch } from './bindings-derive';
 import { ChoiceKey, choicePatch, defaultChoice, matrixTypes } from './inspector-derive';
-import { Item, geometry, kindOf, patchItem, positionFixed, round } from './designer-derive';
+import { Item, geometry, kindOf, patchItem, positionFixed, ratioLocked, resizeItem, round } from './designer-derive';
 import { functionPrompt, signature } from './function-prompt';
 
 import { TableLayout, tableColumnsPatch } from './TableLayout';
@@ -151,7 +151,7 @@ export function Inspector({
     transform: '0°',
     zIndex: 0,
     barWidth: 1,
-    quietZone: kind === 'barcode' ? 10 : o.qrcodeType === 'datamatrix' ? 1 : 4,
+    quietZone: kind === 'barcode' ? 10 : o.qrcodeType === 'datamatrix' ? 1 : defaultQrQuietZone,
     paddingLeft: table ? 4 : 0,
     paddingRight: table ? 4 : 0,
     tableHeaderRowHeight: 18,
@@ -163,7 +163,11 @@ export function Inspector({
     <Field
       key={key}
       label={t(label)}
-      hint={(key === 'tableHeaderRowHeight' || key === 'tableBodyRowHeight') && t('Table.RowHint')}
+      hint={
+        key === 'quietZone' && kind === 'qrcode' && o.qrcodeType !== 'datamatrix'
+          ? t('Template.QrQuietHint')
+          : (key === 'tableHeaderRowHeight' || key === 'tableBodyRowHeight') && t('Table.RowHint')
+      }
     >
       <InputNumber
         aria-label={t(label)}
@@ -209,6 +213,7 @@ export function Inspector({
   );
   const pair = (mode: 'coordinateSync' | 'widthHeightSync') => {
     const pos = mode === 'coordinateSync';
+    const linked = pos ? !!o.coordinateSync : ratioLocked(item);
     const disabled = layoutLocked || (pos && positionFixed(item));
     const b = geometry(item);
     const input = (key: keyof typeof b, label: string, other: keyof typeof b) => (
@@ -228,9 +233,12 @@ export function Inspector({
         }
         onChange={(v) => {
           if (v == null || v === round(b[key])) return;
+          if (!pos) {
+            onUpdate(key === 'width' ? resizeItem(item, round(v)) : resizeItem(item, undefined, round(v)));
+            return;
+          }
           const patch: Record<string, number> = { [key]: round(v) };
-          if (o[mode])
-            patch[other] = pos ? round(b[other] + v - b[key]) : Math.max(0.01, round((v * b[other]) / b[key]));
+          if (linked) patch[other] = round(b[other] + v - b[key]);
           onUpdate(patchItem(item, patch));
         }}
       />
@@ -242,10 +250,11 @@ export function Inspector({
           <Button
             type="text"
             size="small"
-            icon={o[mode] ? <LockOutlined /> : <UnlockOutlined />}
+            icon={linked ? <LockOutlined /> : <UnlockOutlined />}
+            aria-pressed={linked}
             disabled={disabled}
             title={t('同步调整')}
-            onClick={() => update(mode, !o[mode])}
+            onClick={() => update(mode, !linked)}
           />
           {pos ? input('top', '纵坐标', 'left') : input('height', '高度', 'width')}
         </div>

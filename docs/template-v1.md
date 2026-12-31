@@ -165,7 +165,11 @@
 
 ### 二维码与一维码
 
-`qr` 和 `dataMatrix` 可以使用正方形 `size`，也可提供宽高。两种写法互斥。静区占用指定尺寸。QR 的 `level` 取 `L M Q H`，默认 M，静区默认 4 个码元。Data Matrix 静区默认 1 个码元。矩阵静区可设 0 至 32。显示码文时预留文字高度。
+`qr` 和 `dataMatrix` 可以使用正方形 `size`，也可提供宽高。两种写法互斥。图案按可用区域的短边等比居中。QR 的 `level` 取 `L M Q H`，默认 M。显示码文时预留文字高度。
+
+独立 QR 的 `quietZone` 默认 0，图案铺满可用的正方形。Data Matrix 默认 1。两者均允许 0 至 32，表示指定尺寸内每侧留白的码元数。周围有文字或边线时可增大静区并试印扫码。表格列中的 QR 保留 4 个码元的静区。
+
+设计器中的二维码组件默认锁定 1∶1，设 `lockRatio: false` 可独立调整宽高。既有矩形码框打开时保留原尺寸，锁定后修改任意一边时另一边与之相等。
 
 `barcode` 的 `format` 默认为 CODE128，表格一维码列默认为 CODE128A。支持 CODE128、CODE128A、CODE128B、CODE128C、CODE39、CODE93、CODE93FullASCII、EAN13、EAN8、EAN5、EAN2、UPC、UPCE、ITF、ITF14、MSI、MSI10、MSI11、MSI1010、MSI1110、pharmacode、codabar。`Codabar` 也可识别。
 

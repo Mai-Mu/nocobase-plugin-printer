@@ -1064,6 +1064,7 @@
   "Template.Flow": "Flow body blocks",
   "Template.FlowHint": "Stack blocks in vertical order. Tables and long text push subsequent blocks down. Use positioned elements for side-by-side content.",
   "Template.Quiet": "Quiet zone (modules)",
+  "Template.QrQuietHint": "The default is 0, so the QR code fills the square. If text or lines are nearby, increase the quiet zone and test the printed code.",
   "Template.Variables": "Variables",
   "Template.VariableName": "Variable name",
   "Template.AddVariable": "Add variable",

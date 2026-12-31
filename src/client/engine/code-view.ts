@@ -5,14 +5,14 @@ import defaults from 'jsbarcode/bin/options/defaults';
 import linearize from 'jsbarcode/bin/help/linearizeEncodings';
 import { effectiveEdges } from './paper-style';
 import type { Options } from '../../common/design-model';
-import { levels } from '../../common/design-model';
+import { defaultQrQuietZone, levels } from '../../common/design-model';
 import type { MatrixGraphic } from './matrix-derive';
 import { codeCaptionHeight, paintMatrix } from './matrix-view';
 
 type Translate = (key: string) => string;
 
 // 每行连续的黑色码元合成一段路径。每个码独立，不需要全局 ID，也不会在复制纸页时丢失像素。
-export function qrGraphic(value: string, level = 0, quiet = 4): MatrixGraphic {
+export function qrGraphic(value: string, level = 0, quiet = defaultQrQuietZone): MatrixGraphic {
   const { modules } = QR.create(value, { errorCorrectionLevel: levels[level] || 'M' });
   const side = modules.size + 2 * quiet;
   const parts: string[] = [];
@@ -130,7 +130,9 @@ export function paintCode(
   try {
     if (bar) paintBarcode(target, value, o, height, !o.hideTitle);
     else {
-      const graphic = matrix || qrGraphic(value, o.qrCodeLevel, o.quietZone);
+      // 独立二维码铺满可用正方形。表格列没有静区选项，保留其与单元格边线的间隔。
+      const quiet = cell ? (o.quietZone ?? 4) : o.quietZone;
+      const graphic = matrix || qrGraphic(value, o.qrCodeLevel, quiet);
       paintMatrix(target, graphic, height, false, o.color);
       const svg = target.querySelector('svg');
       svg.dataset.code = matrix ? 'datamatrix' : 'qr';

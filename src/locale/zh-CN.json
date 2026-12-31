@@ -1064,6 +1064,7 @@
   "Template.Flow": "按顺序排版正文",
   "Template.FlowHint": "按画板上从上到下的顺序排列正文，表格与长文会推动后面的元素。并排内容请使用坐标排版。",
   "Template.Quiet": "静区宽度（码元）",
+  "Template.QrQuietHint": "默认 0，二维码铺满正方形。若周围有文字或边线，可增加静区后试印扫码。",
   "Template.Variables": "模板变量",
   "Template.VariableName": "变量名",
   "Template.AddVariable": "添加变量",

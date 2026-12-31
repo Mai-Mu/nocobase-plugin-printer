@@ -43,6 +43,10 @@ export function positionFixed({ options }: Item) {
   return options.fixed === true;
 }
 
+export function ratioLocked(item: Item): boolean {
+  return item.options.widthHeightSync ?? kindOf(item) === 'qrcode';
+}
+
 export function newItem(panel: Panel, kind: Kind, title: string, position?: { left: number; top: number }): Item {
   const w = Number(panel.width) * ptPerMm;
   const h = Number(panel.height) * ptPerMm;
@@ -72,6 +76,7 @@ export function newItem(panel: Panel, kind: Kind, title: string, position?: { le
     Object.assign(options, {
       hideTitle: true,
       autoHideCodeTitle: true,
+      ...(kind === 'qrcode' && { widthHeightSync: true }),
       testData: kind === 'qrcode' ? 'DEMO-QR' : '123456789',
     });
   else Object.assign(options, { fontSize: Math.min(9, Math.floor(height * 0.65)) || 1 });
@@ -108,7 +113,29 @@ export function patchItem(item: Item, patch: Item['options']): Item {
   }
   const type = patch.textType || item.type;
   delete options.textType;
+  // 仅切换成二维码或重新上锁时收成正方形，打开历史矩形码框时不改版面。
+  if (type === 'qrcode' && options.widthHeightSync !== false && (item.type !== type || patch.widthHeightSync)) {
+    const side = Math.min(options.width, options.height);
+    if (side > 0) options.width = options.height = side;
+  }
   return { ...item, type, options };
+}
+
+// 拖拽和属性输入共用一套尺寸规则。二维码锁定为正方形，其他组件保持原比例。
+export function resizeItem(item: Item, width?: number, height?: number): Item {
+  if (width == null && height == null) return item;
+  const patch: Item['options'] = {};
+  if (width != null) patch.width = width;
+  if (height != null) patch.height = height;
+  if (ratioLocked(item)) {
+    const b = geometry(item);
+    if (kindOf(item) === 'qrcode') {
+      const byHeight = height != null && (width == null || Math.abs(height - b.height) > Math.abs(width - b.width));
+      patch.width = patch.height = byHeight ? height : width;
+    } else if (width != null) patch.height = Math.max(0.01, round((b.height * width) / b.width));
+    else patch.width = Math.max(0.01, round((b.width * height) / b.height));
+  }
+  return patchItem(item, patch);
 }
 
 export function dragDelta(dx: number, dy: number, zoom: number) {
@@ -123,18 +150,16 @@ export function shift(item: Item, dx: number, dy: number, resize = false): Item 
   if (!resize && positionFixed(item)) return item;
   const b = geometry(item);
   const o = item.options;
-  const patch: Item['options'] = {};
   if (resize) {
-    if (dx) patch.width = Math.max(0.1, round(b.width + dx));
-    if (dy) patch.height = Math.max(0.1, round(b.height + dy));
-    if (o.widthHeightSync) {
-      if (dx) patch.height = Math.max(0.01, round((b.height * patch.width) / b.width));
-      else if (dy) patch.width = Math.max(0.01, round((b.width * patch.height) / b.height));
-    }
-  } else {
-    if (dx && o.axis !== 'y') patch.left = Number((b.left + dx).toFixed(10));
-    if (dy && o.axis !== 'x') patch.top = Number((b.top + dy).toFixed(10));
+    return resizeItem(
+      item,
+      dx ? Math.max(0.1, round(b.width + dx)) : undefined,
+      dy ? Math.max(0.1, round(b.height + dy)) : undefined,
+    );
   }
+  const patch: Item['options'] = {};
+  if (dx && o.axis !== 'y') patch.left = Number((b.left + dx).toFixed(10));
+  if (dy && o.axis !== 'x') patch.top = Number((b.top + dy).toFixed(10));
   return Object.keys(patch).length ? patchItem(item, patch) : item;
 }
 
