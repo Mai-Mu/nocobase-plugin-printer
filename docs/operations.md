@@ -58,6 +58,8 @@ yarn build @orchisky/plugin-printer --tar
 
 先在测试环境用备份演练。正式升级前暂停模板编辑、导入和打印写入，备份同一时间点的应用数据库与现用插件包。所有服务节点同步升级，按宿主标准流程执行[数据库迁移和集合同步](../src/server/migrations)。仅重启服务可能未执行迁移。不要重装应用或手动删表。
 
+**补齐原生关联**。新安装时直接登记。旧版升级时，[关联迁移](../src/server/migrations/20261231000001-print-associations.ts)在集合同步后补齐缺少的关联字段、反向字段配对和原列的外键标记。沿用原有 ID、编码和字段标识，保留已有字段的自定义标题。无需导出回填或在界面重建关联。完成后刷新「数据源管理 → 主数据源 → 数据表」，打开「打印记录明细」的字段列表，核对「打印记录」和「打印模板快照」两个多对一字段。完整清单见[固定关联](#固定关联)。
+
 **仅升级 Web 静默打印功能**沿用现有表和字段。未设置打印方式的场景和独立按钮继续使用浏览器打印。需要跳过系统打印框时，先在目标工位[检查助手并试印一张](silent-print.md#先在一台工位上试印)。
 
 **第二期升级到第三、四期**需同步场景、历史应用兼容表与调用回执三个集合，多节点共用平台 `APP_KEY`。默认不创建场景，原打印入口保持原设置。使用 root 检查新页签和[验收清单](phase-3-4.md#建议验收顺序)。
@@ -139,6 +141,26 @@ yarn build @orchisky/plugin-printer --tar
 | `o_printer_scene` | 场景、用途、模板范围、工单序列号规则和修订号 |
 | `o_printer_application` | 保留旧版表结构和已有数据，场景调用不再读取此表 |
 | `o_printer_job` | 请求去重、处理状态和结果摘要，普通迁移只同步结构 |
+
+### 固定关联
+
+主数据源的 12 张打印表登记 9 组双向关联。除模板与拼版为一对一外，其余都是一对多。表中 `assoc` 开头的字段用于浏览关联结构，子表仍用原来的列保存引用值。
+
+| 主表与关联字段 | 子表与反向字段 | 子表引用列 → 主表键 |
+| --- | --- | --- |
+| 打印类型 `assocTemplates` | 打印模板 `assocPrintType` | `typeCode → code` |
+| 打印类型 `assocMappings` | 打印模型映射 `assocPrintType` | `typeCode → code` |
+| 打印模板 `assocVersions` | 打印模板版本 `assocTemplate` | `templateId → id` |
+| 打印模板 `assocLayout` | 拼版配置 `assocTemplate` | `templateId → id` |
+| 打印数据模型 `assocFields` | 打印模型字段 `assocModel` | `modelId → id` |
+| 打印模型映射 `assocDetails` | 打印映射明细 `assocMapping` | `mappingId → id` |
+| 打印记录 `assocDetails` | 打印记录明细 `assocRecord` | `recordId → id` |
+| 打印记录 `assocReprintLogs` | 打印补打履历 `assocRecord` | `recordId → id` |
+| 打印模板快照 `assocDetails` | 打印记录明细 `assocSnapshot` | `snapshotId → id` |
+
+场景指向打印类型、调用回执指向场景、MCP 导入记录指向模板的关联只在内部集合声明。业务来源 `sourceId`、按取数方式解释的 `sourceName` 和补打明细列表 `detailIds` 不绑定固定表。历史补打仍读取原快照。
+
+这些关联不创建数据库外键，不触发级联删除或自动清空。原有引用找不到目标时，关联查询返回空，保留原值供排查。底表和关联资源都沿用打印专用接口的访问限制。
 
 ## 常见问题
 

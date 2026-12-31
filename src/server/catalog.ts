@@ -1,5 +1,6 @@
 import { defineCollection } from '@nocobase/database';
-import type { CollectionOptions, Database, FieldOptions } from '@nocobase/database';
+import type { CollectionOptions, Database, FieldOptions, Model } from '@nocobase/database';
+import { preservePrinterIndexes, relations, withAssociations } from './associations';
 import { tables } from './tables';
 
 const owner = '@orchisky/plugin-printer';
@@ -83,6 +84,19 @@ const interfaces: Record<string, [string, string, string]> = {
 };
 
 function withInterface(field: FieldOptions): FieldOptions {
+  if (field.target) {
+    const multiple = field.type === 'hasMany';
+    return {
+      ...field,
+      uiSchema: {
+        type: multiple ? 'array' : 'object',
+        title: titles(tableTitles[field.target]),
+        'x-component': 'AssociationField',
+        'x-component-props': { multiple },
+        'x-read-pretty': true,
+      },
+    };
+  }
   const [input, type, component] = interfaces[field.type];
   const stamp = field.name === 'createdAt' || field.name === 'updatedAt';
   return {
@@ -110,7 +124,8 @@ export function definePrinterCollection(options: CollectionOptions) {
     origin: owner,
     title: titles(tableTitles[options.name]),
     hidden: false,
-    fields: fields.map(withInterface),
+    hooks: { beforeSync: preservePrinterIndexes },
+    fields: withAssociations(options.name, fields).map(withInterface),
   });
 }
 
@@ -118,19 +133,69 @@ export function definePrinterCollection(options: CollectionOptions) {
 export async function registerPrinterCollections(db: Database) {
   if (!db.hasCollection('collections') || !db.hasCollection('fields')) return;
   const collections = db.getRepository<any>('collections');
-  const fields = db.getRepository('fields');
+  const managed = new Set<string>();
   for (const name of Object.values(tables)) {
-    const source = db.getCollection(name);
     const existing = await collections.findOne({ filter: { name } });
     if (!existing) {
       await collections.db2cm(name);
+    } else if (existing.get('from') !== 'db2cm' || existing.get('origin') !== owner) {
       continue;
     }
-    if (existing.get('from') !== 'db2cm' || existing.get('origin') !== owner) continue;
-    const saved = await fields.find({ filter: { collectionName: name }, fields: ['name'] });
-    const known = new Set(saved.map((row) => row.get('name')));
-    for (const [key, field] of source.fields) {
-      if (!known.has(key)) await fields.create({ values: { ...field.options, collectionName: name, name: key } });
-    }
+    managed.add(name);
   }
+  if (!managed.size) return;
+
+  const fields = db.getRepository('fields');
+  await db.sequelize.transaction(async (transaction) => {
+    const saved = await fields.find({ filter: { collectionName: { $in: [...managed] } }, transaction });
+    const known = new Map<string, Model>();
+    for (const row of saved) known.set(row.get('collectionName') + '.' + row.get('name'), row);
+    for (const name of managed) {
+      for (const [key, field] of db.getCollection(name).fields) {
+        const id = name + '.' + key;
+        if (known.has(id) || (field.isRelationField() && !managed.has(field.options.target))) continue;
+        const values = { ...field.options, collectionName: name, name: key };
+        // 重载后的内存字段可能仍带着已丢失的对端 key，先分别登记完两侧。
+        delete values.reverseKey;
+        known.set(id, await fields.create({ values, transaction }));
+      }
+    }
+
+    // db2cm 逐表登记，不会像界面建关联那样标记旧列、互填反向字段的实际 key。
+    // 仅补关联元数据，不触发字段管理的改列钩子，不重建原字段或覆盖自定义标题。
+    for (const { parent, parentField, child, childField, foreignKey, key, one } of relations) {
+      const left = known.get(parent + '.' + parentField);
+      const right = known.get(child + '.' + childField);
+      const column = known.get(child + '.' + foreignKey);
+      if (
+        !column ||
+        left?.get('type') !== (one ? 'hasOne' : 'hasMany') ||
+        left.get('target') !== child ||
+        left.get('sourceKey') !== key ||
+        right?.get('type') !== 'belongsTo' ||
+        right.get('target') !== parent ||
+        right.get('targetKey') !== key ||
+        [left, right].some((field) => field.get('foreignKey') !== foreignKey)
+      )
+        continue;
+      const directions = [
+        [left, right],
+        [right, left],
+      ];
+      const conflicts = directions
+        .filter(([field, reverse]) => field.get('reverseKey') && field.get('reverseKey') !== reverse.get('key'))
+        .map(([field]) => field.get('reverseKey'));
+      // 对端元数据缺失时修复悬空引用。已绑定到其他有效字段的自定义关联保持原样。
+      if (conflicts.length && (await fields.count({ filter: { key: { $in: conflicts } }, transaction }))) continue;
+      if (!column.get('isForeignKey')) {
+        column.set('isForeignKey', true);
+        await column.save({ hooks: false, transaction });
+      }
+      for (const [field, reverse] of directions) {
+        if (field.get('reverseKey') === reverse.get('key')) continue;
+        field.set('reverseKey', reverse.get('key'));
+        await field.save({ hooks: false, transaction });
+      }
+    }
+  });
 }

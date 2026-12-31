@@ -99,6 +99,7 @@ describe.runIf(!!current)('校验待交付的安装包', () => {
       'skills/orchisky-printer-label/SKILL.md',
       'skills/orchisky-printer-label/agents/openai.yaml',
       'dist/server/mcp/preview.js',
+      'dist/server/migrations/20261231000001-print-associations.js',
       'docs/openapi.json',
       'docs/template-v1.md',
       'docs/template-v1.schema.json',
@@ -164,9 +165,9 @@ describe.runIf(!!current)('校验待交付的安装包', () => {
           expect(earlier.length).toBeGreaterThan(10);
           for (const def of earlier) db.collection(def);
           await db.sync();
-          const entry = await db
-            .getRepository(tables.template)
-            .create({ values: { name: '已发布', code: 'RETAIN', publishedVersion: 3, template, enabled: true } });
+          const entry = await db.getRepository(tables.template).create({
+            values: { name: '已发布', code: 'RETAIN', typeCode: 'KEEP', publishedVersion: 3, template, enabled: true },
+          });
           const archived = {
             templateId: entry.get('id'),
             publishedVersion: 3,
@@ -205,6 +206,20 @@ describe.runIf(!!current)('校验待交付的安装包', () => {
           }
           await db.sync();
           await db.sync();
+          // 新版的原生关联只复用既有键，不能额外生成关联列或数据库外键。
+          const qi = db.sequelize.getQueryInterface();
+          for (const name of Object.values(tables)) {
+            const physical = db.getCollection(name).getTableNameWithSchema();
+            const scalar = latest.find((def) => def.name === name).fields.filter((field) => !field.target);
+            const columns = scalar.map((field) => db.getModel(name).rawAttributes[field.name].field);
+            expect(Object.keys(await qi.describeTable(physical)).sort(), name).toEqual(columns.sort());
+            expect(await qi.getForeignKeyReferencesForTable(physical), name).toHaveLength(0);
+          }
+          const linked = await db.getRepository(tables.template).findOne({
+            filterByTk: entry.get('id'),
+            appends: ['assocPrintType', 'assocVersions'],
+          });
+          expect(linked.toJSON()).toMatchObject({ assocPrintType: { code: 'KEEP' }, assocVersions: [archived] });
           const retained = async (name: string, row: any) =>
             (await db.getRepository(name).findOne({ filterByTk: row.get('id') })).toJSON();
           expect(await retained(tables.templateType, existingType)).toMatchObject({
@@ -267,6 +282,11 @@ describe.runIf(!!current)('校验待交付的安装包', () => {
       await app.runCommandThrowError('install');
       await app.runCommandThrowError('start');
       expect(app.pm.get('@orchisky/plugin-printer').constructor).toBe(require(pkg).default);
+      const relations = await app.db.getRepository('fields').find({
+        filter: { collectionName: Object.values(tables), type: ['belongsTo', 'hasMany', 'hasOne'] },
+      });
+      expect(relations).toHaveLength(18);
+      expect(relations.every((row) => !!row.get('reverseKey'))).toBe(true);
       const root = await app.agent().login(await app.db.getRepository('users').create({ values: { roles: ['root'] } }));
       const props = { pageUid: 'prPage', blockUid: 'prBlock' };
       await app.db.getRepository('desktopRoutes').create({

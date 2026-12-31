@@ -318,7 +318,8 @@ describe('打印工作台接口', () => {
         const entry = res.body.data.find((row) => row.name === name);
         expect(entry).toMatchObject({ from: 'db2cm', hidden: false, title: expect.stringMatching(/\S/) });
         keys.push(name + ':' + entry.key);
-        const fields = Object.keys(app.db.getModel(name).rawAttributes);
+        const model = app.db.getModel(name);
+        const fields = [...Object.keys(model.rawAttributes), ...Object.keys(model.associations)];
         expect(entry.fields.map((field) => field.name).sort()).toEqual(fields.sort());
         for (const field of entry.fields) {
           expect(field.interface).toMatch(/\S/);
@@ -350,6 +351,18 @@ describe('打印工作台接口', () => {
       expect((await root.resource(name).list()).status).toBe(403);
       expect((await root.resource(name).firstOrCreate()).status).toBe(403);
       expect((await member.resource(name).list()).status).toBe(403);
+    }
+  });
+
+  it('原生关联资源沿用底表的读写限制', async () => {
+    for (const resource of [
+      tables.template + '.assocVersions',
+      tables.layout + '.assocTemplate',
+      tables.recordDetail + '.assocSnapshot',
+      mcpTables.drafts + '.assocTemplate',
+    ]) {
+      expect((await root.resource(resource, 1).list()).status, resource).toBe(403);
+      expect((await root.resource(resource, 1).create({ values: {} })).status, resource).toBe(403);
     }
   });
 

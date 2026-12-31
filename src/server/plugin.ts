@@ -40,6 +40,12 @@ export class PluginPrinterServer extends Plugin implements PrinterHookAPI {
     // 业务访问只走打印专用资源，禁止通用 CRUD、批量导入和后注册的全局 action 直接操作底表。
     for (const name of [...Object.values(tables), ...Object.values(mcpTables), ...Object.values(integrationTables)]) {
       this.app.resourceManager.define({ name, middleware: denyAccess });
+      // 宿主会为关联自动创建独立资源，不能让它绕开底表的读写限制。
+      for (const [key, field] of this.db.getCollection(name).fields) {
+        if (field.isRelationField()) {
+          this.app.resourceManager.define({ name: name + '.' + key, middleware: denyAccess });
+        }
+      }
     }
     this.app.on('beforeStop', () => this.renderer.close());
     const actions = {
