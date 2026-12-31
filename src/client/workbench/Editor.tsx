@@ -5,7 +5,7 @@ import { templateFields } from '../fields-derive';
 import { TemplateOptions } from './TemplateOptions';
 import { PickData } from './PickData';
 import { PublishDialog } from './PublishDialog';
-import { exampleData } from '../samples/example-data';
+import { exampleData, readSample } from '../samples/example-data';
 import React, { useMemo, useRef, useState } from 'react';
 import {
   AppstoreOutlined,
@@ -29,10 +29,11 @@ import { Alert, Button, Drawer, Input, Modal, Space, Spin, Tooltip, message } fr
 import copy from 'copy-to-clipboard';
 import { DetailHeader, Tag, useKitTheme } from '@orchisky/client-kit/client';
 import { Designer } from '../designer';
-import { parsePrintRows, parseTemplate, serializeTemplate } from '../engine/template';
+import { parseTemplate, serializeTemplate } from '../engine/template';
 import { configOf, Draft, errorText, LibraryAPI, pack, Saved, unpack } from '../library-derive';
 import { useT } from '../locale';
-import { Layout, loadLayout, PrintMode } from '../print/layout-derive';
+import { Layout, loadLayout } from '../print/layout-derive';
+import type { PrintDialogProps } from '../print';
 
 interface Props {
   api: LibraryAPI;
@@ -77,8 +78,8 @@ export default function Editor({ api, initial, onBack, settings, collections }: 
   const [layoutLocked, setLayoutLocked] = useState(false);
   const [index, setIndex] = useState(0);
   const panel = template.boards[index] ?? template.boards[0];
-  const [data, setData] = useState(initial.data);
-  const [printMode, setPrintMode] = useState<PrintMode>();
+  const [sample, setSample] = useState(() => readSample(initial.data, t));
+  const [printMode, setPrintMode] = useState<PrintDialogProps['mode']>();
   const [printer, setPrinter] = useState<typeof import('../print')>();
   const PrintDialog = printer?.PrintDialog;
   const [dialog, setDialog] = useState<Dialog>();
@@ -136,7 +137,7 @@ export default function Editor({ api, initial, onBack, settings, collections }: 
       setEditingName(undefined);
       setTemplate(design);
       setIndex(0);
-      setData(exampleData(design));
+      setSample(readSample(exampleData(design), t));
       // 放弃、恢复或重新加载时，不允许通过旧画布的撤销栈带回旧内容。
       setRevision((value) => value + 1);
     }
@@ -266,7 +267,7 @@ export default function Editor({ api, initial, onBack, settings, collections }: 
   }
 
   // 按需加载试印排版器。分块加载失败时保留当前草稿，可再次点击重试。
-  async function openPrint(mode: PrintMode) {
+  async function openPrint(mode: PrintDialogProps['mode']) {
     if (printMode) return;
     setPrintMode(mode);
     if (printer) return;
@@ -280,7 +281,7 @@ export default function Editor({ api, initial, onBack, settings, collections }: 
 
   function open(mode: Dialog) {
     setError('');
-    setEditing(mode === 'json' ? JSON.stringify(result, null, 2) : data);
+    setEditing(mode === 'json' ? JSON.stringify(result, null, 2) : sample.text);
     setDialog(mode);
   }
 
@@ -289,12 +290,9 @@ export default function Editor({ api, initial, onBack, settings, collections }: 
     setDialog(undefined);
   }
 
-  function applyData(value: string, mode = printMode) {
+  function applyData(value: string) {
     try {
-      const rows = value.trim() ? parsePrintRows(value, t) : [];
-      if (mode === 'batch' && !rows.length) throw new Error(t('Print.NoData'));
-      setData(value);
-      setPrintMode(mode);
+      setSample(readSample(value, t));
       closeDialog();
     } catch (e) {
       setPicking(false);
@@ -534,7 +532,7 @@ export default function Editor({ api, initial, onBack, settings, collections }: 
           }
         />
         <Designer
-          sampleData={data}
+          sampleData={sample.text}
           key={revision}
           template={template}
           layoutLocked={layoutLocked}
@@ -650,7 +648,7 @@ export default function Editor({ api, initial, onBack, settings, collections }: 
           exportName={name + ' - ' + t('画板') + ' ' + (index + 1)}
           category={config.category}
           panel={panel}
-          data={data}
+          data={sample.rows}
           layout={layout}
           onSaveLayout={saveLayout}
           saveWithTemplate={!record || dirty}
@@ -664,9 +662,7 @@ export default function Editor({ api, initial, onBack, settings, collections }: 
           title={
             <>
               {title}
-              {dialog === 'data' && (
-                <Help title={t('Only the first record is used for trial printing. Batch printing uses all records.')} />
-              )}
+              {dialog === 'data' && <Help title={t('Print.SampleHint')} />}
             </>
           }
           onCancel={closeDialog}
@@ -674,12 +670,7 @@ export default function Editor({ api, initial, onBack, settings, collections }: 
           footer={
             <Space wrap>
               {dialog === 'data' ? (
-                <Button
-                  icon={<PrinterOutlined />}
-                  onClick={() => applyData(editing, printMode === 'batch' ? 'trial' : 'batch')}
-                >
-                  {t(printMode === 'batch' ? 'Print.Trial' : 'Print.Batch')}
-                </Button>
+                <Button onClick={closeDialog}>{t('Cancel')}</Button>
               ) : (
                 <>
                   <Button disabled={lockedJSON} icon={<UploadOutlined />} onClick={() => input.current?.click()}>
@@ -747,7 +738,7 @@ export default function Editor({ api, initial, onBack, settings, collections }: 
               collections={collections}
               template={result}
               onClose={() => setPicking(false)}
-              onPick={(json) => applyData(json)}
+              onPick={applyData}
             />
           )}
           <Input.TextArea

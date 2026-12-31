@@ -63,23 +63,7 @@ module.exports = async function testBrowser(request, scenario) {
     if (helper) await page.route('http://' + helper.host + '/', (route) => route.continue());
     await page.goto(helper ? 'http://' + helper.host + '/' : 'http://127.0.0.1/');
     await page.addScriptTag({ content: built.outputFiles[0].text });
-    // 核对真实排版和 issue，最后一步用测试替身接收文档，绝不访问设备或弹出系统对话框。
-    await page.evaluate(() => {
-      window.testSheets = [];
-      const getter = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, 'contentWindow').get;
-      Object.defineProperty(HTMLIFrameElement.prototype, 'contentWindow', {
-        configurable: true,
-        get() {
-          const child = getter.call(this);
-          if (child)
-            child.print = () => {
-              window.testSheets.push(Array.from(child.document.querySelectorAll('.sheet'), (s) => s.textContent));
-              child.dispatchEvent(new child.Event('afterprint'));
-            };
-          return child;
-        },
-      });
-    });
+    await page.evaluate(require('./capture-print.cjs'));
     if (scenario === 'hooks') {
       await checkHookPrint(page, capture);
       assert.deepEqual(errors, []);

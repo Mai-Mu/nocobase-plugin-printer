@@ -4,6 +4,15 @@ import data from './print-data.json';
 import { miniData, miniTemplate } from './label-5x5';
 import { openDesign, saveDesign, type Design } from '../../common/design-model';
 import { stableJson } from '../../common/versioning';
+import { parsePrintRows } from '../engine/template';
+import type { Row, Translate } from '../print/layout-derive';
+
+// 保留原文供编辑和画布取样，试印、导出共用校验过的完整记录。
+export function readSample(text: string, t: Translate): { text: string; rows: Row[] } {
+  const rows = parsePrintRows(text, t);
+  if (!rows.length) throw new Error(t('No sample record to preview'));
+  return { text, rows };
+}
 
 // 按协议规范化后精确匹配内置示例，防止同名业务字段被自动套用演示数据。
 const fingerprint = (source: unknown) => stableJson(saveDesign(openDesign(source)));

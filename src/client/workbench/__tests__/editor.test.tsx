@@ -1,5 +1,5 @@
 import React from 'react';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import copy from 'copy-to-clipboard';
 import Editor from '../Editor';
@@ -9,12 +9,17 @@ import { blank } from '../../library-derive';
 import type { LibraryAPI, Saved } from '../../library-derive';
 import { drawSheets } from '../../print/sheets';
 
-vi.mock('@nocobase/client', () => ({ Plugin: class {} }));
+const { client, list } = vi.hoisted(() => {
+  const list = vi.fn();
+  return { list, client: { resource: () => ({ list }) } };
+});
+vi.mock('@nocobase/client', () => ({
+  Plugin: class {},
+  useAPIClient: () => client,
+  useCurrentUserContext: () => ({}),
+}));
 vi.mock('../../locale', () => ({ useT: () => String }));
 vi.mock('copy-to-clipboard', () => ({ default: vi.fn(() => true) }));
-vi.mock('../PickData', () => ({
-  PickData: ({ onPick }) => <button onClick={() => onPick('{"code":"SKU-A"}')}>载入所选</button>,
-}));
 vi.mock('../../print/sheets', () => ({ labelRenderer: () => null, drawSheets: vi.fn(async () => ({})) }));
 vi.mock('../../designer', () => ({
   Designer: ({ template, onChange, onLayoutLockChange }) => (
@@ -57,8 +62,13 @@ function mount(
   render(
     <Editor
       api={{ write, ...versioning.api } as unknown as LibraryAPI}
-      settings={{ types: [], models: [], mappings: [], templates: [] }}
-      collections={[]}
+      settings={{
+        types: [{ code: 'MAT', name: '物料', mode: 'DATABASE', sourceName: 'materials' }],
+        models: [],
+        mappings: [],
+        templates: [],
+      }}
+      collections={[{ name: 'materials', title: '物料', fields: [{ value: 'code', type: 'string', label: '编码' }] }]}
       initial={saved ? { ...draft, record, source: record.template } : draft}
       onBack={vi.fn()}
     />,
@@ -173,7 +183,7 @@ describe('设计器操作栏', () => {
     expect(await screen.findByText('Load sample data')).toBeTruthy();
     expect(screen.getByTitle('Print.Preview')).toBeTruthy();
   });
-  it('试打印应用样例后自动预览，保留张数，业务记录可直接载入', async () => {
+  it('多条样例自动逐条预览，切换范围或更换数据时重置页码和份数', async () => {
     const write = mount();
     fireEvent.click(screen.getByText('Export.Trial'));
     fireEvent.change(await screen.findByLabelText('Print.Quantity'), { target: { value: '3' } });
@@ -182,17 +192,62 @@ describe('设计器操作栏', () => {
     fireEvent.change(input, { target: { value: '{' } });
     fireEvent.click(screen.getByText('Apply'));
     expect(screen.getByText(/Invalid JSON/)).toBeTruthy();
+    fireEvent.change(input, { target: { value: '[]' } });
+    fireEvent.click(screen.getByText('Apply'));
+    expect(screen.getByText('No sample record to preview')).toBeTruthy();
     fireEvent.change(input, { target: { value: '[{"code":"X"},{"code":"Y"}]' } });
     fireEvent.click(screen.getByText('Apply'));
     const lastJob = () => vi.mocked(drawSheets).mock.calls.slice(-1)[0]?.[1];
-    await waitFor(() => expect(lastJob()).toMatchObject({ rows: [{ code: 'X' }], count: 3 }));
-    fireEvent.click(screen.getByText('Load sample data'));
-    fireEvent.click(screen.getByText('Print.Batch'));
     await waitFor(() => expect(lastJob()).toMatchObject({ rows: [{ code: 'X' }, { code: 'Y' }], count: 2 }));
+    fireEvent.change(screen.getByLabelText('Print.Copies'), { target: { value: '2' } });
+    fireEvent.click(screen.getByLabelText('Print.Next'));
+    expect(screen.getByText('2 / 4')).toBeTruthy();
+    fireEvent.click(screen.getByText('Print.FirstOnly'));
+    fireEvent.change(screen.getByLabelText('Print.Quantity'), { target: { value: '3' } });
+    await waitFor(() => expect(lastJob()).toMatchObject({ rows: [{ code: 'X' }], count: 3 }));
+    expect(screen.getByText('1 / 3')).toBeTruthy();
+    fireEvent.click(screen.getByText('Load sample data'));
+    fireEvent.change(screen.getByLabelText('Sample data'), { target: { value: '[{"code":"A"},{"code":"B"}]' } });
+    fireEvent.click(screen.getByText('Apply'));
+    await waitFor(() => expect(lastJob()).toMatchObject({ rows: [{ code: 'A' }, { code: 'B' }], count: 2 }));
+    fireEvent.click(screen.getByText('Load sample data'));
+    fireEvent.change(screen.getByLabelText('Sample data'), { target: { value: '{"code":"SKU-A"}' } });
+    fireEvent.click(screen.getByText('Apply'));
+    await waitFor(() => expect(lastJob()).toMatchObject({ rows: [{ code: 'SKU-A' }], count: 1 }));
+    expect(screen.queryByText('Print.FirstOnly')).toBeNull();
+    expect(write).not.toHaveBeenCalled();
+  });
+  it('从业务表选七条直接预览，五列拼版两页，导出按原顺序传七条和一份', async () => {
+    const records = Array.from({ length: 7 }, (_, i) => ({ id: i + 1, code: 'SKU-' + (i + 1) }));
+    list.mockResolvedValueOnce({ data: { data: records, meta: { count: 7 } } });
+    const download = vi.fn().mockImplementation(() => new Promise<never>(() => {}));
+    const write = mount(true, { enabled: true, x: 5, y: 1, width: 500, height: 70 }, 'LABEL', {
+      api: { download },
+      record: { typeCode: 'MAT' },
+    });
+    fireEvent.click(screen.getByText('Export.Trial'));
+    expect(((await screen.findByLabelText('Print.Quantity')) as HTMLInputElement).value).toBe('5');
     fireEvent.click(screen.getByText('Load sample data'));
     fireEvent.click(screen.getByText('选择业务数据'));
-    fireEvent.click(screen.getByText('载入所选'));
-    await waitFor(() => expect(lastJob()).toMatchObject({ rows: [{ code: 'SKU-A' }], count: 1 }));
+    for (const { code } of records) {
+      const row = await screen.findByText(code);
+      fireEvent.click(within(row.closest('tr')).getByRole('checkbox'));
+    }
+    fireEvent.click(screen.getByRole('button', { name: /载入所选.*7/ }));
+    expect(screen.getByText('1 / 2')).toBeTruthy();
+    fireEvent.click(screen.getByLabelText('Print.Next'));
+    const button = screen.getByText('Export.PDF').closest('button');
+    await waitFor(() => expect(button.disabled).toBe(false));
+    const [, job, , , options] = vi.mocked(drawSheets).mock.calls.slice(-1)[0];
+    expect(job).toMatchObject({ count: 7, pages: 2, rows: records });
+    expect(options.page).toBe(1);
+    fireEvent.click(button);
+    expect(download.mock.calls[0][0]).toMatchObject({
+      data: records,
+      copies: 1,
+      kind: 'trial',
+      output: { format: 'pdf' },
+    });
     expect(write).not.toHaveBeenCalled();
   });
   it('导入、复制和下载统一在模板 JSON 弹窗，应用后才更新画板', () => {

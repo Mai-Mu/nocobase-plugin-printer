@@ -73,6 +73,82 @@ async function setup(t, name, width = 1440, height = 900) {
     },
   };
 }
+test('试打印应用七条样例后逐页换码，整批输出和仅第一条均与预览一致', async (t) => {
+  const { page, button } = await setup(t, 'samples');
+  const records = Array.from({ length: 7 }, (_, i) => ({ code: 'SKU-0' + (i + 1) }));
+  await button('Template JSON').first().click();
+  const template = page.getByRole('textbox', { name: locale['Template JSON'] });
+  await template.fill(
+    JSON.stringify({
+      schemaVersion: 1,
+      pages: [
+        {
+          width: 100,
+          height: 70,
+          elements: [
+            { id: 'code', type: 'text', x: 5, y: 5, width: 50, height: 10, value: { field: 'code' } },
+            { id: 'qr', type: 'qr', x: 55, y: 20, size: 30, value: { field: 'code' } },
+          ],
+        },
+      ],
+    }),
+  );
+  await button('Apply').click();
+  await template.waitFor({ state: 'hidden' });
+  await button('Export.Trial').click();
+  await button('Load sample data').click();
+  const input = page.getByRole('textbox', { name: locale['Sample data'] });
+  await input.fill(JSON.stringify(records));
+  await button('Apply').click();
+  await input.waitFor({ state: 'hidden' });
+  const dialog = page.getByRole('dialog', { name: new RegExp(locale['Print.Trial']) });
+  const preview = page.frameLocator('iframe[title="' + locale['Print.Preview'] + '"]');
+  await preview.getByText(records[0].code, { exact: true }).waitFor();
+  assert.ok((await dialog.innerText()).includes('1 / 7'), '载入 7 条样例应自动得到 7 页');
+  const codes = new Set();
+  for (const [i, row] of records.entries()) {
+    if (i) await button('Print.Next').click();
+    await preview.getByText(row.code, { exact: true }).waitFor();
+    await dialog.getByText(i + 1 + ' / 7', { exact: true }).waitFor();
+    codes.add(await preview.locator('svg[data-code="qr"]').innerHTML());
+  }
+  assert.equal(codes.size, 7);
+  if (process.env.PRINTER_TEST_SAMPLES === '1')
+    await page.screenshot({ path: path.join(results, '08-trial-samples.png') });
+  await page.evaluate(require('../support/capture-print.cjs'));
+  await button('Print.All').click();
+  await page.waitForFunction(() => window.testSheets.length === 1);
+  assert.deepEqual(
+    await page.evaluate(() => window.testSheets[0]),
+    records.map((row) => row.code),
+  );
+  await dialog.getByText(locale['Print.FirstOnly'], { exact: true }).click();
+  const quantity = dialog.getByLabel(locale['Print.Quantity']);
+  await quantity.fill('2');
+  await quantity.blur();
+  await dialog.getByText('1 / 2', { exact: true }).waitFor();
+  await button('Print.Next').click();
+  await preview.getByText(records[0].code, { exact: true }).waitFor();
+  await dialog.locator('.ant-modal-footer .ant-btn-primary').click();
+  await page.waitForFunction(() => window.testSheets.length === 2);
+  assert.deepEqual(await page.evaluate(() => window.testSheets[1]), ['SKU-01', 'SKU-01']);
+  await dialog.locator('.ant-modal-close').click();
+  await dialog.waitFor({ state: 'hidden' });
+  await button('Export.Trial').click();
+  await dialog.getByText('1 / 7', { exact: true }).waitFor();
+  const copies = dialog.getByLabel(locale['Print.Copies']);
+  assert.equal(await copies.inputValue(), '1');
+  await copies.fill('2');
+  await copies.blur();
+  await dialog.getByText('1 / 14', { exact: true }).waitFor();
+  await button('Print.All').click();
+  await page.waitForFunction(() => window.testSheets.length === 3);
+  assert.deepEqual(
+    await page.evaluate(() => window.testSheets[2]),
+    [...records, ...records].map((row) => row.code),
+  );
+});
+
 test('设计器新建变量、保存、重开、验证旧格式、撤销与试打印使用实际交货示例', async (t) => {
   const { page, mount, button, save, read } = await setup(t, 'delivery');
   const fields = page.locator('[data-printer-field]');

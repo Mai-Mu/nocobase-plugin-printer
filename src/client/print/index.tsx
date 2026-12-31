@@ -4,10 +4,9 @@ import { Help } from '../Help';
 import { PrintMethod } from '../silent/PrintMethod';
 import { prepareSilentPrint } from '../silent/output';
 import { DatabaseOutlined, LeftOutlined, PrinterOutlined, RightOutlined, SaveOutlined } from '@ant-design/icons';
-import { Alert, Button, Divider, InputNumber, Modal, Space, Spin, Switch, Typography } from 'antd';
+import { Alert, Button, Divider, InputNumber, Modal, Radio, Space, Spin, Switch, Typography } from 'antd';
 import { useKitTheme } from '@orchisky/client-kit/client';
 import { useT } from '../locale';
-import { parsePrintRows } from '../engine/template';
 import { defaults, Job, Layout, loadLayout, mm, planSheet, printJob, PrintMode, Row, Translate } from './layout-derive';
 import type { Category, DownloadFile, Id } from '../../common/contracts';
 import { ExportButtons } from './ExportButtons';
@@ -18,7 +17,7 @@ import { businessRenderers, drawSheets, labelRenderer, Notice, paginate } from '
 interface PreviewProps {
   panel: any;
   renderer?: ReturnType<typeof labelRenderer>;
-  data: string | Row[];
+  data: Row[];
   ids?: Id[];
   category?: Category;
   business?: boolean;
@@ -26,7 +25,7 @@ interface PreviewProps {
 }
 
 export interface PrintDialogProps extends PreviewProps {
-  mode: PrintMode;
+  mode: 'trial' | 'join';
   download?: DownloadFile;
   exportName?: string;
   layout?: Partial<Layout> & { offset?: number };
@@ -76,8 +75,7 @@ function usePreview(
     try {
       const plan = planSheet(label, documentMode ? defaults(label) : layout, t);
       if (!panel?.items?.length) throw new Error(t('Print.NoContent'));
-      const rows = Array.isArray(data) ? data : data?.trim() ? parsePrintRows(data, t) : [];
-      return { job: printJob(plan, mode, rows, copies, t) };
+      return { job: printJob(plan, mode, data, copies, t) };
     } catch (error) {
       return { error: error.message };
     }
@@ -285,7 +283,10 @@ export function PrintDialog(props: PrintDialogProps) {
   const t = useT();
   const ut = useKitTheme();
   const setup = mode === 'join';
-  const batch = mode === 'batch';
+  const multiple = !setup && props.data.length > 1;
+  const [firstOnly, setFirstOnly] = useState(false);
+  const batch = multiple && !firstOnly;
+  const rows = useMemo(() => (firstOnly ? props.data.slice(0, 1) : props.data), [firstOnly, props.data]);
   const initial = useMemo(
     () =>
       loadLayout(
@@ -295,7 +296,8 @@ export function PrintDialog(props: PrintDialogProps) {
     [panel.width, panel.height, props.layout, props.category],
   );
   const [layout, setLayout] = useState(initial);
-  const [copies, setCopies] = useState(!batch && !setup && initial.enabled ? initial.x : 1);
+  const defaultCopies = !multiple && !setup && initial.enabled ? initial.x : 1;
+  const [copies, setCopies] = useState(defaultCopies);
   const [wide, setWide] = useState(false);
   const [page, setPage] = useState(0);
   const [printing, setBusy] = useState(false);
@@ -305,7 +307,7 @@ export function PrintDialog(props: PrintDialogProps) {
   const [failure, setFailure] = useState('');
   const output = useRef<AbortController>();
   const { job, label, render, view, pending, current, notice, colors } = usePreview(
-    props,
+    { ...props, data: rows },
     mode,
     layout,
     copies,
@@ -317,9 +319,12 @@ export function PrintDialog(props: PrintDialogProps) {
   const disabled = busy || pending || !job || !!notice.error;
   useEffect(() => () => output.current?.abort(), []);
   useEffect(() => {
+    // 换样例后按新记录重新计数，避免把上一批的张数乘到新数据上。
+    setFirstOnly(false);
+    setCopies(defaultCopies);
     setPage(0);
     setFailure('');
-  }, [props.data]);
+  }, [props.data, defaultCopies]);
   const update = (patch: Partial<Layout>) => {
     setFailure('');
     setLayout((previous) => ({ ...previous, ...patch }));
@@ -457,6 +462,24 @@ export function PrintDialog(props: PrintDialogProps) {
           {wide ? t('适应窗口') : t('适应宽度')}
         </Button>
       )}
+      {multiple && (
+        <Radio.Group
+          aria-label={t('Print.SampleRange')}
+          optionType="button"
+          disabled={busy}
+          value={firstOnly}
+          options={[
+            { label: t('Print.AllSamples', { total: props.data.length }), value: false },
+            { label: t('Print.FirstOnly'), value: true },
+          ]}
+          onChange={(e) => {
+            setFirstOnly(e.target.value);
+            setCopies(1);
+            setPage(0);
+            setFailure('');
+          }}
+        />
+      )}
       <label>
         {t(batch ? 'Print.Copies' : 'Print.Quantity')}{' '}
         <InputNumber
@@ -498,7 +521,7 @@ export function PrintDialog(props: PrintDialogProps) {
       centered
       title={
         <Space wrap size="middle">
-          {t(setup ? 'Print.Join' : batch ? 'Print.Batch' : 'Print.Trial')}
+          {t(setup ? 'Print.Join' : 'Print.Trial')}
           {!setup && (
             <Button icon={<DatabaseOutlined />} onClick={props.onLoadData} disabled={busy}>
               {t('Load sample data')}

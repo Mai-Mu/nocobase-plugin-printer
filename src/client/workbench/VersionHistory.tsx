@@ -6,11 +6,10 @@ import copy from 'copy-to-clipboard';
 import { useKitTheme } from '@orchisky/client-kit/client';
 import type { Category, PrinterAPI } from '../../common/contracts';
 import type { PublishedDesign } from '../../common/versioning';
-import { parsePrintRows } from '../engine/template';
 import { errorText, Saved, Summary, unpack } from '../library-derive';
 import { useT } from '../locale';
 import { LabelPreview, PrintDialog } from '../print';
-import { exampleData } from '../samples/example-data';
+import { exampleData, readSample } from '../samples/example-data';
 import { ManagementDrawer } from './ManagementDrawer';
 
 interface Props {
@@ -223,7 +222,7 @@ function VersionPreview({
   const [index, setIndex] = useState(0);
   const [printing, setPrinting] = useState(false);
   const [dialog, setDialog] = useState<'json' | 'sample'>();
-  const [sample, setSample] = useState<string>();
+  const [sample, setSample] = useState<ReturnType<typeof readSample>>();
   const [editing, setEditing] = useState('');
   const [toast, holder] = message.useMessage();
   useEffect(() => {
@@ -246,12 +245,13 @@ function VersionPreview({
     if (!detail) return;
     try {
       const template = unpack(detail.template, t);
-      return { panels: template.boards, data: exampleData(template) };
+      return { panels: template.boards, sample: readSample(exampleData(template), t) };
     } catch (e) {
       return { error: errorText(e) };
     }
   }, [detail, t]);
-  const rows = useMemo(() => design?.data && parsePrintRows(sample ?? design.data, t).slice(0, 1), [design, sample, t]);
+  const data = sample ?? design?.sample;
+  const preview = useMemo(() => data?.rows.slice(0, 1), [data]);
 
   if (error)
     return (
@@ -263,7 +263,7 @@ function VersionPreview({
     );
   if (!detail) return <Spin />;
   const panel = design.panels?.[index];
-  const rendering = { category: detail.category ?? category ?? 'LABEL', panel, data: rows };
+  const rendering = { category: detail.category ?? category ?? 'LABEL', panel };
   const readOnly = dialog === 'json';
   const title = t(readOnly ? 'Template JSON' : 'Sample data');
 
@@ -275,8 +275,7 @@ function VersionPreview({
       return;
     }
     try {
-      if (!parsePrintRows(editing, t).length) throw new Error(t('No sample record to preview'));
-      setSample(editing);
+      setSample(readSample(editing, t));
       setDialog(undefined);
     } catch (e) {
       toast.error(errorText(e));
@@ -317,17 +316,22 @@ function VersionPreview({
         )}
       </Space>
       <Help title={t('Version.OriginalPaper')} />
-      {panel ? <LabelPreview key={index} {...rendering} sheet={0} /> : <Alert type="error" message={design.error} />}
+      {panel ? (
+        <LabelPreview key={index} {...rendering} data={preview} sheet={0} />
+      ) : (
+        <Alert type="error" message={design.error} />
+      )}
       {printing && (
         <PrintDialog
           mode="trial"
+          data={data.rows}
           download={api.download}
           exportName={code + ' - V' + publishedVersion + ' - ' + t('画板') + ' ' + (index + 1)}
           {...rendering}
           onClose={() => setPrinting(false)}
           onSaveLayout={async () => undefined}
           onLoadData={() => {
-            setEditing(sample ?? design.data);
+            setEditing(data.text);
             setDialog('sample');
           }}
         />

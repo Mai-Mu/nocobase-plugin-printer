@@ -12,7 +12,7 @@ describe('打印与拼版', () => {
     expect(defaults(label).enabled).toBe(false);
     expect(plan).toMatchObject({ width: 5, height: 5, capacity: 1, joined: false });
     expect(plan.position(5)).toMatchObject({ left: 0, top: 0, page: 5 });
-    const job = printJob(plan, 'trial', data, 6, t);
+    const job = printJob(plan, 'trial', [data[0]], 6, t);
     expect(job).toMatchObject({ count: 6, pages: 6, rows: [data[0]], guides: false });
     expect(printJob(plan, 'trial', [], 3, t)).toMatchObject({ count: 3, rows: [{}] });
   });
@@ -27,14 +27,18 @@ describe('打印与拼版', () => {
     expect(shifted.rightMargin).toBe(1);
   });
 
-  it('试打印重复首条，批量打印按份数重复整组记录，只有配置预览显示虚线', () => {
+  it('七条试印数据按顺序输出，单列七页、五列两页，只有拼版配置预览重复首条', () => {
+    const rows = [...data, { qr: '06' }, { qr: '07' }];
+    const single = planSheet(label, defaults(label), t);
+    expect(printJob(single, 'trial', rows, 1, t)).toMatchObject({ count: 7, pages: 7, rows });
     const plan = planSheet(label, five, t);
-    const job = printJob(plan, 'trial', data, 6, t);
-    expect(job).toMatchObject({ pages: 2, count: 6, rows: [data[0]], guides: false });
+    const job = printJob(plan, 'trial', rows, 1, t);
+    expect(job).toMatchObject({ pages: 2, count: 7, rows, guides: false });
     expect(pageRange(job, 0)).toEqual({ start: 0, end: 5 });
-    expect(pageRange(job, 1)).toEqual({ start: 5, end: 6 });
+    expect(pageRange(job, 1)).toEqual({ start: 5, end: 7 });
+    expect(printJob(plan, 'trial', rows, 2, t)).toMatchObject({ count: 14, pages: 3, rows });
     expect(printJob(plan, 'batch', data, 2, t)).toMatchObject({ count: 10, pages: 2, rows: data, guides: false });
-    expect(printJob(plan, 'join', data, 1, t)).toMatchObject({ count: 5, pages: 1, guides: true });
+    expect(printJob(plan, 'join', data, 1, t)).toMatchObject({ count: 5, pages: 1, rows: [data[0]], guides: true });
     expect(() => printJob(plan, 'batch', [], 1, t)).toThrow('Print.NoData');
   });
 
@@ -42,7 +46,7 @@ describe('打印与拼版', () => {
     const plan = planSheet(label, { ...five, height: 10, y: 2 }, t);
     expect(plan.position(5)).toEqual({ page: 0, row: 1, col: 0, left: 1, top: 5 });
     expect(plan.position(10)).toEqual({ page: 1, row: 0, col: 0, left: 1, top: 0 });
-    expect(pageRange(printJob(plan, 'trial', data, 11, t), 1)).toEqual({ start: 10, end: 11 });
+    expect(pageRange(printJob(plan, 'trial', [data[0]], 11, t), 1)).toEqual({ start: 10, end: 11 });
     expect(planSheet(label, { ...five, height: 12, y: 2 }, t).position(5).top).toBe(6.5);
     for (const dimensions of [
       { width: 4, height: 4 },

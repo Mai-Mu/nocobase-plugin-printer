@@ -14,11 +14,12 @@ vi.mock('../../print', () => ({
       预览 {category} {panel.width} mm {layout ? '拼版' : '原稿'} {data[0].code}
     </div>
   ),
-  PrintDialog: ({ panel, layout, onLoadData, onClose }) => (
+  PrintDialog: ({ panel, layout, data, onLoadData, onClose }) => (
     <>
       <div>
         试打印 {panel.width} mm {layout ? '拼版' : '原稿'}
       </div>
+      <span>{data.map((row) => row.code).join(',')}</span>
       <button onClick={onLoadData}>载入样例</button>
       <button onClick={onClose}>关闭试印</button>
     </>
@@ -112,9 +113,10 @@ describe('版本历史', () => {
     fireEvent.click(screen.getByText('Export.Trial'));
     expect(screen.getByText('试打印 10 mm 原稿')).toBeTruthy();
     fireEvent.click(screen.getByText('载入样例'));
-    fireEvent.change(screen.getByLabelText('Sample data'), { target: { value: '{"code":"ABC"}' } });
+    fireEvent.change(screen.getByLabelText('Sample data'), { target: { value: '[{"code":"ABC"},{"code":"DEF"}]' } });
     fireEvent.click(screen.getByText('Apply'));
     expect(screen.getByText(/原稿 ABC/)).toBeTruthy();
+    expect(screen.getByText('ABC,DEF')).toBeTruthy();
     fireEvent.click(screen.getByText('关闭试印'));
     fireEvent.click(screen.getByText('Version.Restore'));
     await screen.findByText('Version.Overwrite');

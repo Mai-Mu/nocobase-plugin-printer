@@ -103,7 +103,8 @@ export function planSheet(label: Paper, saved: Layout, t: Translate) {
 export type Plan = ReturnType<typeof planSheet>;
 
 export function printJob(plan: Plan, mode: PrintMode, rows: Row[], copies: number, t: Translate) {
-  const records = mode === 'batch' ? rows : [rows[0] ?? {}];
+  // 拼版设置用首条填满一页。试印和正式输出保留选定的完整记录顺序。
+  const records = mode === 'join' || (mode === 'trial' && !rows.length) ? [rows[0] ?? {}] : rows;
   if (!records.length) throw new Error(t('Print.NoData'));
   const count = mode === 'join' ? plan.capacity : records.length * copies;
   if (!Number.isSafeInteger(copies) || copies < 1 || !Number.isSafeInteger(count)) {

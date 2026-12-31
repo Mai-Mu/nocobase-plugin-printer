@@ -41,7 +41,7 @@ describe('标签模板读写与预览', () => {
     for (const wrapper of [{ template: miniTemplate }, { template: JSON.stringify(miniTemplate) }, { panels: [] }])
       expect(() => unpack(wrapper, t)).toThrow('Template.Version');
   });
-  it('试打印只取第一条，五列模板有可用码值', async () => {
+  it('画布样例只取第一条，五列模板有可用码值', async () => {
     const prepared = await preparePreview(unpack(miniTemplate, t), parsePrintData(JSON.stringify(miniData)));
     expect(prepared.data.preview_0_0).toBe('01');
     expect(() => parsePrintData('[null]')).toThrow();
